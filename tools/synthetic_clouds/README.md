@@ -6,7 +6,7 @@ FinOps, segurança, rede e instâncias.
 
 > Última atualização: **2026-10-29** (revisão `9533b901`).
 
-Este pacote é autônomo. **Nada é criado ou alterado** em `C:\Projetos\Simulador`, em
+Este pacote é autônomo. **Nada é criado ou alterado** em `D:\Projetos\Simulador`, em
 `<arvore-de-origem>` ou em qualquer banco/container do FinOps. Fora de
 `tools/synthetic_clouds/` ele escreve apenas dois alvos: o gabarito fixo
 `docs/synthetic-clouds/scenarios.json` (NFR-5, nunca outro caminho) e a **entrega aos

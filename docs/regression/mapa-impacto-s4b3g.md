@@ -343,7 +343,7 @@ devolve. Alterar o contrato seria inventar um campo que a UI não consome.
 # o script alterado é sintaticamente válido
 $tokens=$null; $errors=$null
 [System.Management.Automation.Language.Parser]::ParseFile(
-  'C:\Projetos\Simulador\deploy\synthetic-clouds\integration\ensure-cloudpilot.ps1',
+  'D:\Projetos\Simulador\deploy\synthetic-clouds\integration\ensure-cloudpilot.ps1',
   [ref]$tokens, [ref]$errors) | Out-Null
 # -> PARSE OK (tokens=3078)
 

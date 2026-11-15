@@ -295,7 +295,7 @@ dia com `--force` reproduz os mesmos hashes).
 | configuração | `medium`, 12:00 `America/Sao_Paulo`, `lag_days=0`, retenção 30 (ver acima) |
 | ledger | **16 dias** gerados, de `2026-10-16` a `2026-10-31`; último registro `2026-10-31T12:37:15.480065-03:00` (`ok`) |
 | alvo agora | `2026-10-31` |
-| tarefa do Windows | **registrada**, com o caminho atual: `cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
+| tarefa do Windows | **registrada**, com o caminho atual: `cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
 
 O ledger está **em dia com o alvo**: um `tick` agora responde `nada a gerar: o ledger ja cobre o
 alvo`. A tarefa dispara **diariamente às 12:00** e **no logon** da conta que a registrou

@@ -88,9 +88,9 @@ Get-ScheduledTaskInfo -TaskName CloudPilot-Simulator-Ensure
 > **Débito de 2026-10-30: a tarefa registrada aponta para um caminho morto.** Quando ela
 > **existe**, a ação registrada ainda é
 > `cmd.exe /c "D:\Simulador\deploy\synthetic-clouds\integration\run-ensure.cmd"` — o
-> repositório migrou de `D:\` para `C:\Projetos\Simulador` e o drive `D:` **não existe mais**
+> repositório migrou de `D:\` para `D:\Projetos\Simulador` e o drive `D:` **não existe mais**
 > neste host (`Test-Path 'D:\'` → `False`). O wrapper **versionado**
-> (`run-ensure.cmd`) já aponta para `C:\Projetos\Simulador\...`; o que está desatualizado é
+> (`run-ensure.cmd`) já aponta para `D:\Projetos\Simulador\...`; o que está desatualizado é
 > a **ação registrada**, e é por isso que a tarefa termina com `LastTaskResult=1` sem rodar
 > nada. A correção é **re-registrar** (`register-ensure-task.ps1 -RunNow`), não editar o
 > wrapper. A mesma coisa vale para a tarefa `simulador-nuvem-daily`, que também aponta
@@ -112,7 +112,7 @@ após registrar.
 Para remover: `schtasks /Delete /TN CloudPilot-Simulator-Ensure /F`.
 
 > O `run-ensure.cmd` é um arquivo **versionado** que chama o `ensure-cloudpilot.ps1` por
-> caminho absoluto desta árvore (`C:\Projetos\Simulador\...`) e passa `-Quiet`. Mover o repositório
+> caminho absoluto desta árvore (`D:\Projetos\Simulador\...`) e passa `-Quiet`. Mover o repositório
 > exige editar esse caminho no wrapper e re-registrar a tarefa (o `schtasks /Create /XML`
 > aponta para o wrapper).
 
