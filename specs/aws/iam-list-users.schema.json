@@ -1,0 +1,115 @@
+{
+  "surface": "aws/iam-list-users",
+  "provider": "aws",
+  "reference": {
+    "title": "ListUsers / User (AWS Identity and Access Management API Reference)",
+    "url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListUsers.html",
+    "consulted_at": "2026-11-28",
+    "version": "IAM API 2010-05-08",
+    "member_pages": [
+      "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html"
+    ],
+    "permission": "iam:ListUsers"
+  },
+  "chosen_surface": {
+    "specified": "ListUsers / User (AWS Identity and Access Management API Reference)",
+    "why": "ListUsers e a leitura que o FinOps faz quando o credential report nao esta disponivel (security.py _list_iam_users_no_mfa_individual): lista cada usuario, e depois GetLoginProfile e ListMFADevices por usuario. Os usuarios sao OS MESMOS do credential report (aws_identity_postures)."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A AWS nao documenta exportacao desta resposta para S3 nem qualquer artefato duravel: e uma API de leitura.",
+    "path_template": null,
+    "format": "xml",
+    "format_note": "A resposta da API e XML; o artefacto escreve cada registro como um objeto JSON com os nomes de membro da pagina do tipo, e a atribuicao (conta, cluster, bucket) fica no _provenance.json, porque o membro nao a carrega.",
+    "response_wrapper": "Users",
+    "item_element": null,
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": true,
+      "request_parameters": [],
+      "response_parameters": [],
+      "note": "MaxItems (1-1000, padrao 100) e Marker; a resposta traz IsTruncated e Marker. O simulador devolve a conta inteira numa pagina."
+    },
+    "element_order_guaranteed": false,
+    "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListUsers.html",
+    "encoding_source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListUsers.html"
+  },
+  "structure": {
+    "response": "1.1"
+  },
+  "armadilhas": {
+    "atribuicao_fora_do_membro": "O membro nao carrega a conta, o cluster ou o bucket que o originou; o artefacto guarda a atribuicao no _provenance.json, na mesma ordem dos registros."
+  },
+  "sets": [
+    {
+      "name": "list-users-user",
+      "description": "Os membros do tipo User que ListUsers devolve em Users.member.N. Fonte: API_ListUsers.html e API_User.html. A pagina de ListUsers diz que PermissionsBoundary e Tags NAO sao devolvidos pela listagem.",
+      "columns": [
+        {
+          "name": "Arn",
+          "type": "string",
+          "required": true,
+          "description": "O ARN do usuario (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html",
+          "status": "verified",
+          "scope": "list-users-user"
+        },
+        {
+          "name": "CreateDate",
+          "type": "timestamp",
+          "required": true,
+          "description": "Data e hora ISO 8601 da criacao do usuario (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html",
+          "status": "verified",
+          "scope": "list-users-user"
+        },
+        {
+          "name": "Path",
+          "type": "string",
+          "required": true,
+          "description": "O caminho do usuario (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html",
+          "status": "verified",
+          "scope": "list-users-user"
+        },
+        {
+          "name": "UserName",
+          "type": "string",
+          "required": true,
+          "description": "O nome do usuario (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html",
+          "status": "verified",
+          "scope": "list-users-user"
+        },
+        {
+          "name": "PasswordLastUsed",
+          "type": "timestamp",
+          "required": false,
+          "description": "Quando a senha do usuario foi usada pela ultima vez (Required: No). Nulo = nunca entrou com senha, o que a pagina descreve como estado legitimo.",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_User.html",
+          "status": "verified",
+          "scope": "list-users-user"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "UserId",
+      "reason": "Required: Yes, mas o modelo canonico (AwsIamUser) nao tem identificador unico de usuario IAM; inventar um 'AIDA...' por plausibilidade e proibido. O consumidor le UserName e Arn (security.py:556-557).",
+      "reason_en": "Required: Yes, but the canonical model (AwsIamUser) carries no unique IAM user id; minting an 'AIDA...' value by plausibility is forbidden. The consumer reads UserName and Arn (security.py:556-557)."
+    },
+    {
+      "field": "PermissionsBoundary",
+      "reason": "A pagina de ListUsers diz que a listagem nao devolve este atributo.",
+      "reason_en": "The ListUsers page says the listing does not return this attribute."
+    },
+    {
+      "field": "Tags",
+      "reason": "A pagina de ListUsers diz que a listagem nao devolve este atributo.",
+      "reason_en": "The ListUsers page says the listing does not return this attribute."
+    }
+  ]
+}

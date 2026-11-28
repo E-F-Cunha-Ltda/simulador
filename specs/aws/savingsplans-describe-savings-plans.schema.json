@@ -1,0 +1,166 @@
+{
+  "surface": "aws/savingsplans-describe-savings-plans",
+  "provider": "aws",
+  "reference": {
+    "title": "DescribeSavingsPlans / SavingsPlan (Savings Plans API Reference)",
+    "url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_DescribeSavingsPlans.html",
+    "consulted_at": "2026-11-28",
+    "version": "Savings Plans API 2019-06-28",
+    "member_pages": [
+      "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html"
+    ],
+    "permission": "savingsplans:DescribeSavingsPlans"
+  },
+  "chosen_surface": {
+    "specified": "DescribeSavingsPlans / SavingsPlan (Savings Plans API Reference)",
+    "why": "DescribeSavingsPlans alimenta o inventario de commitments da AWS (providers/aws/commitments.py:189); as tres SPs do estate sao as mesmas das linhas FOCUS/CUR."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A AWS nao documenta exportacao desta resposta para S3 nem qualquer artefato duravel: e uma API de leitura.",
+    "path_template": null,
+    "format": "json",
+    "format_note": "A resposta da API e JSON; o artefacto escreve cada registro como um objeto JSON com os nomes de membro da pagina do tipo, e a atribuicao (conta, cluster, bucket) fica no _provenance.json, porque o membro nao a carrega.",
+    "response_wrapper": "savingsPlans",
+    "item_element": null,
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": true,
+      "request_parameters": [],
+      "response_parameters": [],
+      "note": "maxResults (1-1000) e nextToken; a resposta traz nextToken. O simulador devolve tudo numa pagina."
+    },
+    "element_order_guaranteed": false,
+    "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_DescribeSavingsPlans.html",
+    "encoding_source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_DescribeSavingsPlans.html"
+  },
+  "structure": {
+    "response": "1.1"
+  },
+  "armadilhas": {
+    "atribuicao_fora_do_membro": "O membro nao carrega a conta, o cluster ou o bucket que o originou; o artefacto guarda a atribuicao no _provenance.json, na mesma ordem dos registros."
+  },
+  "sets": [
+    {
+      "name": "savings-plan",
+      "description": "O tipo SavingsPlan, em savingsPlans[] da resposta de POST /DescribeSavingsPlans. Todos os membros sao Required: No na pagina.",
+      "columns": [
+        {
+          "name": "savingsPlanId",
+          "type": "string",
+          "required": false,
+          "description": "O ID do Savings Plan.",
+          "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
+          "status": "verified",
+          "scope": "savings-plan"
+        },
+        {
+          "name": "savingsPlanArn",
+          "type": "string",
+          "required": false,
+          "description": "O ARN do Savings Plan. Padrao: arn:aws:[a-z]+:(regiao|):(12 digitos):savingsplan/(UUID v1-5).",
+          "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
+          "status": "verified",
+          "scope": "savings-plan"
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false,
+          "description": "O estado atual. Valores: payment-pending | payment-failed | active | retired | queued | queued-deleted | pending-return | returned.",
+          "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
+          "status": "verified",
+          "scope": "savings-plan"
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": false,
+          "description": "A moeda. Valores: CNY | USD | EUR.",
+          "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
+          "status": "verified",
+          "scope": "savings-plan"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "commitment",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "description",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "ec2InstanceFamily",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "offeringId",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "paymentOption",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "productTypes",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "recurringPaymentAmount",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "region",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "returnableUntil",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "savingsPlanType",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "tags",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "termDurationInSeconds",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "upfrontPaymentAmount",
+      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
+      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
+    },
+    {
+      "field": "start",
+      "reason": "O tipo e String sem formato publicado, e o periodo do modelo e a janela simulada, nao um prazo contratado.",
+      "reason_en": "The type is String with no published format, and the model period is the simulated window, not a contracted term."
+    },
+    {
+      "field": "end",
+      "reason": "O tipo e String sem formato publicado, e o periodo do modelo e a janela simulada, nao um prazo contratado.",
+      "reason_en": "The type is String with no published format, and the model period is the simulated window, not a contracted term."
+    }
+  ]
+}

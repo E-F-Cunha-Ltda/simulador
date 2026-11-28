@@ -181,6 +181,18 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
     ),
     # --- GCP -----------------------------------------------------------------
     SurfaceCoverage(
+        "gcp/compute-disks-aggregated-list",
+        STATUS_IMPLEMENTED,
+        "gcp_compute_disks_aggregated_list",
+        "Resposta da API, 2 conjuntos: o envelope DiskAggregatedList (kind, items, nextPageToken) e o Disk (kind, name, type, status, labels), um documento por projeto, a partir dos persistent_disk do estado. sizeGb, users, selfLink, id, zone e creationTimestamp ficam em unverified: o estado nao carrega capacidade nem anexo disco-instancia. FEAT-003.",
+    ),
+    SurfaceCoverage(
+        "gcp/sqladmin-instances-list",
+        STATUS_IMPLEMENTED,
+        "gcp_sqladmin_instances_list",
+        "Resposta da API, 2 conjuntos: InstancesListResponse (kind, items) e DatabaseInstance (kind, name, project, region, state), um documento por projeto, a partir dos cloud_sql do estado. databaseVersion, settings.tier e selfLink ficam em unverified: o estado nao diz motor nem tier. FEAT-003.",
+    ),
+    SurfaceCoverage(
         "gcp/billing-export-standard",
         STATUS_IMPLEMENTED,
         "gcp_bigquery_topology",
@@ -362,7 +374,55 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
         "unica que carrega 'not_supported'; o LITERAL do nome dela nao foi verificado nas duas paginas "
         "consultadas e vai marcado como nao comprovado no _provenance. Incremento 4.",
     ),
+    SurfaceCoverage(
+        "aws/iam-list-users",
+        STATUS_IMPLEMENTED,
+        "iam_list_users",
+        "Resposta da API, 1 conjunto: os 5 membros de User que ListUsers devolve (Arn, CreateDate, Path, UserName, PasswordLastUsed). Usuarios sao os do credential report (aws_identity_postures). UserId, PermissionsBoundary e Tags ficam em unverified. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/iam-get-login-profile",
+        STATUS_IMPLEMENTED,
+        "iam_get_login_profile",
+        "Resposta da API, 1 conjunto: LoginProfile.UserName, so para usuario com senha; sem senha a API responde NoSuchEntity (404), como a pagina documenta. CreateDate fica em unverified: o modelo nao tem a data da senha inicial. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/iam-list-mfa-devices",
+        STATUS_IMPLEMENTED,
+        "iam_list_mfa_devices",
+        "Resposta da API, 1 conjunto: MFADevice.UserName, um dispositivo por usuario com mfa_active. SerialNumber e EnableDate ficam em unverified: o modelo nao diz o tipo do dispositivo nem quando o MFA foi habilitado. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/eks-describe-nodegroup",
+        STATUS_IMPLEMENTED,
+        "eks_describe_nodegroup",
+        "Resposta da API, 1 conjunto: clusterName, nodegroupName, status (ACTIVE, como o cluster). O modelo nao tem node groups: os demais 22 membros ficam em unverified e o consumidor aplica default. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/eks-describe-addon",
+        STATUS_IMPLEMENTED,
+        "eks_describe_addon",
+        "Resposta da API, 1 conjunto: addonName, clusterName, status para os tres add-ons gerenciados. addonVersion, serviceAccountRoleArn e os demais ficam em unverified. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/savingsplans-describe-savings-plans",
+        STATUS_IMPLEMENTED,
+        "savingsplans_describe_savings_plans",
+        "Resposta da API, 1 conjunto: savingsPlanId, savingsPlanArn, state, currency para as SPs do estate. savingsPlanType, termDurationInSeconds, commitment e demais ficam em unverified: o Commitment do modelo e a janela simulada com valor placeholder. FEAT-002.",
+    ),
+    SurfaceCoverage(
+        "aws/s3-get-bucket-location",
+        STATUS_IMPLEMENTED,
+        "s3_get_bucket_location",
+        "Resposta da API, 1 conjunto: LocationConstraint (null para us-east-1, como a pagina documenta), da regiao do AwsBucketPosture. FEAT-002.",
+    ),
     # --- Azure ---------------------------------------------------------------
+    SurfaceCoverage(
+        "azure/cost-management-query-usage",
+        STATUS_IMPLEMENTED,
+        "azure_cost_management_query_usage",
+        "Resposta da API, 3 conjuntos: o envelope QueryResult (properties), properties (columns, rows, nextLink) e QueryColumn (name, type). Mesma funcao do estado que a rota do azure-sim (render/_azure_cost_query.py). UsageDate e coluna Number com celula YYYYMMDD; nextLink fica em properties; so os tipos Number/String da pagina sao emitidos. name/id/type/eTag/location/sku/tags de QueryResult ficam em unverified. FEAT-003.",
+    ),
     SurfaceCoverage(
         "azure/cost-management-export-focus12",
         STATUS_IMPLEMENTED,

@@ -6,12 +6,12 @@ Registry **derived from the specifications** — the normative source of this re
 
 **Nothing here is new.** Every line is an `unverified` that was already written in the spec, with the reason the author recorded. What this document adds is the **consolidation** and the **count** — and that is why it is generated rather than hand-written: a second list would keep two truths about the same subject.
 
-**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 293 items in **49** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
+**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 372 items in **58** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
 
 ## Numbers (at the revision in which it was generated)
 
-* **293 unproven items** in **49 of 49 surfaces** (that is: **no** surface is without a declared gap).
-* By provider: **aws** 89, **azure** 87, **gcp** 117.
+* **372 unproven items** in **58 of 58 surfaces** (that is: **no** surface is without a declared gap).
+* By provider: **aws** 147, **azure** 97, **gcp** 128.
 * By type: **field** = the name does not belong to the contract; **topic** = the name exists and the proof that the value is canonical is missing.
 
 **How to read each item.** A spec declares two kinds of unproven item, and the difference matters:
@@ -781,3 +781,163 @@ Spec: [`specs/gcp/container-clusters.schema.json`]](../specs/gcp/container-clust
 | topic | `the member location of Cluster` | Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as the zone or region in which the cluster resides. The route serves the estate's region, which is canonical for this simulator; what lacks proof is an artifact to confront the value against, because this surface has no durable export (see 'notes'). |
 | topic | `the member masterAuth.clusterCaCertificate of Cluster` | Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as 'Output only. Base64-encoded public certificate that is the root of trust for the cluster'. The route serves a synthetic CA certificate derived from the resource uuid -- deterministic per cluster, and never carrying a private key; it is NOT a certificate issued by the provider, so the canonical value is exactly what lacks proof here. No artifact exists to confront it against. |
 | topic | `the selfLink as a URL (the published wording of the member)` | The field table publishes selfLink as 'Output only. Server-defined URL for the resource'. What the simulator publishes is the RESOURCE NAME -- 'projects/<project>/locations/<location>/clusters/<name>' -- which is the form the method's own path template publishes ('{parent=projects/*/locations/*}/clusters/{cluster}') and the form every segment of which the estate carries. It is a name, not a URL, and the divergence is declared in the column's description, in the notes and in the .md spec. The canonical URL that a Google API would publish for it (with scheme and host) is not written anywhere in the page consulted, so it is not asserted. |
+
+## `aws/eks-describe-addon` — 13 item(ns)
+
+
+Spec: [`specs/aws/eks-describe-addon.schema.json`]](../specs/aws/eks-describe-addon.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `addonArn` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `addonVersion` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `configurationValues` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `createdAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `health` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `marketplaceInformation` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `modifiedAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `namespaceConfig` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `owner` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `podIdentityAssociations` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `publisher` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `serviceAccountRoleArn` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `tags` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+
+## `aws/eks-describe-nodegroup` — 22 item(ns)
+
+
+Spec: [`specs/aws/eks-describe-nodegroup.schema.json`]](../specs/aws/eks-describe-nodegroup.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `amiType` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `capacityType` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `createdAt` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `diskSize` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `health` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `instanceTypes` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `labels` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `launchTemplate` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `modifiedAt` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `nodegroupArn` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `nodeRepairConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `nodeRole` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `releaseVersion` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `remoteAccess` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `resources` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `scalingConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `subnets` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `tags` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `taints` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `updateConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `version` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `warmPoolConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+
+## `aws/iam-get-login-profile` — 3 item(ns)
+
+
+Spec: [`specs/aws/iam-get-login-profile.schema.json`]](../specs/aws/iam-get-login-profile.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `CreateDate` | Required: Yes (password creation date), but the model only has password_last_changed and user_creation_time and neither is the initial password date; choosing one would be plausibility. |
+| field | `PasswordResetRequired` | Required: No; the model has no such state. |
+| field | `MaxSigninSessionDuration` | Required: No; the model has no such state. |
+
+## `aws/iam-list-mfa-devices` — 2 item(ns)
+
+
+Spec: [`specs/aws/iam-list-mfa-devices.schema.json`]](../specs/aws/iam-list-mfa-devices.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `SerialNumber` | Required: Yes, but the model does not say whether the device is virtual or hardware, and the serial number depends on it (virtual = device ARN, per the page); minting it would be plausibility. |
+| field | `EnableDate` | Required: Yes, but the model does not record when MFA was enabled. |
+
+## `aws/iam-list-users` — 3 item(ns)
+
+
+Spec: [`specs/aws/iam-list-users.schema.json`]](../specs/aws/iam-list-users.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `UserId` | Required: Yes, but the canonical model (AwsIamUser) carries no unique IAM user id; minting an 'AIDA...' value by plausibility is forbidden. The consumer reads UserName and Arn (security.py:556-557). |
+| field | `PermissionsBoundary` | The ListUsers page says the listing does not return this attribute. |
+| field | `Tags` | The ListUsers page says the listing does not return this attribute. |
+
+## `aws/savingsplans-describe-savings-plans` — 15 item(ns)
+
+
+Spec: [`specs/aws/savingsplans-describe-savings-plans.schema.json`]](../specs/aws/savingsplans-describe-savings-plans.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `commitment` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `description` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `ec2InstanceFamily` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `offeringId` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `paymentOption` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `productTypes` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `recurringPaymentAmount` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `region` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `returnableUntil` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `savingsPlanType` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `tags` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `termDurationInSeconds` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `upfrontPaymentAmount` | The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source. |
+| field | `start` | The type is String with no published format, and the model period is the simulated window, not a contracted term. |
+| field | `end` | The type is String with no published format, and the model period is the simulated window, not a contracted term. |
+
+## `azure/cost-management-query-usage` — 10 item(ns)
+
+
+Spec: [`specs/azure/cost-management-query-usage.schema.json`]](../specs/azure/cost-management-query-usage.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `QueryResult.name` | QueryResult.name is the query GUID; the estate has no query identity and minting one would be plausibility. |
+| field | `QueryResult.id` | QueryResult.id is the query resource id (…/Query/<guid>); it depends on name, which the estate lacks. |
+| field | `QueryResult.type` | QueryResult.type: the example shows 'microsoft.costmanagement/Query' but the table only says 'Resource type.'; the literal comes from an example, not a field contract. |
+| field | `QueryResult.eTag` | QueryResult.eTag: no value in the estate and no example on the page fills it. |
+| field | `QueryResult.location` | QueryResult.location: no value in the estate and no example on the page fills it. |
+| field | `QueryResult.sku` | QueryResult.sku: no value in the estate and no example on the page fills it. |
+| field | `QueryResult.tags` | QueryResult.tags: no value in the estate and no example on the page fills it. |
+| topic | `type das colunas BillingPeriodStartDate/BillingPeriodEndDate` | The page publishes no dimension type other than 'String' (ResourceGroup, ResourceType); the renderer emits 'String' with the estate's ISO date as the cell. A 'DateTime' would be invention. |
+| topic | `UsageDate em granularidade mensal` | The page's examples show UsageDate only for daily queries (YYYYMMDD). For monthly queries the simulator emits the YYYYMMDD integer of the period's first day; that format is not published. |
+| topic | `nomes de dimensao alem de ResourceGroup e ResourceType` | The page exemplifies only ResourceGroup and ResourceType as grouping columns; the other dimensions CloudPilot requests (ChargeType, MeterCategory, SubscriptionId, ...) are echoed from the request and the simulator leaves empty the ones the estate does not model. |
+
+## `gcp/compute-disks-aggregated-list` — 7 item(ns)
+
+
+Spec: [`specs/gcp/compute-disks-aggregated-list.schema.json`]](../specs/gcp/compute-disks-aggregated-list.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `Disk.sizeGb` | Read by CloudPilot (size_gb) but the estate carries no disk capacity; minting a value would be plausibility. |
+| field | `Disk.users` | Read by CloudPilot as the 'is it attached?' signal: the estate models no disk-instance attachment; a value (or an asserted empty list) would be an invented relation. |
+| field | `Disk.selfLink` | The estate does not mint Google resource URLs; the consumer falls back to Disk.name when absent. |
+| field | `Disk.id` | The estate mints its own uuid, not Google's numeric id. |
+| field | `Disk.zone` | The page describes the zone URL; the estate knows only the region and the zone is derived (stable letter), not an estate fact. The items map scope already carries the derived zone. |
+| field | `Disk.creationTimestamp` | The estate asserts no disk creation instant. |
+| topic | `membros restantes de DiskAggregatedList e Disk` | warning, unreachables, selfLink, the envelope id and the other Disk members (architecture, IOPS, encryption, snapshots...) have no source in the estate. |
+
+## `gcp/sqladmin-instances-list` — 4 item(ns)
+
+
+Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-instances-list.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `DatabaseInstance.databaseVersion` | Read by CloudPilot (engine); the estate does not say the instance engine/version. |
+| field | `DatabaseInstance.settings` | settings.tier is read by CloudPilot; the estate SKU (gcp-sql-db-n1-2) is not a published tier and mapping it would be invention. |
+| field | `DatabaseInstance.selfLink` | The estate does not mint Google resource URLs; the consumer falls back to name when absent. |
+| topic | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime and the rest have no source in the estate. |

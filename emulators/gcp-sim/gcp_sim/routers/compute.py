@@ -43,7 +43,6 @@ inventing a row for something it does not.
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -55,6 +54,7 @@ from tools.synthetic_clouds.model.network import (
     GcpFirewallRule,
 )
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.render import _gcp_read_api as read_api
 
 from gcp_sim import scope
 from gcp_sim.deps import clamp_page_size, require_bearer
@@ -84,8 +84,7 @@ def _zone(resource: Resource) -> str:
     Stable for a given resource and inside its region; see the module docstring for why
     both properties are load-bearing.
     """
-    digest = hashlib.sha256(f"{resource.identity.uuid}:zone".encode()).hexdigest()
-    return f"{resource.region_id}-{ZONE_LETTERS[int(digest[:8], 16) % len(ZONE_LETTERS)]}"
+    return read_api.zone_of(resource)
 
 
 def _instance(resource: Resource) -> dict[str, Any]:
@@ -218,3 +217,75 @@ async def list_firewalls(
         "selfLink": None,
         "warning": {},
     }
+
+
+# ── disks, addresses, regionCommitments (FEAT-003) ───────────────────────────────────
+#
+# ``GET /compute/v1/projects/{project}/aggregated/disks`` -- ``disks.aggregatedList``, one
+# ``persistent_disk`` of the estate per row, from the module the ``gcp/compute-disks-aggregated-list``
+# renderer imports (``render/_gcp_read_api.py``), so the artifact and this answer agree.
+# Official pages consulted 2026-11-28:
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList
+#
+# The three reads below have NO source in the estate and answer the documented envelope with
+# nothing in it (``partial`` in the CloudPilot coverage matrix), instead of inventing rows:
+#
+# * ``addresses.aggregatedList`` and ``globalAddresses.list`` -- the estate has no reserved
+#   address (its ``compute_instance`` carries an ephemeral ``public_ip`` only, and an
+#   ephemeral external IP is not an ``Address`` resource);
+# * ``regionCommitments.aggregatedList`` -- the estate's committed-use discounts are
+#   spend-based (they surface through the billing export), not resource-based commitments:
+#   they carry no region, no ``resources[]`` (vCPU/memory) and no plan, and the consumer's
+#   ``map_gcp_region_commitment`` would need all three.
+#
+# Documented pages: addresses/aggregatedList, globalAddresses/list and
+# regionCommitments/aggregatedList under
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/.
+
+
+@router.get("/compute/v1/projects/{project}/aggregated/disks")
+async def aggregated_list_disks(
+    project: str,
+    request: Request,
+    maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
+) -> dict[str, Any]:
+    """Compute Engine ``disks.aggregatedList`` for one project (zone grouping)."""
+    require_bearer(request)
+    clamp_page_size(maxResults)
+    return read_api.aggregated_disks(estate(request), project)
+
+
+@router.get("/compute/v1/projects/{project}/aggregated/addresses")
+async def aggregated_list_addresses(
+    project: str,
+    request: Request,
+    maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
+) -> dict[str, Any]:
+    """``addresses.aggregatedList``: the estate reserves no address."""
+    require_bearer(request)
+    clamp_page_size(maxResults)
+    return {"kind": "compute#addressAggregatedList", "items": {}, "nextPageToken": ""}
+
+
+@router.get("/compute/v1/projects/{project}/global/addresses")
+async def list_global_addresses(
+    project: str,
+    request: Request,
+    maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
+) -> dict[str, Any]:
+    """``globalAddresses.list``: the estate reserves no address."""
+    require_bearer(request)
+    clamp_page_size(maxResults)
+    return {"kind": "compute#addressList", "items": [], "nextPageToken": ""}
+
+
+@router.get("/compute/v1/projects/{project}/aggregated/commitments")
+async def aggregated_list_region_commitments(
+    project: str,
+    request: Request,
+    maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
+) -> dict[str, Any]:
+    """``regionCommitments.aggregatedList``: the estate holds no resource-based commitment."""
+    require_bearer(request)
+    clamp_page_size(maxResults)
+    return {"kind": "compute#commitmentAggregatedList", "items": {}, "nextPageToken": ""}

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import query_xml
 from aws_sim.api.cloudformation import (
@@ -30,7 +31,7 @@ WIRE = query_xml.RDS
 #: real one to a caller that branches on it.
 CODE_INSTANCE_NOT_FOUND = "DBInstanceNotFoundFault"
 
-_ACTIONS: frozenset[str] = frozenset({"DescribeDBInstances"})
+_ACTIONS: frozenset[str] = frozenset({"DescribeDBInstances", "DescribeReservedDBInstances"})
 
 
 def supported_actions() -> tuple[str, ...]:
@@ -66,6 +67,12 @@ def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str])
             "Filters are not served by the RDS simulator; select with DBInstanceIdentifier.",
         )
 
+    if action == "DescribeReservedDBInstances":
+        # The estate holds no AWS reservation (see ``_aws_read_api.aws_reservations``), so
+        # the set is empty -- and the shared guard refuses to stay silent if that changes.
+        if read_api.aws_reservations(estate):
+            raise NotImplementedError("the estate carries AWS reservations; project them before serving this read")
+        return WIRE.render_result(action, {"ReservedDBInstances": []}, f"synth-{uuid.uuid4().hex[:8]}")
     identifier = form.get("DBInstanceIdentifier", "").strip()
     if not identifier:
         result: dict[str, Any] = {"DBInstances": list(rds.instances(estate))}

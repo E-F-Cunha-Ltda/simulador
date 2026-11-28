@@ -18,7 +18,17 @@ from aws_sim.projections import ce
 
 WIRE = json_wire.JsonWire("ce")
 
-_ACTIONS: frozenset[str] = frozenset({"GetCostAndUsage", "GetDimensionValues"})
+#: Commitment reads (FEAT-002). The estate cannot back their VALUES (see ``dispatch``), so they
+#: answer the documented "no data" outcome instead of a number.
+_DATA_UNAVAILABLE: frozenset[str] = frozenset(
+    {"GetSavingsPlansCoverage", "GetSavingsPlansUtilization", "GetReservationUtilization"}
+)
+_PURCHASE_RECOMMENDATIONS: frozenset[str] = frozenset(
+    {"GetSavingsPlansPurchaseRecommendation", "GetReservationPurchaseRecommendation"}
+)
+_ACTIONS: frozenset[str] = frozenset(
+    {"GetCostAndUsage", "GetDimensionValues"} | _DATA_UNAVAILABLE | _PURCHASE_RECOMMENDATIONS
+)
 
 
 def supported_actions() -> tuple[str, ...]:
@@ -50,6 +60,24 @@ def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> d
             dimension=str(body.get("Dimension") or ""),
             search_string=str(body.get("SearchString") or ""),
         )
+    if operation in _DATA_UNAVAILABLE:
+        # The page documents ``DataUnavailableException`` (HTTP 400) for these three. The
+        # estate has no reservation, and its only AWS commitments are placeholder-sized Savings
+        # Plans with a binary Used/Unused status: no utilization or coverage figure can be
+        # DERIVED from that, and inventing a percentage is what this refuses. The consumer
+        # already treats the exception as "Cost Explorer has no answer" (commitments.py:242).
+        raise JsonApiError("DataUnavailableException", f"{operation}: the requested data is unavailable.")
+    if operation == "GetSavingsPlansPurchaseRecommendation":
+        # Every member of the response is an object whose values are AWS-computed estimates
+        # (``Summary``, ``Metadata.RecommendationId`` ...). The estate has no source for any of
+        # them, so none is emitted: an empty document, which the consumer reads as "no
+        # recommendation" (commitment_recommendations.py:137-139).
+        return {}
+    if operation == "GetReservationPurchaseRecommendation":
+        # ``Recommendations`` is a documented array; an empty one is the estate saying it has
+        # nothing to recommend. (The consumer indexes ``[0]`` and reports "unavailable"; that
+        # is recorded as a CloudPilot-side finding, not worked around here.)
+        return {"Recommendations": []}
     raise JsonApiError(
         "UnknownOperationException",
         f"Operation {operation} is not served by the Cost Explorer simulator. "

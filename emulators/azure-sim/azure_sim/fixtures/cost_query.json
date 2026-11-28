@@ -2,11 +2,11 @@
   "_fixture": "cost-management-query-result",
   "_description": "Skeleton of a Cost Management Query (ActualCost) QueryResult. Mirrors projections/cost_query.project_cost_query output.",
   "api-version": "2023-11-01",
-  "_todo_verificar": "§11.6 — exact Query column-name spellings and column 'type' strings, and the Query api-version string, are not offline-verifiable.",
+  "_todo_verificar": "§11.6 closed 2026-11-28 for the Query response shape (Query - Usage, api 2025-03-01): UsageDate is a Number YYYYMMDD, nextLink is properties.nextLink. Column-name spellings of non-example dimensions stay unverified.",
   "properties": {
     "columns": [
       { "name": "PreTaxCost", "type": "Number" },
-      { "name": "UsageDate", "type": "DateTime" },
+      { "name": "UsageDate", "type": "Number" },
       { "name": "ServiceName", "type": "String" },
       { "name": "ResourceGroupName", "type": "String" },
       { "name": "ResourceLocation", "type": "String" },
@@ -14,9 +14,9 @@
       { "name": "Currency", "type": "String" }
     ],
     "rows": [
-      [0.0, "2025-01-01", "Azure OpenAI", "rg-example", "eastus", "", "USD"]
-    ]
+      [0.0, 20250101, "Azure OpenAI", "rg-example", "eastus", "", "USD"]
+    ],
+    "nextLink": null
   },
-  "nextLink": null,
   "synthetic": true
 }

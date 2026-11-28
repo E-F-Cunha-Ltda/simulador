@@ -133,12 +133,20 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     "aws/s3-get-public-access-block": ("aws-sim", "GET /{bucket}?publicAccessBlock", ""),
     "aws/s3-list-buckets": ("aws-sim", "GET / (ListBuckets)", ""),
     "aws/security-hub-asff": ("aws-sim", "POST /findings (REST-JSON, GetFindings)", ""),
+    "aws/iam-list-users": ("aws-sim", "POST / (Query, Action=ListUsers)", ""),
+    "aws/iam-get-login-profile": ("aws-sim", "POST / (Query, Action=GetLoginProfile)", ""),
+    "aws/iam-list-mfa-devices": ("aws-sim", "POST / (Query, Action=ListMFADevices)", ""),
+    "aws/eks-describe-nodegroup": ("aws-sim", "GET /clusters/{name}/node-groups/{nodegroupName}", ""),
+    "aws/eks-describe-addon": ("aws-sim", "GET /clusters/{name}/addons/{addonName}", ""),
+    "aws/savingsplans-describe-savings-plans": ("aws-sim", "POST /DescribeSavingsPlans (REST-JSON)", ""),
+    "aws/s3-get-bucket-location": ("aws-sim", "GET /{bucket}?location", ""),
     # --- GCP ---------------------------------------------------------------
     "gcp/asset-search-all-iam-policies": ("gcp-sim", "POST /v1/{scope}:searchAllIamPolicies", ""),
     "gcp/asset-search-all-resources": ("gcp-sim", "POST /v1/{scope}:searchAllResources", ""),
     "gcp/billing-budgets": ("gcp-sim", "GET /v1/billingAccounts/{billing_account}/budgets", ""),
     "gcp/catalog-services": ("gcp-sim", "GET /v1/services", ""),
     "gcp/catalog-skus": ("gcp-sim", "GET /v1/services/{service_id}/skus", ""),
+    "gcp/compute-disks-aggregated-list": ("gcp-sim", "GET /compute/v1/projects/{project}/aggregated/disks", ""),
     "gcp/compute-firewalls": ("gcp-sim", "GET /compute/v1/projects/{project}/global/firewalls", ""),
     "gcp/compute-instances-rest": ("gcp-sim", "GET /compute/v1/projects/{project}/zones/{zone}/instances", ""),
     "gcp/container-clusters": ("gcp-sim", "GET /container/v1/projects/{project}/locations/{location}/clusters", ""),
@@ -159,6 +167,7 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     ),
     "gcp/scc-findings": ("gcp-sim", "gRPC securitycenter.v1 (porta 8088)", ""),
     "gcp/scc-sources": ("gcp-sim", "GET /v1/projects/{project}/sources", ""),
+    "gcp/sqladmin-instances-list": ("gcp-sim", "GET /sql/v1beta4/projects/{project}/instances", ""),
     "gcp/vpc-flow-logs-bigquery": (
         "gcp-sim",
         "POST /v2/entries:list + GET /v2/{parent}/logs",
@@ -178,6 +187,11 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     ),
     "azure/deployment-stacks-what-if": ("azure-sim", "Microsoft.Resources/deploymentStacks whatIf", ""),
     "azure/security-assessments-list": ("azure-sim", "GET /providers/Microsoft.Security/assessments", ""),
+    "azure/cost-management-query-usage": (
+        "azure-sim",
+        "POST /{scope}/providers/Microsoft.CostManagement/query (+ GET nextLink)",
+        "",
+    ),
     "azure/defender-for-cloud-continuous-export": (
         "azure-sim",
         "GET /{scope}/providers/Microsoft.OperationalInsights/workspaces "
@@ -405,6 +419,41 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         f"{_SRC_POSTURA} sec. Marco (AWS | S3 publico) + {_SRC_D3} sec. 2 (check 1)",
         "idem: a listagem de buckets, por conta.",
     ),
+    "aws/iam-list-users": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:552 (fallback sem credential report): lista os usuarios IAM.",
+    ),
+    "aws/iam-get-login-profile": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:561: separa usuario com console (login profile) de usuario so de API.",
+    ),
+    "aws/iam-list-mfa-devices": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:568: usuario com console e lista vazia vira finding HIGH.",
+    ),
+    "aws/eks-describe-nodegroup": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "resources.py:285: le o node group listado de cada cluster.",
+    ),
+    "aws/eks-describe-addon": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "resources.py:330: le versao, role e status de cada add-on.",
+    ),
+    "aws/savingsplans-describe-savings-plans": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "commitments.py:201: inventario de commitments AWS.",
+    ),
+    "aws/s3-get-bucket-location": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:311: regiao de cada bucket auditado.",
+    ),
     "aws/security-hub-asff": Consumer(
         CONSUMER_NONE,
         f"{_SRC_D3} sec. 1 + {_SRC_DECISOES} sec. D3 + {_SRC_FINGERPRINT}",
@@ -482,6 +531,14 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "a mesma necessidade -- o inventario GCP -- e atendida ao vivo por "
         "gcp/asset-search-all-resources (ver ALTERNATIVE_LIVE); a tabela de assets "
         "nao tem leitura declarada.",
+    ),
+    "gcp/compute-disks-aggregated-list": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linha gcp-disks; consumidor: providers/gcp/resources.py AggregatedListDisks)",
+        "o inventario GCP do CloudPilot lista discos por disks.aggregatedList (name, status, "
+        "sizeGb, type, users). O estado nao tem capacidade nem anexo: sizeGb e users saem "
+        "ausentes (unverified) e o consumidor aplica default; users ausente nao e a afirmacao "
+        "de disco nao anexado.",
     ),
     "gcp/compute-firewalls": Consumer(
         CONSUMER_LIVE_API,
@@ -561,6 +618,13 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "a postura GCP chega ao vivo, pelo SCC gRPC; a tabela findings do BigQuery "
         "nao tem leitura declarada.",
     ),
+    "gcp/sqladmin-instances-list": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linha gcp-sql; consumidor: providers/gcp/resources.py _collect_sql)",
+        "o inventario GCP do CloudPilot lista Cloud SQL por sqladmin v1beta4 instances.list "
+        "(name, databaseVersion, settings.tier, state, region). O estado nao diz motor nem "
+        "tier: esses dois saem ausentes (unverified).",
+    ),
     "gcp/vpc-flow-logs-bigquery": Consumer(
         CONSUMER_NONE,
         f"{_SRC_DECISOES} sec. D3 (rede)",
@@ -611,6 +675,14 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "(export_run.json, com os 12 campos do ExportRun). A decisao (a) -- "
         "descobrir por export_run.json -- esta pendente do lado de la: enquanto "
         "isso, o discover() devolve lista vazia.",
+    ),
+    "azure/cost-management-query-usage": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linhas cost-azure-query*; consumidor: azure_ingestion/reader.py query.usage, _QUERY_DIMENSIONS, _fetch_page)",
+        "o leitor de custo Azure chama query.usage(scope=/subscriptions/<id>) com agregacao "
+        "CostInBillingCurrency e agrupamento diario, le UsageDate (YYYYMMDD) e segue nextLink "
+        "por GET. A pagina oficial publica nextLink em properties.nextLink; o _next_link/_fetch_page "
+        "do CloudPilot le a chave no topo da pagina de continuacao (recomendacao do lado deles).",
     ),
     "azure/defender-for-cloud-continuous-export": Consumer(
         CONSUMER_NONE,

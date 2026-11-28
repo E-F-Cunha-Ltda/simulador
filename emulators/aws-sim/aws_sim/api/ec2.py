@@ -73,6 +73,7 @@ _READS: dict[str, Read] = {
     "DescribeRegions": Read("Regions", ("RegionNames",), ec2.regions),
     "DescribeRouteTables": Read("RouteTables", ("RouteTableIds",), ec2.route_tables),
     "DescribeInstanceStatus": Read("InstanceStatuses", ("InstanceIds",), ec2.instance_statuses),
+    "DescribeReservedInstances": Read("ReservedInstances", ("ReservedInstancesIds",), ec2.reserved_instances),
 }
 
 #: ``DescribeVpcAttribute`` is served but is not a :class:`Read`: it takes a single

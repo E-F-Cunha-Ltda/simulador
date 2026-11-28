@@ -148,3 +148,11 @@ def bucket_account(estate: CanonicalEstate, bucket: str, *, fallback: str) -> st
     the emulator can defensibly name for it.
     """
     return owner_accounts(estate).get(bucket, fallback)
+
+
+def bucket_region(estate: CanonicalEstate, bucket: str) -> str | None:
+    """The Region the estate gives ``bucket``, or ``None`` when the estate does not carry it."""
+    for resource in buckets(estate):
+        if bucket_name(resource) == bucket:
+            return resource.region_id
+    return None

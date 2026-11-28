@@ -63,6 +63,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import s3_rest_xml as wire
 from aws_sim.projections import s3 as projection
@@ -138,6 +139,8 @@ async def bucket_request(request: Request, bucket: str) -> Response:
         return _public_access_block(request, bucket)
     if "acl" in params:
         return _bucket_acl(request, bucket)
+    if "location" in params:
+        return _bucket_location(request, bucket)
     if "policy" in params:
         return _bucket_policy(request, bucket)
     if params.get("list-type") == "2":
@@ -145,7 +148,7 @@ async def bucket_request(request: Request, bucket: str) -> Response:
     return _error(
         wire.invalid_request(
             "This simulator serves GET /{bucket} with list-type=2, acl, policy or "
-            f"publicAccessBlock; got {sorted(params.keys())} for bucket {bucket}.",
+            f"publicAccessBlock or location; got {sorted(params.keys())} for bucket {bucket}.",
         ),
     )
 
@@ -224,6 +227,22 @@ def _bucket_acl(request: Request, bucket: str) -> Response:
     caller = projection.caller_account(estate, request.headers.get("authorization"))
     owner = projection.bucket_account(estate, bucket, fallback=caller)
     return _xml(wire.render_access_control_policy(projection.canonical_user_id(owner)))
+
+
+def _bucket_location(request: Request, bucket: str) -> Response:
+    """``GetBucketLocation`` -- the estate bucket's Region (empty element for ``us-east-1``).
+
+    A bucket only the artefact store holds has no Region in the estate, and naming one
+    would be a guess: it is refused as an invalid request, which the consumer reads as a
+    ``ClientError`` and answers with its own default (``security.py:314``).
+    """
+    estate: CanonicalEstate = request.app.state.estate
+    if bucket not in _known_buckets(estate, _store(request)):
+        return _error(wire.no_such_bucket(bucket))
+    region = projection.bucket_region(estate, bucket)
+    if region is None:
+        return _error(wire.invalid_request(f"The Region of bucket {bucket} is not modelled by the estate."))
+    return _xml(wire.render_location_constraint(read_api.location_constraint(region)))
 
 
 def _bucket_policy(request: Request, bucket: str) -> Response:
