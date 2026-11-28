@@ -15,7 +15,9 @@
     "file_name": "PT1H.json",
     "partitioning": "resourceId=/SUBSCRIPTIONS/{subscriptionID}/RESOURCEGROUPS/{resourceGroupName}/PROVIDERS/MICROSOFT.NETWORK/NETWORKSECURITYGROUPS/{nsgName}/ then y=/m=/d=/h= then literal m=00 (minute component is fixed) then macAddress={macAddress}",
     "cadence": "PT1H (one blob per hour per MAC address); logs collected at 1-minute intervals",
-    "root": "records[]"
+    "root": "records[]",
+    "path_source_url": "https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-manage",
+    "path_source_note": "o caminho do blob e publicado VERBATIM na pagina de gerenciamento; na pagina de visao geral o bloco correspondente aparece depois de amostras extensas de JSON"
   },
   "notes": [
     "NSG flow logs retire on 2027-09-30 and no longer support creation of new NSG flow logs; existing records in Storage keep following their retention policy.",

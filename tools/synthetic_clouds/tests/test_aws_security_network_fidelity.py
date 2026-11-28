@@ -993,11 +993,32 @@ def test_hub_ec2_details_keep_the_unmodelled_members_empty(hub_tree: list[Path])
 
 
 def test_hub_does_not_claim_an_export_mechanism_it_does_not_have(hub_tree: list[Path]) -> None:
-    """ASFF nao e um formato de export: nenhuma fixture finge um layout de objeto S3."""
+    """ASFF nao e um formato de export: nenhuma fixture finge um layout de objeto S3.
+
+    **O `kind` desta superficie e `read_api`, e a mudanca foi medida.** O bloco
+    `delivery` declarava `kind: "s3"` — mas o proprio bloco declarava
+    `format: "CSV|OCSF_JSON"` e um `format_note` que dizia *"ASFF is NOT an
+    available export format"*. A spec sabia; o `kind` nao acompanhava. Como o
+    `FindingsOutput.Format` **nao aceita ASFF**, nao ha entrega em S3 para esta
+    superficie: publicar o `findings.json` seria inventar uma entrega que a AWS
+    nao faz. A exportacao do mesmo dado, em OCSF_JSON, e a superficie
+    **distinta** `aws/security-hub-ocsf-export`.
+
+    O que este teste continua a proibir e o mesmo de antes: **nenhuma fixture
+    pode fingir um layout de objeto S3.**
+    """
     spec = load_spec(_HUB_SPEC)
-    assert spec.delivery["kind"] == "s3"
-    assert spec.delivery["format"] == "|".join(security_hub.DOCUMENTED_EXPORT_FORMATS)
-    assert "ASFF is NOT an available export format" in spec.delivery["format_note"]
+    assert spec.delivery["kind"] == "read_api"
+    assert spec.delivery["format"] == "json"
+    # os formatos que a AWS exporta de facto continuam declarados, e o ASFF
+    # nao esta entre eles
+    assert spec.delivery["export_formats"].startswith(
+        "|".join(security_hub.DOCUMENTED_EXPORT_FORMATS)
+    )
+    assert "ASFF nao e aceite" in spec.delivery["export_formats"]
+    assert "ASFF is NOT an available export format" in spec.delivery["note"]
+    # a superficie que publica no bucket e a outra, e nao esta
+    assert spec.delivery["export_surface"] == "aws/security-hub-ocsf-export"
     for path in hub_tree:
         assert "AWSLogs" not in path.as_posix(), "nenhum caminho de S3 pode ser inventado"
         assert "Manifest" not in path.name

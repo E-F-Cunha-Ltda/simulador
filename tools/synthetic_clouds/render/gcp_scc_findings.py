@@ -9,37 +9,46 @@ list the SAME six top-level columns and the table "is clustered by ``source_id``
 ``finding_id``, and ``event_time``"; every new finding and each of its updates becomes a
 NEW row, so one (source_id, finding_id) pair legitimately has several event_time rows.
 
-Why NO DDL is emitted
----------------------
+Why NO DDL is emitted HERE
+--------------------------
 Neither export page declares the BigQuery TYPE of those six columns: it publishes names
 and descriptions only. The target of a DDL is a typed table and this project does not invent
-a type, so **no ``CREATE TABLE`` statement is emitted**: there is no honest DDL for the
-``findings`` table.
+a type, so **no ``CREATE TABLE`` statement is emitted here**: there is no honest DDL for
+the ``findings`` table.
+
+The ESTATE does declare that table -- in ``gcp_bigquery_topology``'s ``02_tables.sql``,
+which the ``gcp-bq-provision`` container runs. That is not a contradiction: the estate is
+the actor that owns the BigQuery it serves (a different actor from the client whose
+export this is), and it declares the table with the six DOCUMENTED NAMES as opaque leaves,
+without asserting a type the documentation does not publish. The rows published here are
+nested the same way the columns are declared.
 
 What IS emitted, and the one asymmetry
 --------------------------------------
 ``findings_rows.json`` carries one object per GCP finding, with the 68 documented
-``finding.*`` paths of the SCC v1 ``Finding`` object PLUS the five envelope columns that
-have a source:
+``finding.*`` paths of the SCC v1 ``Finding`` object NESTED under the ``finding``
+RECORD, PLUS the five envelope columns that have a source:
 
 * ``source_id``, ``finding_id``, ``event_time`` and ``bulk_export_id`` carry values, each
   from the source ``value_domains`` names;
 * ``resource`` is present and EMPTY: the export page points at "the API reference for the
   ``Resource`` object" and every SCC REST path tried for it returned 404, so no inner field
   name is published;
-* the ``finding`` CONTAINER is not emitted as a key. It is represented by its 68 flattened
-  children -- the fidelity core compares the row's TOP-LEVEL keys with the spec names, so the
-  children have to sit at the top to match, and an empty ``finding`` key would assert an
-  empty record while a nested one would hide the children from the comparison. That is a
-  declared representation (``required_empty_declared`` + ``container_representation`` in the
-  provenance), not an omission.
+* the ``finding`` CONTAINER is emitted as the RECORD the table declares -- its 68
+  documented children live INSIDE it, under the names the API reference gives them
+  (``name``, ``parent``, ``resourceName``, ``connections[]``…). That is the shape the
+  BigQuery column has: ``finding STRUCT<...>``, and a column cannot carry a dot.
+  Measured against a live BigQuery emulator (2026-11-27): a row whose keys are the
+  DOTTED paths, inserted into a table whose column is a ``RECORD``, is accepted and the
+  record lands **NULL** -- the flat keys are dropped in silence. The nested form is what
+  the column actually holds.
 
 Emitting a column whose type the documentation does not publish is a deliberate exception to
 the core rule "a column only enters if ``belongs_to_schema``": that rule protects a TYPED
 target, and this artifact is a record. Omitting a column the export page marks ``required``
-would be as unfaithful as inventing a type for it, so the five are emitted, each declared,
-and the core reports them as ``unverified_emitted`` -- exactly the five, plus the one
-``missing`` container, and this module's test pins that set to the spec.
+would be as unfaithful as inventing a type for it, so the six are emitted, each declared,
+and the core reports them as ``unverified_emitted`` -- exactly the six, and this module's
+test pins that set to the spec.
 
 A field the canonical estate does not model is present and EMPTY; a value whose documented
 domain the spec marks unverified (the ``State``/``Severity``/``Mute``/``FindingClass`` enum
@@ -150,10 +159,20 @@ def _empty_value(column: Column) -> Any:
 #: sao ``required``. Omiti-las seria tao infiel quanto inventar um tipo; emiti-las sem valor
 #: inventado e a resposta honesta, e cada uma esta declarada em ``table_columns``.
 #:
-#: O container ``finding`` fica FORA desta lista de proposito: ele e representado pelos seus
-#: 68 filhos achatados (ver ``container_representation`` na proveniencia), nunca por uma
-#: chave vazia nem por um objeto que esconderia os filhos da conferencia.
-_EMITTED_WITHOUT_PUBLISHED_TYPE = ("source_id", "finding_id", "event_time", "bulk_export_id", "resource")
+#: O container ``finding`` entra aqui pela MESMA razao: e o RECORD que a tabela declara e
+#: que hospeda os 68 campos documentados do objeto Finding -- com os filhos DENTRO dele,
+#: que e a forma que a coluna ``finding STRUCT<...>`` aceita.
+_EMITTED_WITHOUT_PUBLISHED_TYPE = (
+    "source_id",
+    "finding_id",
+    "event_time",
+    "bulk_export_id",
+    "resource",
+    "finding",
+)
+
+#: O container que hospeda os 68 campos documentados do objeto Finding.
+_FINDING_CONTAINER = "finding"
 
 
 def row_for(
@@ -167,10 +186,40 @@ def row_for(
     ``declared_untyped`` so aceita nomes que a spec publica (a consulta a ``by_name``
     levantaria em nome desconhecido): uma coluna que a documentacao nao lista nao entra por
     aqui, e o teste da superficie confere o conjunto exato.
+
+    **O container ``finding`` e' o RECORD que a coluna declara**: os 68 campos
+    documentados do objeto Finding vivem DENTRO dele, sob o nome que a API reference da
+    (``name``, ``parent``, ``connections[]``...). O valor de cada filho continua a
+    vir do CAMINHO pontuado da spec (``finding.name``) -- muda a FORMA, nao a fonte.
     """
     by_name = {column.name: column for column in spec.columns}
-    nomes = [*declared_untyped, *(column.name for column in spec.columns if column.belongs_to_schema)]
-    return {name: values.get(name, _empty_value(by_name[name])) for name in nomes}
+    nomes = [
+        *declared_untyped,
+        # As colunas que PERTENCEM ao formato e nao tem caminho: as 68 do objeto Finding
+        # vivem DENTRO do record `finding`, nao no topo da linha.
+        *(column.name for column in spec.columns if column.belongs_to_schema and "." not in column.name),
+    ]
+    row: dict[str, Any] = {}
+    for name in nomes:
+        if name == _FINDING_CONTAINER:
+            row[name] = {
+                _leaf_name(child): values.get(child.name, _empty_value(by_name[child.name]))
+                for child in spec.columns
+                if child.name.startswith(f"{_FINDING_CONTAINER}.") and child.belongs_to_schema
+            }
+            continue
+        row[name] = values.get(name, _empty_value(by_name[name]))
+    return row
+
+
+def _leaf_name(column: Column) -> str:
+    """O nome do campo dentro do record: o ultimo segmento do caminho documentado.
+
+    ``finding.connections[]`` -> ``connections[]``: o colchete fica, porque e' a grafia
+    que a spec da ao campo repetido (e o mapa ``naming.wire_names`` publica a grafia do
+    provedor, sem os colchetes).
+    """
+    return column.name.rpartition(".")[2]
 
 
 def wire_naming(spec: SurfaceSpec) -> dict[str, str]:
@@ -178,10 +227,11 @@ def wire_naming(spec: SurfaceSpec) -> dict[str, str]:
 
     O artefato carrega o nome que a DOCUMENTACAO da ao campo (``finding.connections[]``);
     a serializacao JSON do provedor dispensa os colchetes. O mapa e publicado na
-    proveniencia para que um cliente converta o registro sem adivinhar.
+    proveniencia para que um cliente converta o registro sem adivinhar. O mapa e por
+    NOME DE CAMPO (o que vive dentro do record), porque e ai que o campo repetido esta.
     """
     return {
-        column.name: column.name[:-2]
+        _leaf_name(column): _leaf_name(column)[:-2]
         for column in spec.columns
         if column.belongs_to_schema and column.name.endswith("[]")
     }
@@ -298,15 +348,36 @@ def _gcp_findings(estate: CanonicalEstate) -> list[NativeFinding]:
     )
 
 
-def _populated_names(rows: list[dict[str, Any]]) -> list[str]:
-    """Caminhos que carregam valor em AO MENOS uma linha, na ordem da spec.
+def _carried_paths(row: Mapping[str, Any], prefix: str = "") -> set[str]:
+    """Os caminhos pontuados que um registro carrega, com o valor a contar.
 
-    Usa ``is_empty_value`` do proprio nucleo de fidelidade, para que o numero relatado aqui
-    seja o mesmo que ``populated_of`` mede no arquivo entregue.
+    O container ``finding`` e' um record: os caminhos dos filhos (``finding.name``) vivem
+    DENTRO dele, entao a leitura desce o aninhamento. E o mesmo que o nucleo mede
+    (``fidelity.artifacts.populated_paths``, que resolve as duas representacoes).
+    """
+    paths: set[str] = set()
+    for key, value in row.items():
+        path = f"{prefix}{key}"
+        if not is_empty_value(value):
+            paths.add(path)
+        if isinstance(value, dict):
+            paths |= _carried_paths(value, f"{path}.")
+    return paths
+
+
+def _populated_names(rows: list[dict[str, Any]], spec: SurfaceSpec) -> list[str]:
+    """Caminhos DOCUMENTADOS que carregam valor em AO MENOS uma linha, na ordem da spec.
+
+    Usa ``is_empty_value`` do proprio nucleo de fidelidade, e resolve o record
+    ``finding``, para que o numero relatado aqui seja o mesmo que o nucleo mede no
+    arquivo entregue.
     """
     if not rows:
         return []
-    return [name for name in rows[0] if any(not is_empty_value(row.get(name)) for row in rows)]
+    carregados: set[str] = set()
+    for row in rows:
+        carregados |= _carried_paths(row)
+    return [name for name in spec.names if name in carregados]
 
 
 def _required_empty_declared(spec: SurfaceSpec, populated: list[str]) -> list[dict[str, str]]:
@@ -316,12 +387,7 @@ def _required_empty_declared(spec: SurfaceSpec, populated: list[str]) -> list[di
     valor, ela sai daqui sozinha; se a spec ganhar uma obrigatoria nova que ninguem
     preenche, ela aparece AQUI sem motivo -- e o teste da superficie falha, que e o ponto.
     """
-    razoes = {
-        "finding": (
-            "o container que a pagina de export exige; o artefato entrega os 68 filhos "
-            "ACHATADOS e o container fica representado por eles (ver container_representation)"
-        ),
-    }
+    razoes: dict[str, str] = {}
     return [
         {"column": name, "reason": razoes.get(name, "SEM MOTIVO DECLARADO: pendencia")}
         for name in spec.required_names
@@ -385,8 +451,8 @@ def _table_columns(spec: SurfaceSpec) -> list[dict[str, str]]:
         "bulk_export_id": "emitida com valor: o id do job de bulk export (UUID, forma documentada)",
         "resource": "emitida VAZIA: a pagina remete ao objeto Resource e nenhuma estrutura foi obtida (404)",
         "finding": (
-            "NAO emitida como chave: o container exigido fica representado pelos 68 filhos "
-            "achatados (ver container_representation)"
+            "emitida como o RECORD que a coluna declara: os 68 campos documentados do objeto "
+            "Finding vivem DENTRO dela (ver container_representation)"
         ),
     }
     return [
@@ -405,7 +471,7 @@ class GcpSccFindingsRenderer:
     name = "gcp_scc_findings"
 
     def build_rows(self, estate: CanonicalEstate) -> list[dict[str, Any]]:
-        """Linhas planas (uma por achado GCP), na ordem da spec; puro, sem filesystem."""
+        """Linhas da tabela ``findings`` (o record ``finding`` aninhado); puro, sem filesystem."""
         spec = scc_findings_spec()
         resources = _resources(estate)
         profiles = _profiles(estate)
@@ -429,7 +495,7 @@ class GcpSccFindingsRenderer:
         """Relatorio (arquivo IRMAO): mecanismo documentado, contagens, lacunas e grafia."""
         spec = scc_findings_spec()
         findings = _gcp_findings(estate)
-        populated = _populated_names(rows)
+        populated = _populated_names(rows, spec)
         return {
             "surface": spec.surface,
             "spec": f"specs/{_SPEC_FILE}",
@@ -462,14 +528,17 @@ class GcpSccFindingsRenderer:
                 "ddl_reason": (
                     "the six top-level columns of the `findings` table have no published BigQuery "
                     "type; four of them are required and `finding` is the RECORD hosting the 68 "
-                    "documented subfields, so no typed DDL can be written without inventing a type"
+                    "documented subfields, so no typed DDL can be written without inventing a type. "
+                    "The estate's own provisioning declares the table (gcp_bigquery_topology's "
+                    "02_tables.sql): that is the estate, not the export, and it is the same actor "
+                    "that provisions the rest of the estate's BigQuery"
                 ),
             },
             "columns": {
                 "documented": len(spec.columns),
                 "emitted": len(rows[0]) if rows else 0,
                 "without_published_type": len(spec.non_emittable_names),
-                "container_not_emitted": len(_required_empty_declared(spec, populated)),
+                "nested_fields": len(spec.columns) - len(spec.non_emittable_names),
             },
             "populated_paths": populated,
             "populated_count": len(populated),
@@ -479,15 +548,19 @@ class GcpSccFindingsRenderer:
             "required_empty_declared": _required_empty_declared(spec, populated),
             "container_representation": {
                 "column": "finding",
-                "represents": sorted(name for name in populated if name.startswith("finding.")),
+                "represents": sorted(
+                    name
+                    for name in spec.names
+                    if name.startswith("finding.") and name in set(populated)
+                ),
                 "note": (
                     "the export page requires the `finding` column and the 68 Finding subfields. This "
-                    "artifact emits the subfields FLATTENED (finding.name, finding.description, ...) "
-                    "because the fidelity core compares the row's TOP-LEVEL keys with the spec names, so "
-                    "the subfields have to sit at the top to match; the `finding` container is therefore "
-                    "represented by its children and is NOT emitted as a key (emitting it empty would "
-                    "assert an empty record, and nesting it would hide the 68 children from the "
-                    "comparison). Not an omission: the representation is declared here."
+                    "artifact emits the container as the RECORD the column is, with the 68 documented "
+                    "fields INSIDE it (`finding.name`, `finding.description`, ... become the fields "
+                    "`name`, `description`, ... of the record). That is the shape the BigQuery column "
+                    "has -- a column cannot carry a dot: measured against a live BigQuery emulator on "
+                    "2026-11-27, the flat row is accepted and the record lands NULL, with the flat keys "
+                    "dropped in silence. The representation is declared here."
                 ),
             },
             "value_domains": {

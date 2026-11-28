@@ -3,18 +3,29 @@
   "provider": "gcp",
   "reference": {
     "title": "About VPC Flow Logs records (record format; base and metadata fields)",
-    "url": "https://cloud.google.com/vpc/docs/about-flow-logs-records",
-    "consulted_at": "2026-10-14"
+    "url": "https://docs.cloud.google.com/vpc/docs/about-flow-logs-records",
+    "consulted_at": "2026-10-14",
+    "destination_urls": [
+      "https://docs.cloud.google.com/vpc/docs/flow-logs",
+      "https://docs.cloud.google.com/logging/docs/export",
+      "https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset"
+    ]
   },
   "delivery": {
-    "kind": "logging-linked-bigquery-dataset",
-    "path_template": "projects/{project}/datasets/{LINK_ID}/_AllLogs (virtual view mapped from the log bucket's log view of the same name)",
+    "kind": "cloud-logging",
+    "path_template": null,
+    "path_template_note": "NAO DOCUMENTADO como caminho de BigQuery. O '_AllLogs' da pagina de dataset vinculado e um NOME DE EXEMPLO de uma log view, nao um destino que os flow logs ocupem; o destino via sink e project.dataset, sem sufixo documentado.",
     "format": "not-documented",
-    "compression": "not-documented"
+    "compression": "not-documented",
+    "sink_destinations": [
+      "bigquery"
+    ],
+    "sink_note": "Cloud Logging export lista os datasets do BigQuery entre os destinos de sink, com a condicao de que o dataset tenha ESCRITA habilitada. O dataset VINCULADO (read-only) nao e um destino de sink valido -- sao dois mecanismos distintos.",
+    "source_url": "https://docs.cloud.google.com/vpc/docs/flow-logs"
   },
   "notes": [
-    "CRITICAL FINDING: Google documents VPC Flow Logs as delivered to Cloud Logging, not to BigQuery. The documented BigQuery path is a linked BigQuery dataset over an Observability Analytics log bucket, described as querying 'without exporting that data to BigQuery'.",
-    "Sources: https://cloud.google.com/vpc/docs/flow-logs (destination = Logging) and https://cloud.google.com/logging/docs/analyze/query-linked-dataset (linked dataset mechanism).",
+    "CRITICAL FINDING: o destino NATIVO dos VPC Flow Logs e o Cloud Logging. O BigQuery e alcancavel de DUAS formas, e elas nao se confundem: (a) por um SINK de Cloud Logging para um dataset do BigQuery com ESCRITA habilitada -- o BigQuery esta na lista de destinos de sink da pagina de export -- e (b) por um dataset VINCULADO, que e um ponteiro READ-ONLY para o log bucket e nao e um destino de sink valido. O que falta e o SCHEMA, e e o schema que esta spec nao afirma.",
+    "Sources: https://docs.cloud.google.com/vpc/docs/flow-logs (destino = Logging), https://docs.cloud.google.com/logging/docs/export (destinos de sink) e https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset (dataset vinculado, read-only).",
     "Field names and types below come verbatim from the record format tables of the official 'About VPC Flow Logs records' page.",
     "Nested multi-field structures are flattened with dotted names; the parent path is included so a generator can rebuild the nesting.",
     "The BigQuery column names and BigQuery types for these fields are NOT documented and are listed in 'unverified'."

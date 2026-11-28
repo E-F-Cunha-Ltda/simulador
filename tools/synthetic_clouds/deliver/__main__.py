@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         gcp_project=os.environ.get("DELIVERY_GCP_PROJECT", "synthetic"),
         gcp_dataset=os.environ.get("DELIVERY_GCP_DATASET", "all_billing_data"),
         azure_endpoint=os.environ.get("DELIVERY_AZURE_ENDPOINT", "http://localhost:8080"),
+        azurite_endpoint=os.environ.get("DELIVERY_AZURITE_ENDPOINT", "http://localhost:10000"),
     )
 
     print(json_line(result))

@@ -2,14 +2,25 @@
 
 The mechanism the documentation actually states
 -----------------------------------------------
-``specs/gcp/vpc-flow-logs-bigquery.md`` (consulted 2026-10-14) opens with the finding this
-module is built around: **Google does not document a direct delivery of VPC Flow Logs to
-BigQuery**. The documented destination is Cloud Logging ("This data is then sent to
-Logging in the Google Cloud project of the VPC network that reported the flow", 30-day
-default retention). The documented BigQuery path is a **linked BigQuery dataset** on a log
-bucket upgraded to Observability Analytics, which lets BigQuery *query* the logs "without
-exporting that data to BigQuery": log views are mapped to read-only **virtual views**
-(example name ``_AllLogs``), the link is "a read-only pointer to your log bucket".
+``specs/gcp/vpc-flow-logs-bigquery.md`` (consulted 2026-10-14, corrected 2026-11-27) opens
+with the finding this module is built around: the **native** destination of VPC Flow Logs is
+Cloud Logging ("This data is then sent to Logging in the Google Cloud project of the VPC
+network that reported the flow", 30-day default retention).
+
+BigQuery is reached by two DOCUMENTED and DISTINCT mechanisms, and conflating them is what
+made the previous wording of this docstring too strong:
+
+* a **sink** to a BigQuery dataset that has **write enabled** -- BigQuery is on the sink
+  destination list, and the export page says in as many words that a *linked* dataset
+  cannot be a sink target because it is read-only;
+* a **linked BigQuery dataset** on a log bucket upgraded to Observability Analytics, which
+  lets BigQuery *query* the logs "without duplicating data or paying for separate BigQuery
+  storage": log views are mapped to read-only **virtual views** (the example name is
+  ``_AllLogs``), and the link is "a read-only pointer to your log bucket".
+
+What Google publishes for neither is a **BigQuery schema** for flow logs -- no column
+names, no BigQuery types, no table of its own. That, and not the destination, is what this
+module is careful about.
 
 Two consequences, and both are about NOT asserting something:
   * there is no export file: format, compression, encoding, delimiter, header, bucket
@@ -373,13 +384,20 @@ class GcpFlowLogsRenderer:
                 "retention": "30 days by default; longer retention requires an export to a supported destination",
                 "direct_bigquery_export": False,
                 "direct_bigquery_export_note": (
-                    "no official page describes a VPC-Flow-Logs-specific sink or export to BigQuery; "
-                    "the destination is Cloud Logging"
+                    "the native destination is Cloud Logging; no official page describes a "
+                    "VPC-Flow-Logs-SPECIFIC sink or export with its own BigQuery schema"
                 ),
-                "bigquery_path": "linked BigQuery dataset on a log bucket with Observability Analytics",
+                "bigquery_path": "Cloud Logging sink to a write-enabled BigQuery dataset",
                 "bigquery_path_note": (
-                    "Cloud Logging lets you query log data from BigQuery 'without exporting that data to "
-                    "BigQuery'; log views are mapped to read-only virtual views (example name `_AllLogs`)"
+                    "BigQuery IS a documented Cloud Logging sink destination, and the dataset must have "
+                    "WRITE ENABLED; a linked dataset cannot be a sink target because it is read-only"
+                ),
+                "linked_bigquery_dataset": "linked BigQuery dataset on a log bucket with Observability Analytics",
+                "linked_bigquery_dataset_note": (
+                    "a linked BigQuery dataset is a read-only pointer to the log bucket, so BigQuery can "
+                    "query the logs 'without duplicating data or paying for separate BigQuery storage'; "
+                    "log views map to read-only virtual views (the documentation's example name is "
+                    "`_AllLogs`)"
                 ),
                 "bigquery_virtual_view_columns": "not published by the documentation",
                 "file_format": None,

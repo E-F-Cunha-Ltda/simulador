@@ -5,25 +5,32 @@
     "title": "Kubernetes Engine API — Method: projects.locations.clusters.list (Cluster resource)",
     "url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters/list",
     "consulted_at": "2026-10-27",
+    "reverified_at": "2026-11-27",
+    "reverification_note": "A releitura de 2026-11-27 das MESMAS tres paginas confirmou o que a spec afirmava e NAO achou nada novo: a pagina de ListClustersResponse (last updated 2026-04-15) publica exatamente dois membros, 'clusters[]' e 'missingZones[]'; a pagina de projects.locations.clusters (last updated 2026-09-02) publica 86 membros de Cluster no JSON representation, e o documento de discovery acrescenta 'parentProductConfig', o que faz os 87 que esta spec conta. A enumeração de members foi conferida membro a membro contra a pagina: os 71 nomes que o topico 'the remaining published members of Cluster that the estate does not model' lista sao EXATAMENTE os 87 publicados menos os 16 Nomeados individualmente aqui -- nem sobra nem falta. O que a releitura mudou foi o ESTADO desta superfície: deixou de ser uma spec sem colunas e passou a ter colunas, renderer e teste golden (ver 'delivery.artifact' e as notas).",
     "version": "Kubernetes Engine API v1",
     "additional_sources": [
       {
         "title": "REST Resource: projects.locations.clusters (Cluster, MasterAuth)",
         "url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
-        "consulted_at": "2026-10-27"
+        "consulted_at": "2026-10-27",
+        "reverified_at": "2026-11-27"
       },
       {
         "title": "REST Resource: ListClustersResponse (clusters[], missingZones[])",
         "url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/ListClustersResponse",
-        "consulted_at": "2026-10-27"
+        "consulted_at": "2026-10-27",
+        "reverified_at": "2026-11-27"
       }
     ],
     "machine_source": "https://container.googleapis.com/$discovery/rest?version=v1",
     "machine_source_note": "A forma dos membros foi conferida no documento de discovery da container v1 (https://container.googleapis.com/$discovery/rest?version=v1), que e a fonte de maquina da MESMA API v1 cuja tabela de propriedades a pagina de Cluster renderiza: as duas trazem os mesmos nomes de membro para 86 dos 87 membros de Cluster (o discovery acrescenta 'parentProductConfig', que a pagina renderizada, de 2026-04-15, ainda nao traz). O endpoint de discovery NAO esta em nenhum source_url: a citacao e a pagina de documentacao, legivel por uma pessoa, e o discovery fica aqui como fonte de maquina, com a nota do que foi lido onde.",
-    "page_last_updated": "2026-04-15"
+    "page_last_updated": "2026-04-15",
+    "cluster_page_last_updated": "2026-09-02"
   },
   "delivery": {
     "kind": "rest-api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A Kubernetes Engine API nao publica export duravel: nao ha blob, particao, compressao nem manifesto documentados. O que existe e a RESPOSTA da rota, e ela e o que este renderer produz (em JSON, com o envelope ListClustersResponse). A superficie tambem e servida ao vivo pelo gcp-sim em container.googleapis.com (emulators/gcp-sim/gcp_sim/routers/container.py), e o --destinations conta-a como rota ao viva.",
     "path_template": "https://container.googleapis.com/v1/projects/{project}/locations/{location}/clusters",
     "format": "json",
     "compression": "none",
@@ -32,43 +39,138 @@
     "method_id": "container.projects.locations.clusters.list",
     "parent_parameter": "projects/*/locations/*",
     "pagination": "none: o metodo regional nao publica parametro de paginacao (apenas 'parent' no path, e 'projectId'/'zone' deprecados na query)",
-    "served_path": "/container/v1/projects/{project}/locations/{location}/clusters"
+    "served_path": "/container/v1/projects/{project}/locations/{location}/clusters",
+    "artifact": {
+      "renderer": "gcp_container_clusters",
+      "module": "tools/synthetic_clouds/render/gcp_container_clusters.py",
+      "files": [
+        "clusters-response.json",
+        "clusters.json",
+        "master-auth.json",
+        "request-parameters.json"
+      ],
+      "granularity": "um envelope ListClustersResponse por PROJETO, com os clusters de todas as suas localizacoes (a forma que o metodo publica para a localizacao '-' -- 'Location \"-\" matches all zones and all regions')",
+      "note": "O envelope e a resposta que o metodo devolve; os tres arquivos chatos sao a MESMA resposta partida por conjunto, e sao derivados do envelope (nunca em paralelo), para que nao possam divergir."
+    }
   },
   "notes": [
-    "Esta superficie nao autoriza NENHUMA coluna geravel, e a razao esta registrada em 'unverified': e uma RESPOSTA de API do plano de controle, servida ao vivo pelo gcp-sim em container.googleapis.com (emulators/gcp-sim/gcp_sim/routers/container.py). A Kubernetes Engine API nao publica export duravel, logo nao existe renderer que produza um artefato conferivel contra esta spec -- e o documento que responde e a propria resposta da rota, verificada por emulators/gcp-sim/tests/test_container.py. A forma publicada, as citacoes oficiais e a divergencia declarada estao em specs/gcp/container-clusters.md.",
+    "Esta superficie DEIXOU de ser uma resposta sem artefato. A documentacao sustenta a forma E o TIPO de cada membro servido, e o renderer produz a resposta que a rota devolve, com um teste golden que confronta o artefato com esta spec arquivo a arquivo. O que a doc NAO publica -- e o que fica em 'unverified' -- sao os membros que o estate nao modela.",
     "O envelope e da API: ListClustersResponse publica exatamente dois membros, 'clusters' e 'missingZones'. O simulador publica esses dois e nenhum terceiro.",
-    "A API publica 87 membros em Cluster; a rota serve quatro deles (name, endpoint, location, masterAuth.clusterCaCertificate). Cada um esta declarado em 'unverified' como TOPICO: o nome existe no contrato e o valor e servido ao vivo, mas nao ha artefato contra o qual provar o valor canonico.",
+    "A API publica 87 membros em Cluster; a rota serve cinco deles (name, selfLink, endpoint, location, masterAuth.clusterCaCertificate). Cada um dos cinco esta declarado como coluna, com o tipo que a pagina publica; os 82 restantes estao declarados, um a um, como nao comprovados -- seja por nome de membro (quando o estate nao o modela) seja dentro do topico que enumera os demais.",
     "'endpoint' DIVERGE da redacao publicada de proposito e a divergencia esta declarada: a referencia diz 'Output only. The IP address of this cluster's master endpoint', e o estate nao carrega endereco de cluster. O simulador publica a URL HTTPS que a propria referencia mostra o endpoint sendo usado ('https://username:password@endpoint/'), com o host derivado do uuid do recurso, para que o valor seja estavel entre chamadas e unico por cluster.",
+    "'selfLink' DIVERGE da redacao publicada tambem de proposito, e a divergencia esta declarada: a referencia diz 'Output only. Server-defined URL for the resource', e o simulador publica o NOME canonico do recurso ('projects/<projeto>/locations/<localizacao>/clusters/<nome>'), que e a forma que o path template do proprio metodo publica. O estate carrega cada segmento desse nome (o projeto que possui o cluster, a regiao em que ele esta e o proprio nome), entao o nome e PUBLISHED -- mas ele nao e uma URL, e a divergencia fica escrita.",
     "O metodo e servido na forma REGIONAL (projects.locations.clusters.list). As variantes zonal (projects.zones.clusters.list) e agregada (projects.aggregated.clusters.list) da mesma listagem existem na mesma versao da API e NAO sao servidas.",
     "O emulador serve o plano de controle da API, nao o do cluster: o endpoint publicado nomeia o endpoint master do cluster e nao ha API server do Kubernetes atras dele."
   ],
-  "columns": [],
+  "sets": [
+    {
+      "name": "list-clusters-response",
+      "description": "Os dois membros do envelope ListClustersResponse que o metodo devolve.",
+      "columns": [
+        {
+          "name": "clusters",
+          "type": "array",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/ListClustersResponse",
+          "status": "verified",
+          "description": "A list of clusters in the project in the specified zone, or across all ones. Cada item e um objeto Cluster."
+        },
+        {
+          "name": "missingZones",
+          "type": "array",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/ListClustersResponse",
+          "status": "verified",
+          "description": "If any zones are listed here, the list of clusters returned may be missing those zones. Sai VAZIO: o estate nao modela nenhuma zona que o emulador deixou de responder, e uma lista nao vazia afirmaria uma lacuna na resposta que nunca houve."
+        }
+      ]
+    },
+    {
+      "name": "cluster",
+      "description": "Os cinco membros de Cluster que a rota serve, na ordem em que a pagina os publica.",
+      "columns": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "The name of this cluster. The name must be unique within this project and location (e.g. zone or region), and can be up to 40 characters. O valor e o nome do recurso no estate, publicado verbatim."
+        },
+        {
+          "name": "selfLink",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "Output only. Server-defined URL for the resource. O simulador publica o NOME canonico do recurso (projects/<projeto>/locations/<localizacao>/clusters/<nome>), que e a forma que o path template do metodo publica -- nao uma URL. Divergencia declarada.",
+          "notes": "Cada segmento do nome vem do estate: o projeto que possui o cluster (Resource.parent_scope_id), a regiao (Resource.region_id) e o nome (Resource.resource_name)."
+        },
+        {
+          "name": "endpoint",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "Output only. The IP address of this cluster's master endpoint. The endpoint can be accessed from the internet at https://username:password@endpoint/. O simulador publica a URL HTTPS dessa forma (host derivado do uuid do recurso), nao um endereco IP: o estate nao carrega endereco de cluster. Divergencia declarada."
+        },
+        {
+          "name": "location",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "Output only. The name of the Google Compute Engine zone or region in which the cluster resides. O valor e a regiao do estate."
+        },
+        {
+          "name": "masterAuth",
+          "type": "object",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "The authentication information for accessing the master endpoint. O objeto publica UM membro: clusterCaCertificate (ver o conjunto 'master-auth'). Os outros cinco (username, password, clientCertificateConfig, clientCertificate, clientKey) ficam de fora e estao registrados em 'unverified'."
+        }
+      ]
+    },
+    {
+      "name": "master-auth",
+      "description": "O unico membro de MasterAuth que o estate responde.",
+      "columns": [
+        {
+          "name": "clusterCaCertificate",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
+          "status": "verified",
+          "description": "Output only. Base64-encoded public certificate that is the root of trust for the cluster. O valor e um certificado X.509 (Ed25519) derivado do uuid do recurso, em PEM, codificado em base64 como a pagina publica. NAO e um certificado emitido pelo provedor: e sintetico, deterministico e nunca carrega chave privada."
+        }
+      ]
+    },
+    {
+      "name": "request-parameters",
+      "description": "O parametro que diz a que projeto e localizacao cada envelope responde.",
+      "columns": [
+        {
+          "name": "parent",
+          "type": "string",
+          "required": true,
+          "unit": null,
+          "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters/list",
+          "status": "verified",
+          "description": "O parametro de path do metodo, no formato publicado 'projects/<projeto>/locations/<localizacao>'. O valor preenchido e o do pedido que o envelope responde; a localizacao '-' (que o metodo publica como 'matches all zones and all regions') e a que o envelope usa, porque ele carrega os clusters de todas as localizacoes do projeto."
+        }
+      ]
+    }
+  ],
   "unverified": [
-    {
-      "item": "the envelope clusters[]/missingZones[] of ListClustersResponse",
-      "reason": "Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/ListClustersResponse (consulted 2026-10-27): 'clusters' is a list of clusters in the project in the specified zone, or across all ones; 'missingZones' lists the zones whose cluster list may be missing. The route serves both, and 'missingZones' is published empty because the estate models no zone the emulator failed to answer. The shape is proven; what lacks proof is an artifact to confront it against, because this surface has no durable export (see 'notes').",
-      "status": "unverified"
-    },
-    {
-      "item": "the member name of Cluster",
-      "reason": "Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27). The route serves the estate's own resource_name, which is canonical for this simulator; what lacks proof is an artifact to confront the value against, because this surface has no durable export (see 'notes').",
-      "status": "unverified"
-    },
-    {
-      "item": "the member endpoint of Cluster",
-      "reason": "Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27), where the member is 'Output only. The IP address of this cluster's master endpoint'. The route serves an HTTPS URL derived from the resource uuid instead, and the estate carries no address to publish; the divergence is declared in the notes and in the .md spec. What lacks proof here is the canonical VALUE (the provider's address), and no artifact exists to confront it against.",
-      "status": "unverified"
-    },
-    {
-      "item": "the member location of Cluster",
-      "reason": "Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as the zone or region in which the cluster resides. The route serves the estate's region, which is canonical for this simulator; what lacks proof is an artifact to confront the value against, because this surface has no durable export (see 'notes').",
-      "status": "unverified"
-    },
-    {
-      "item": "the member masterAuth.clusterCaCertificate of Cluster",
-      "reason": "Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as 'Output only. Base64-encoded public certificate that is the root of trust for the cluster'. The route serves a synthetic CA certificate derived from the resource uuid -- deterministic per cluster, and never carrying a private key; it is NOT a certificate issued by the provider, so the canonical value is exactly what lacks proof here. No artifact exists to confront it against.",
-      "status": "unverified"
-    },
     {
       "name": "currentMasterVersion",
       "reason": "Output only. The current software version of the master endpoint. The estate does not model a Kubernetes version: the cluster's sku_id names the NODE SKU it bills, which is not the master's version. Publishing one would be a version the estate never asserted.",
@@ -107,11 +209,6 @@
     {
       "name": "createTime",
       "reason": "Output only. The time the cluster was created, in RFC3339 text format. The estate asserts no creation time for a resource, and the simulator's clock would be a fabricated one.",
-      "status": "unverified"
-    },
-    {
-      "name": "selfLink",
-      "reason": "Output only. Server-defined URL for the resource. The estate mints a uuid, not a GCP server-defined URL, so any path published here would be a path the provider never defined.",
       "status": "unverified"
     },
     {
@@ -156,12 +253,18 @@
     },
     {
       "item": "the remaining published members of Cluster that the estate does not model (secretManagerConfig, alphaClusterFeatureGates, nodePoolAutoConfig, monitoringService, userManagedKeysConfig, description, nodeIpv4CidrSize, masterAuthorizedNetworksConfig, costManagementConfig, maintenancePolicy, networkPolicy, nodePoolDefaults, legacyAbac, secretSyncConfig, addonsConfig, podAutoscaling, locations, meshCertificates, servicesIpv4Cidr, etag, tpuIpv4CidrBlock, gkeAutoUpgradeConfig, satisfiesPzi, managedMachineLearningDiagnosticsConfig, rbacBindingConfig, compliancePostureConfig, workloadIdentityConfig, enterpriseConfig, scheduleUpgradeConfig, resourceUsageExportConfig, controlPlaneEgress, rollbackSafeUpgrade, releaseChannel, currentEmulatedVersion, controlPlaneEndpointsConfig, initialNodeCount, databaseEncryption, labelFingerprint, instanceGroupUrls, statusMessage, verticalPodAutoscaling, anonymousAuthenticationConfig, fleet, conditions, enableKubernetesAlpha, parentProductConfig, resourceLabels, monitoringConfig, networkConfig, privateClusterConfig, loggingConfig, shieldedNodes, securityPostureConfig, binaryAuthorization, expireTime, identityServiceConfig, enableK8sBetaApis, confidentialNodes, ipAllocationPolicy, notificationConfig, initialClusterVersion, enableTpu, managedOpentelemetryConfig, satisfiesPzs, defaultMaxPodsConstraint, loggingService, currentNodeCount, autopilot, autoscaling, authenticatorGroupsConfig, nodeCreationConfig)",
-      "reason": "The API publishes these members and the estate models none of them: a cluster row carries a name, a region, a billed SKU and tags, and nothing else. They are listed by name so that no published member is silently omitted from the accounting, and they stay out of the artifact because publishing them would mean inventing the value the estate does not carry.",
+      "reason": "The API publishes these members and the estate models none of them: a cluster row carries a name, a region, a billed SKU and tags, and nothing else. They are listed by name so that no published member is silently omitted from the accounting, and they stay out of the artifact because publishing them would mean inventing the value the estate does not carry. A enumeração foi conferida membro a membro contra a pagina em 2026-11-27: a pagina renderiza 86 membros no JSON representation e o documento de discovery acrescenta 'parentProductConfig', o que faz os 87 -- e a lista acima tem exatamente os 71 que sobram depois dos 16 Nomeados individualmente (name, selfLink, endpoint, location, masterAuth, currentMasterVersion, currentNodeVersion, nodePools, nodeConfig, network, subnetwork, status, createTime, id, zone, clusterIpv4Cidr).",
       "status": "unverified"
     },
     {
       "item": "the endpoint as an IP address (the published wording of the member)",
-      "reason": "The field table publishes the endpoint as 'Output only. The IP address of this cluster's master endpoint', and the estate carries no address for a cluster. The simulator publishes an HTTPS URL derived from the resource's uuid instead -- the form the same paragraph shows the endpoint being used at ('https://username:password@endpoint/'). The divergence is declared, not silent: a consumer that needs an IP must know the simulator does not publish one.",
+      "reason": "The field table publishes the endpoint as 'Output only. The IP address of this cluster's master endpoint', and the estate carries no address for a cluster. The simulator publishes an HTTPS URL derived from the resource's uuid instead -- the form the same paragraph shows the endpoint being used at ('https://username:password@endpoint/'). The divergence is declared, not silent: it is in the column's own description, in the notes and in the .md spec. A consumer that needs an IP must know the simulator does not publish one.",
+      "status": "unverified"
+    },
+    {
+      "item": "the selfLink as a URL (the published wording of the member)",
+      "reason": "The field table publishes selfLink as 'Output only. Server-defined URL for the resource'. What the simulator publishes is the RESOURCE NAME -- 'projects/<projeto>/locations/<localizacao>/clusters/<nome>' -- which is the form the method's own path template publishes ('{parent=projects/*/locations/*}/clusters/{cluster}') and the form every segment of which the estate carries. It is a name, not a URL, and the divergence is declared in the column's description, in the notes and in the .md spec. The canonical URL that a Google API would publish for it (with scheme and host) is not written anywhere in the page consulted, so it is not asserted.",
+      "reason_en": "The field table publishes selfLink as 'Output only. Server-defined URL for the resource'. What the simulator publishes is the RESOURCE NAME -- 'projects/<project>/locations/<location>/clusters/<name>' -- which is the form the method's own path template publishes ('{parent=projects/*/locations/*}/clusters/{cluster}') and the form every segment of which the estate carries. It is a name, not a URL, and the divergence is declared in the column's description, in the notes and in the .md spec. The canonical URL that a Google API would publish for it (with scheme and host) is not written anywhere in the page consulted, so it is not asserted.",
       "status": "unverified"
     },
     {
@@ -171,7 +274,7 @@
     },
     {
       "item": "the deprecated query parameters 'projectId' and 'zone'",
-      "reason": "The list method publishes both as deprecated and replaced by the 'parent' path parameter. The route takes the parent form only, so a client sending the deprecated spelling is answered by the same parent path instead.",
+      "reason": "The list method publishes both as deprecated and replaced by the 'parent' path parameter. The route takes the parent form only, so a client sending the deprecated spelling is answered by the same parent path instead. Nenhum dos dois entra na spec como coluna: o request que o envelope responde e identificado pelo 'parent', e os dois deprecados nao sao enviados.",
       "status": "unverified"
     },
     {

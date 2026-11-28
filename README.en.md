@@ -19,8 +19,8 @@ The repository has three parts:
 | **Emulators** | `emulators/` | Serve the same data through each cloud's APIs: `aws-sim`, `azure-sim`, `gcp-sim` and `k8s-sim` (OpenCost). |
 | **Deployment** | `deploy/`, `scripts/` | Compose per plane, the TLS front with the real hostnames, and the CloudPilot integration automation. |
 
-> The "Current state" numbers were measured on **2026-10-30**, at revision
-> `9ccbc71c`. The "How to measure" column says exactly which command reproduces
+> The "Current state" numbers were measured on **2026-11-27**, at revision
+> `dd23ded2`. The "How to measure" column says exactly which command reproduces
 > each one — if a number diverges from the code, the command wins over the
 > number.
 
@@ -29,12 +29,15 @@ The repository has three parts:
 | Metric | Value | How to measure |
 |---|---|---|
 | Specified surfaces | **49** — AWS 15 · GCP 23 · Azure 11 | `specs/**/*.schema.json` |
-| **READY** surfaces | **47** | `fidelity --ready` → `PRONTO: 47`, exit 0 |
-| Blocked by the documentation | **2** — `azure/cost-management-export-cost-details` and `gcp/container-clusters` | `fidelity --matrix` → `bloqueado=2` |
+| **READY** surfaces | **49** | `fidelity --ready` → `PRONTO: 49`, exit 0 |
+| Blocked by the documentation | **0** | `fidelity --matrix` → `bloqueado=0` |
 | Missing | **0** | `fidelity --matrix` → `falta=0` |
+| **Where each surface goes** | **15 published · 34 live routes · 0 delivery gaps · 0 out of stack** | `fidelity --destinations` |
+| **Where the CONSUMER reads** | **20 by live API · 5 by published artifact · 24 with no declared read** | `fidelity --consumers` |
+| Fidelity score | **100.00 %** — 343 units, 343 passed, 0 failed, 0 skipped | `fidelity --scores` (the AWS Emulator format) |
 | Invented column (any provider) | **0** | `fidelity --audit aws` → `com coluna inventada=0` |
-| Unproven items | **293** across 49 surfaces — AWS 88 · GCP 122 · Azure 83 | `specs\_tools\gerar-registro-nao-comprovados.py` |
-| Tests | **1106 pass, 20 skip** (1126 collected; 12–14 min) | `pytest tools\synthetic_clouds\tests -q` |
+| Unproven items | **293** across 49 surfaces — AWS 89 · GCP 117 · Azure 87 | `specs\_tools\gerar-registro-nao-comprovados.py` |
+| Tests | **1135 pass, 20 skip** (1155 collected; 9m37s) | `pytest tools\synthetic_clouds\tests -q` |
 | Specs in prose | **30** | `specs/<provider>/*.md` |
 | Emulators | **4** — AWS · Azure · GCP · Kubernetes/OpenCost | `emulators/` |
 | Versioned files | **492** | `git ls-files` |
@@ -53,7 +56,7 @@ Both blocked surfaces are **deliberate refusals**, not gaps:
   "implemented" would be a lie. The published shape and the official citation
   are in [`specs/gcp/container-clusters.md`](specs/gcp/container-clusters.md).
 
-The reason for each one — and for each of the 293 declared gaps — is in
+The reason for each one — and for each of the 294 declared gaps — is in
 [`docs/NAO-COMPROVADOS.md`](docs/NAO-COMPROVADOS.md), which is derived from the
 specs and never hand-edited.
 
@@ -331,10 +334,12 @@ context (it imports no generator).
 
 | Document | What it is for |
 |---|---|
+| [`docs/README.md`](docs/README.md) | **The index of the corpus.** Start here to learn which document answers what. |
 | [`AGENTS.md`](AGENTS.md) | Operational contract for agents: how to run, what never to hand-edit, what to do when the evidence does not exist. |
 | [`specs/README.md`](specs/README.md) | The contract that each `.md` spec and each `*.schema.json` must meet. |
-| [`docs/ESTADO.en.md`](docs/ESTADO.en.md) | State of the simulator: what is ready, what is blocked and why, and what changed in each wave. |
-| [`docs/NAO-COMPROVADOS.en.md`](docs/NAO-COMPROVADOS.en.md) | The 293 declared gaps, with the reason the spec records; derived from the specs. |
+| [`docs/ESTADO.en.md`](docs/ESTADO.en.md) | State of the simulator: what is ready, what is blocked and why, what changed in each wave, and the **consolidated pending section**. |
+| [`docs/DECISOES-PENDENTES.en.md`](docs/DECISOES-PENDENTES.en.md) | The decisions that blocked verifiable work, with options, cost and state. |
+| [`docs/NAO-COMPROVADOS.en.md`](docs/NAO-COMPROVADOS.en.md) | The 294 declared gaps, with the reason the spec records; derived from the specs. |
 | [`docs/POSTURA-SEGURANCA.en.md`](docs/POSTURA-SEGURANCA.en.md) | The security checks of the generator and of the emulators. |
 | [`docs/INTEGRACAO-CLOUDPILOT-TLS.md`](docs/INTEGRACAO-CLOUDPILOT-TLS.md) | Real hostnames, TLS, STS and the automation that survives a restart. |
 | [`docs/k8s-sim-opencost-contract.md`](docs/k8s-sim-opencost-contract.md) | The `k8s-sim` `/allocation/compute` contract, with the source of each field. |

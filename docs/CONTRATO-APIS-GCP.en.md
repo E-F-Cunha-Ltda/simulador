@@ -116,6 +116,20 @@ The TLS front (`deploy/synthetic-clouds/tls-front/nginx.conf`, read on this date
 | `container.googleapis.com` | `gcp-sim:8085` | Kubernetes Engine v1 |
 | `securitycenter.googleapis.com` | `gcp-sim:8088` (gRPC over HTTP/2) | SCC `ListFindings` |
 
+### What the `gcp-sim` serves live — the 2026-11-27 update
+
+The 2026-10-29 measurement above **was not rewritten**: it is the evidence of that date (14 routers,
+seven hostnames). What changed afterwards:
+
+* **Cloud Logging is now served** (`routers/logging.py`, **15 routers**): the **native**
+  destination of the GCP VPC flow logs. The `gcp/vpc-flow-logs-bigquery` surface declared that
+  destination, and the piece that was missing was **the service itself**, not the publication —
+  which is different from a delivery gap, and therefore counted apart.
+* **The TLS front now publishes an eighth hostname**, `logging.googleapis.com` →
+  `gcp-sim:8085`, for `POST /v2/entries:list` and `GET /v2/{parent}/logs`. The route's source is
+  the official Cloud Logging documentation
+  (https://docs.cloud.google.com/logging/docs/api/v2/rest), read on 2026-11-27.
+
 The families served **outside** the front (CAI, Recommender, Monitoring, Catalog, Budgets,
 Storage, Functions, Service Health) answer on the `gcp-sim` REST plane at `:8085`, reachable
 inside the compose network. The front does **not** publish `sts.*`: that is a decision of

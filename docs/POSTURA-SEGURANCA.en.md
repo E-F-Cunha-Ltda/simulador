@@ -2,7 +2,7 @@
 
 > Language: **English** | [Português](POSTURA-SEGURANCA.md)
 
-**Last updated: 2026-10-29, revision `9533b901` (branch `feat/p76-security-posture-gcp-azure`).**
+**Last updated: 2026-11-27, revision `dd23ded2` (branch `feat/p76-security-posture-gcp-azure`).**
 
 **Decision of 2026-10-16: the simulator now represents security posture, across the three clouds.**
 
@@ -21,7 +21,7 @@ Why, with evidence: FinOps scans the cloud with 4 AWS-native checks — **public
 And measured in the **simulator** on 2026-10-16: **none** of the four was producible then. There was
 no bucket surface with posture, nor of AWS Security Group, nor of IAM; and `aws-config-snapshot-s3`
 is the *snapshot* API, not the compliance one. On 2026-10-29 the eight checks have a surface in the
-simulator — the current state is in *State on 2026-10-29*, below.
+simulator — the current state is in *State on 2026-11-27*, below.
 
 ## Milestone — the posture domain **closed** (2026-10-19)
 
@@ -63,7 +63,7 @@ without source. The decomposition is in *Named residue*, below.
 `gerado=45 falta=0 bloqueado=1 total=46` (the blocked one is
 `azure/cost-management-export-cost-details`, a **cost** surface — it does not enter the posture
 domain); `--ready` → `PRONTO: 45 superficies`, **0 invented columns** in any provider; suite →
-**1095 passed / 20 skipped**. Current numbers in *State on 2026-10-29*.
+**1095 passed / 20 skipped**. Current numbers in *State on 2026-11-27*.
 
 The 3 product findings that this series of measurements exposed are gathered in a single place in
 [INGESTAO-D3-SEGURANCA.en.md](INGESTAO-D3-SEGURANCA.en.md#findings-for-the-consumer-team) — the
@@ -71,14 +71,14 @@ canonical section, which the other documents point to.
 
 The history of the increments, one by one, is below and **does not change** with this milestone.
 
-## State on 2026-10-29 — coverage, test suite, and what started being served live
+## State on 2026-11-27 — coverage, test suite, and what started being served live
 
-This section is the measurement of 2026-10-29 (revision `9533b901`, branch
+This section is the measurement of 2026-11-27 (revision `dd23ded2`, branch
 `feat/p76-security-posture-gcp-azure`). The milestone of 2026-10-19 and the increment history below
 **do not change**: they describe how the domain was closed, not today's state.
 
-**Coverage (measured with `fidelity` on 2026-10-29):** `--matrix` →
-`gerado=47 falta=0 bloqueado=2 total=49`; `--ready` → `PRONTO: 47 superficies`, **0 invented
+**Coverage (measured with `fidelity` on 2026-11-27):** `--matrix` →
+`gerado=49 falta=0 bloqueado=0 total=49`; `--ready` → `PRONTO: 49 superficies`, **0 invented
 column** in any provider. The 49 specified surfaces are AWS **15**, GCP **23** and Azure **11**.
 
 The **two blocked** ones and why:
@@ -93,8 +93,8 @@ The **two blocked** ones and why:
   no renderer that produces an artifact checkable against the spec — and without a renderer saying
   "implemented" would be a lie. It is not a posture surface.
 
-**Test suite:** **1106 passed / 20 skipped** (1126 collected, 14m00s), measured on 2026-10-29,
-revision `9533b901`; canonical command `pytest tools\synthetic_clouds\tests`.
+**Test suite:** **1282 passed / 20 skipped** (1302 collected, 8m35s), measured on 2026-11-27,
+revision `dd23ded2`; canonical command `pytest tools\synthetic_clouds\tests`.
 
 ### What changed since the milestone — the GCP posture started being served live
 
@@ -1146,7 +1146,7 @@ ordered, unknown project empty, the gRPC plane answering `ListFindings`, the byt
   65535) remain outside: the real API does not return them in `firewalls.list` either — it is
   **finding #2** of the canonical findings section, not a simulator gap;
 - the `gcp/container-clusters` surface, served in the same REST plane
-  (`container.googleapis.com`), is **blocked** and is not posture (see *State on 2026-10-29*).
+  (`container.googleapis.com`), is **blocked** and is not posture (see *State on 2026-11-27*).
 
 ### What this changes in the D3 bridge
 

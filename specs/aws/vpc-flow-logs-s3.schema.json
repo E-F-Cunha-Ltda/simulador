@@ -20,12 +20,14 @@
     "manifest": null,
     "header_row": null,
     "field_separator_text": "space",
-    "delivery_latency": "about 10 minutes to Amazon S3, best effort",
     "publication_interval": "5-minute intervals",
     "default_format_field_order": "version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status",
     "text_data_type": "all fields are STRING when the format is plain text",
     "absent_value_marker": "-",
-    "source_url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3-path.html"
+    "source_url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3-path.html",
+    "delivery_latency": "about 10 minutes to Amazon S3, best effort",
+    "delivery_latency_source_url": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html",
+    "delivery_latency_note": "a pagina de flow log records diz que o servico entrega ao CloudWatch Logs em cerca de 5 minutos e ao Amazon S3 em cerca de 10 minutos, e que a entrega e best effort"
   },
   "columns": [
     {

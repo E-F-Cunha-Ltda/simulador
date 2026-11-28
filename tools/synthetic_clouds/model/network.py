@@ -80,6 +80,13 @@ class SecurityRule:
     Os campos de prefixo e de porta sao ``str``, e nao ``int``: a Azure publica
     ``sourcePortRange`` como string (``"*"`` ou ``"0-65535"``) e aceita curingas e service
     tags em ``addressPrefix``. Converter para inteiro perderia o dominio publicado.
+
+    As PORTAS tem DUAS formas publicadas, e a Azure diz que so uma por regra vale: a
+    singular (``destinationPortRange``, uma string) e a PLURAL (``destinationPortRanges``, uma
+    lista de strings). O modelo carrega as duas, com a singular em ``None`` na regra que usa
+    a plural -- e nao as duas com o mesmo valor, porque duplicar o valor seria publicar uma
+    regra que a Azure nao publica. A forma plural existia antes apenas como coluna vazia do
+    artefato: o ramo ``if ranges:`` do leitor do consumidor nunca executava contra ele.
     """
 
     name: str
@@ -89,8 +96,12 @@ class SecurityRule:
     protocol: str  # SECURITY_RULE_PROTOCOLS (literal da Azure)
     source_address_prefix: str
     destination_address_prefix: str
-    source_port_range: str
-    destination_port_range: str
+    source_port_range: str | None
+    destination_port_range: str | None
+    #: As formas PLURAIS das portas -- a lista de strings que a Azure publica em
+    #: ``sourcePortRanges``/``destinationPortRanges``. Vazio quando a regra usa a singular.
+    source_port_ranges: tuple[str, ...] = ()
+    destination_port_ranges: tuple[str, ...] = ()
     description: str | None = None
 
 

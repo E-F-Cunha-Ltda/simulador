@@ -115,6 +115,12 @@ _DETAILED_ONLY = {
 #: an un-audited table can never be added in silence.
 _UNSPECIFIED_TABLES = (".invoice", ".invoice_line_item", ".cud_subscriptions_export")
 
+#: Tables that ``02_tables.sql`` provisions for the DELIVERY (not for the billing export):
+#: they have their OWN spec (the Cloud Asset Inventory RESOURCE schema and the Security
+#: Command Center surface), audited by their own golden tests, and this file only has to
+#: know they are not billing tables.
+_DELIVERY_TABLES = (".assets_compute_googleapis_com_Instance", ".findings")
+
 _BQ_SCALAR_TYPES = {
     "String": "STRING",
     "Timestamp": "TIMESTAMP",
@@ -619,9 +625,11 @@ def test_only_the_documented_tables_are_audited_and_the_rest_is_named(topology_d
     ]
     assert unspecified, "expected the invoice/CUD/FOCUS tables to be present"
     for fqtn in unspecified:
-        assert any(fqtn.endswith(suffix) for suffix in _UNSPECIFIED_TABLES) or ".gcp_billing_export_focus_" in fqtn, (
-            f"{fqtn} has no spec and is not declared out of scope"
-        )
+        assert (
+            any(fqtn.endswith(suffix) for suffix in _UNSPECIFIED_TABLES)
+            or any(fqtn.endswith(suffix) for suffix in _DELIVERY_TABLES)
+            or ".gcp_billing_export_focus_" in fqtn
+        ), f"{fqtn} has no spec and is not declared out of scope"
 
 
 def test_topology_directory_keeps_metadata_out_of_the_export_tree(topology_dir: Path) -> None:

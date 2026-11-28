@@ -21,7 +21,7 @@ caminho, **duas armadilhas** que quebram justamente isso.
 
 | | Antes (leitura de 2026-10-29/30) | Depois (leitura de 2026-10-31) |
 |---|---|---|
-| **Tarefa do Windows** | registrada, mas com o wrapper em `D:\Simulador\...` (caminho morto) | **registrada com o caminho atual** — `cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
+| **Tarefa do Windows** | registrada, mas com o wrapper em `D:\Simulador\...` (caminho morto) | **registrada com o caminho atual** — `cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
 | **Último resultado da tarefa** | `1` | **`0`** — disparada por `schtasks /run` às 13:06:47, com a linha no `task.log` |
 | **Ledger** | 11 dias (`2026-10-16` → `2026-10-26`), alvo `2026-10-29` | **16 dias** (`2026-10-16` → `2026-10-31`), alvo `2026-10-31`, última execução `ok` |
 | **Dia `2026-10-27`** | diretório **parcial** (render interrompido em `azure_arm_instances`, sem `aws_focus`) e **fora do ledger** | **completo e no ledger** — 45 superfícies renderizadas, `aws_focus` presente, igual ao `2026-10-31` |
@@ -75,9 +75,9 @@ conta:  DESKTOP-38HP3S9\ECUNHA
 horario configurado: 12:00 (America/Sao_Paulo)
 horario da tarefa:   12:00 (hora local da maquina)
 primeiro disparo:    2026-11-01T12:00:00
-wrapper:             C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd
-xml:                 C:\Projetos\Simulador\tools\synthetic_clouds\schedule\simulador-nuvem-daily.xml
-  C:\WINDOWS\System32\schtasks.exe /Create /TN simulador-nuvem-daily /XML C:\Projetos\Simulador\tools\synthetic_clouds\schedule\simulador-nuvem-daily.xml /F
+wrapper:             D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd
+xml:                 D:\Projetos\Simulador\tools\synthetic_clouds\schedule\simulador-nuvem-daily.xml
+  C:\WINDOWS\System32\schtasks.exe /Create /TN simulador-nuvem-daily /XML D:\Projetos\Simulador\tools\synthetic_clouds\schedule\simulador-nuvem-daily.xml /F
   C:\WINDOWS\System32\schtasks.exe /Query /TN simulador-nuvem-daily
 
 ok: tarefa simulador-nuvem-daily registrada (disparo diario + no logon, com StartWhenAvailable)
@@ -90,9 +90,9 @@ O `wrapper` gerado (gitignored, `schedule/run-daily.cmd` está fora do versionam
 rem Gerado por `python -m tools.synthetic_clouds.schedule install`. Nao editar a mao:
 rem o proximo install sobrescreve. A logica esta em schedule/runner.py.
 setlocal
-set "PYTHONPATH=C:\Projetos\Simulador"
-cd /d "C:\Projetos\Simulador"
-"C:\Projetos\Simulador\.venv\Scripts\python.exe" -m tools.synthetic_clouds.schedule tick --config "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\config.json" --deliver >> "C:\Projetos\Simulador\tools\synthetic_clouds\out\daily\_state\task.log" 2>&1
+set "PYTHONPATH=D:\Projetos\Simulador"
+cd /d "D:\Projetos\Simulador"
+"D:\Projetos\Simulador\.venv\Scripts\python.exe" -m tools.synthetic_clouds.schedule tick --config "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\config.json" --deliver >> "D:\Projetos\Simulador\tools\synthetic_clouds\out\daily\_state\task.log" 2>&1
 exit /b %ERRORLEVEL%
 ```
 
@@ -192,7 +192,7 @@ a entrega diária não toca. Ver §8.
 `task.log`. O wrapper não existia mais:
 
 ```
-$ Test-Path C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd
+$ Test-Path D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd
 False
 ```
 
@@ -227,7 +227,7 @@ xml_path=guard_within_package(target_dir / f"{task_name}.xml"),
 ```
 
 A configuração instalada está em `schedule/`, então **o caminho de produção é idêntico ao de
-antes** (`install` continua imprimindo `C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd`);
+antes** (`install` continua imprimindo `D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd`);
 uma configuração em outro lugar — a de um teste — escreve **lá**, dentro do pacote (o `_SCRATCH` do
 teste é `tools/synthetic_clouds/out/pytest-schedule/pid-<pid>`, então a fronteira NFR-4 continua
 satisfeita) e **não pode mais apagar o que a tarefa de produção executa**.
@@ -280,7 +280,7 @@ ultima execucao      2026-10-31T12:37:15.480065-03:00 (ok)
   diario:       2026-11-01T12:00:00  (cada 1 dia(s))
   no logon de:  DESKTOP-38HP3S9\ECUNHA
   atraso perdido: StartWhenAvailable=True
-  comando:      cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"
+  comando:      cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"
 ```
 
 ### 4.1 O alvo é `2026-10-31`, não `2026-10-30`

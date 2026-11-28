@@ -25,6 +25,21 @@ Schema provenance -- spec-driven, never hand-written:
     (77), ``cloud_pricing_export`` from ``billing-export-pricing`` (37). A column
     block can no longer drift from the documentation by hand, and the row shape is
     built from the same tree, so a row carries exactly the documented field names.
+  * the TWO TABLES THE DELIVERY PUBLISHES are derived the same way: the Cloud Asset
+    Inventory snapshot (``assets_<assetType>``) from the published RESOURCE schema, and
+    the Security Command Center findings table (``findings``) from the SCC surface's
+    columns. They live HERE because this file is the ESTATE's provisioning -- the
+    ``gcp-bq-provision`` container runs its ``02_tables.sql`` -- and not in the renderer
+    of the export: in the real cloud the ExportAssets service creates the asset table
+    itself ("If this table does not exist, a new table with the given name will be
+    created"), so no customer DDL is part of that mechanism. The estate is a different
+    actor from the client, and it is the estate that owns the table.
+  * a RECORD is a STRUCT, and its children are the paths the spec publishes
+    (``resource`` STRUCT with ``resource.version``/``resource.data``/... as subfields;
+    ``finding`` STRUCT with the 68 documented fields of the Finding object). The rows
+    the delivery publishes are NESTED the same way: a BigQuery column cannot carry a
+    dot, and a flat key inserted into a RECORD column is accepted and dropped in
+    silence (measured against a live BigQuery emulator on 2026-11-27).
   * the DOTTED SPEC PATH is the compared level: ``project`` AND
     ``project.labels.key`` are both columns, which is why the standard table has
     71 documented fields over 26 top-level names. The fidelity test parses the
@@ -83,6 +98,7 @@ official details are flagged at the point of emission and listed in the
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -95,6 +111,7 @@ from typing import Any
 from tools.synthetic_clouds.fidelity.spec import (
     DEFAULT_SPECS_ROOT,
     EVIDENCE_NULL_EMPTY,
+    Column,
     SpecError,
     SurfaceSpec,
     load_spec,
@@ -772,6 +789,228 @@ def _create_invoice_line_item_table(fqtn: str) -> str:
     )
 
 
+# -- the two tables the DELIVERY publishes (the estate's own provisioning) -------------
+#
+# The delivery publishes two surfaces into BigQuery (``deliver/surfaces.py``): the
+# Security Command Center findings and the Cloud Asset Inventory snapshot. Until now the
+# estate did NOT create those tables, and the delivery answered **404** ("Not found:
+# table:...") -- the gap declared in ``docs/DECISOES-PENDENTES.md`` (F1, "O que a prova
+# contra os emuladores nao fechou").
+#
+# **The DDL is the ESTATE's provisioning, not the customer's.** The ExportAssets service
+# creates the asset table in the real cloud ("If this table does not exist, a new table
+# with the given name will be created"), so no customer DDL is part of that mechanism --
+# which is exactly WHY the statement belongs HERE and not in the renderer of the export:
+# this file is the estate's own provisioning (the ``gcp-bq-provision`` container runs its
+# ``02_tables.sql``), a different actor from the client whose export it is.
+#
+# The column set of each table is DERIVED FROM THE SPEC (the normative reader), never
+# hand-written:
+#
+# * ``assets_<assetType>`` from the published RESOURCE schema (the CAI spec's
+#   ``resource_schema`` set), with ``resource`` as the STRUCT the column is;
+# * ``findings`` from the SCC surface's columns, with ``finding`` as the STRUCT that
+#   hosts the 68 documented fields of the Finding object.
+#
+# Both tables are created EMPTY: the estate provisions the schema, and the DELIVERY
+# publishes the rows (the manifest's ``expected_rows`` is 0 for both, and the provisioner
+# asserts it).
+
+#: A spec do asset inventory, sob ``specs/`` (nunca editada aqui).
+_CAI_SPEC_FILE = "gcp/cloud-asset-inventory-compute-instance.schema.json"
+
+#: A spec das findings do Security Command Center, sob ``specs/``.
+_SCC_SPEC_FILE = "gcp/security-command-center-findings-bigquery.schema.json"
+
+#: O asset type da superficie do asset inventory (a spec e' nomeada por ele, e o
+#: ``supported-asset-types`` dela o lista).
+_CAI_ASSET_TYPE = "compute.googleapis.com/Instance"
+
+#: O conjunto da spec do CAI que descreve a tabela do asset inventory: o schema RESOURCE
+#: que o provedor publica ("Published verbatim at exporting-to-bigquery#resource_schema").
+_CAI_RESOURCE_SET = "resource_schema"
+
+#: Colunas REPETIDAS do schema RESOURCE.
+#:
+#: A spec publica o ``mode`` (NULLABLE/REPEATED) por coluna BigQuery, mas o leitor
+#: normativo (``fidelity.spec.Column``) NAO expoe o ``mode`` -- o mesmo limite que a
+#: tabela ``_REPEATED_RECORDS`` desta mesma fonte resolve para as tabelas de billing. O
+#: que a spec publica fica FIXADO aqui (nunca deduzido do nome), e o teste de fidelidade
+#: confere o conjunto contra o ``mode`` da propria spec.
+_CAI_REPEATED: frozenset[str] = frozenset({"ancestors"})
+
+#: Nomes de coluna do DDL que precisam de aspas invertidas: um ponto ou um colchete no
+#: nome nao e um identificador simples, e sem aspas o parser le o ponto como separador de
+#: caminho (``finding.connections[]``).
+_PLAIN_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _quote_field(name: str) -> str:
+    """O nome de uma coluna do DDL, com aspas quando o identificador nao e simples."""
+    return name if _PLAIN_IDENTIFIER.fullmatch(name) else f"`{name}`"
+
+
+def _load_surface_spec(filename: str) -> SurfaceSpec:
+    """Carrega a spec normativa de uma superficie; falha FECHADO se ela nao servir."""
+    path = DEFAULT_SPECS_ROOT / filename
+    try:
+        return load_spec(path)
+    except SpecError as exc:
+        raise RenderError(f"{path}: {exc}") from exc
+
+
+def _bq_type_of(spec_type: str | None, *, repeated: bool) -> str:
+    """O tipo DDL BigQuery derivado do ``type`` que a spec publica -- nunca adivinhado.
+
+    As familias vem do vocabulario das DUAS superficies (o schema RESOURCE do asset
+    inventory e as colunas das findings do SCC):
+
+    * ``STRING``/``string``/``STRING (JSON string)`` -> ``STRING``;
+    * ``TIMESTAMP`` -> ``TIMESTAMP``;
+    * ``enum (...)`` -> ``STRING``: o valor e' um texto, e a lista de valores e' a que a
+      spec publica;
+    * ``string (Timestamp format)`` -> ``STRING``: o tipo publicado e' uma STRING cuja
+      forma e' um instante, e a forma do valor e' preservada tal como a spec a publica
+      (o BigQuery aceitaria TIMESTAMP, mas a spec nao publica esse tipo);
+    * ``object (...)``/``map (...)`` -> folha opaca ``STRING``: a spec NAO enumera os
+      subcampos, e o BigQuery nao declara um STRUCT sem campos -- a folha mantem o NOME
+      documentado sem afirmar uma estrutura que a documentacao nao publica (o mesmo
+      criterio de :data:`_OPAQUE_RECORD_BQ_TYPE`);
+    * um tipo que nao caia nestas familias LEVANTA: um tipo documentado sem mapeamento
+      nao pode virar um tipo parecido.
+    """
+    normalized = (spec_type or "").strip()
+    lowered = normalized.lower()
+    base = lowered.split(" (", 1)[0].strip()
+    if not normalized:
+        # Sem tipo publicado (UNVERIFIED na spec): folha opaca STRING, que mantem o NOME
+        # documentado sem afirmar um tipo que a documentacao nao publica.
+        ddl = "STRING"
+    elif base == "timestamp":
+        ddl = "TIMESTAMP"
+    elif base in {"string", "enum", "record", "struct", "object", "map", "message"}:
+        ddl = "STRING"
+    else:
+        raise RenderError(f"spec type {spec_type!r} has no BigQuery DDL mapping")
+    return f"ARRAY<{ddl}>" if repeated else ddl
+
+
+def _cai_asset_columns() -> list[tuple[str, str]]:
+    """As colunas da tabela ``assets_<assetType>``, derivadas do schema RESOURCE publicado.
+
+    A spec publica o schema RESOURCE como CAMINHOS (``resource.version``,
+    ``resource.data``) e a coluna do BigQuery e' ``resource STRUCT<...>`` -- o mesmo
+    criterio das tabelas de billing: o record e' declarado, e cada filho e' um subcampo
+    do struct. O record ``resource`` nao e repetido (a spec publica-o como NULLABLE), e
+    ``ancestors`` e' a unica coluna REPETIDAS do conjunto (ver :data:`_CAI_REPEATED`).
+    """
+    spec = _load_surface_spec(_CAI_SPEC_FILE)
+    columns = spec.columns_for(_CAI_RESOURCE_SET)
+    children: dict[str, list[Column]] = {}
+    for column in columns:
+        if "." in column.name:
+            children.setdefault(column.name.rpartition(".")[0], []).append(column)
+
+    out: list[tuple[str, str]] = []
+    for column in columns:
+        if "." in column.name or not column.belongs_to_schema:
+            continue
+        kids = children.get(column.name, [])
+        if kids:
+            inner = ", ".join(
+                f"{_quote_field(kid.name.rpartition('.')[2])} "
+                f"{_bq_type_of(kid.type, repeated=kid.name.rpartition('.')[2] in _CAI_REPEATED)}"
+                for kid in kids
+            )
+            out.append((column.name, f"STRUCT<{inner}>"))
+        else:
+            out.append(
+                (column.name, _bq_type_of(column.type, repeated=column.name in _CAI_REPEATED))
+            )
+    return out
+
+
+def _scc_findings_columns() -> list[tuple[str, str]]:
+    """As colunas da tabela ``findings``, derivadas da spec do Security Command Center.
+
+    A spec escreve as colunas da TABELA (``source_id``, ``finding_id``, ``event_time``,
+    ``bulk_export_id``, ``finding``, ``resource``) sem caminho, e os campos do objeto
+    Finding como CAMINHOS (``finding.name``, ``finding.connections[]``). A tabela do
+    BigQuery e' ``finding STRUCT<...>`` -- os 68 campos documentados vivem dentro do
+    record, que e o que a coluna aceita.
+
+    **Os tipos das seis colunas da tabela nao sao publicados** (a spec registra isso em
+    ``unverified``: "Neither the continuous nor the bulk export page declares column
+    types"). O estate declara-as como folhas opacas ``STRING``, que mantem o NOME
+    documentado sem afirmar um tipo que a documentacao nao publica -- o mesmo criterio
+    de :data:`_OPAQUE_RECORD_BQ_TYPE`.
+    """
+    spec = _load_surface_spec(_SCC_SPEC_FILE)
+    out: list[tuple[str, str]] = []
+    for column in spec.columns:
+        if "." in column.name:
+            continue  # os campos do objeto Finding vivem dentro do record
+        if column.name in spec.unverified:
+            continue  # um campo que a spec registra como nao comprovado nao vira coluna
+        if column.name == "finding":
+            kids = [child for child in spec.columns if child.name.startswith("finding.")]
+            inner = ", ".join(
+                f"{_quote_field(kid.name.rpartition('.')[2])} "
+                f"{_bq_type_of(kid.type, repeated=kid.name.endswith('[]'))}"
+                for kid in kids
+            )
+            out.append((column.name, f"STRUCT<{inner}>"))
+            continue
+        # As seis colunas da tabela nao tem tipo publicado (UNVERIFIED na spec): entram
+        # como folha opaca STRING, que mantem o NOME documentado.
+        out.append((column.name, _bq_type_of(column.type, repeated=False)))
+    return out
+
+
+def _create_columns_table(fqtn: str, columns: Sequence[tuple[str, str]], *, note: str) -> str:
+    """``CREATE TABLE`` a partir de colunas JA derivadas da spec (nome, tipo DDL)."""
+    body = ",\n".join(f"  {_quote_field(name)} {ddl_type}" for name, ddl_type in columns)
+    return f"{note}CREATE TABLE `{fqtn}` (\n{body}\n);"
+
+
+def _create_asset_inventory_table(fqtn: str) -> str:
+    """DDL da tabela do asset inventory, derivado do schema RESOURCE publicado.
+
+    O nome da tabela e' o que o servico documenta: ``<table>_<assetType with
+    non-alphanumerics replaced by _>`` (``assets_compute_googleapis_com_Instance``).
+    """
+    return _create_columns_table(
+        fqtn,
+        _cai_asset_columns(),
+        note=(
+            "-- assets_<assetType>: the Cloud Asset Inventory RESOURCE schema published at\n"
+            "-- exporting-to-bigquery#resource_schema (specs/gcp/"
+            "cloud-asset-inventory-compute-instance.schema.json).\n"
+            "-- `resource` is the STRUCT the column is; the rows the delivery publishes are\n"
+            "-- nested the same way (render/gcp_asset_inventory.py).\n"
+        ),
+    )
+
+
+def _create_findings_table(fqtn: str) -> str:
+    """DDL da tabela ``findings`` do Security Command Center, derivado da spec do SCC.
+
+    ``finding`` e' o RECORD que hospeda os 68 campos documentados do objeto Finding; as
+    outras cinco colunas sao as que a pagina de export publica (sem tipo publicado, logo
+    folhas opacas ``STRING``).
+    """
+    return _create_columns_table(
+        fqtn,
+        _scc_findings_columns(),
+        note=(
+            "-- findings: the Security Command Center export table (specs/gcp/"
+            "security-command-center-findings-bigquery.schema.json).\n"
+            "-- `finding` is the RECORD that hosts the 68 documented fields of the Finding\n"
+            "-- object; the rows the delivery publishes are nested the same way.\n"
+        ),
+    )
+
+
 # -- SQL literal emission (deterministic) ------------------------------------------
 
 
@@ -864,6 +1103,14 @@ class _Names:
     focus_table: str
     invoice_table: str
     invoice_line_item_table: str
+    asset_inventory_table: str
+    findings_table: str
+
+
+def _asset_inventory_table_name(table: str) -> str:
+    """O nome que o servico da ao asset type: ``<table>_<assetType>`` (nao alfanumerico -> ``_``)."""
+    suffix = "".join(char if char.isalnum() else "_" for char in _CAI_ASSET_TYPE)
+    return f"{table}_{suffix}"
 
 
 def _resolve_names(estate: CanonicalEstate, project: str, user_dataset: str, location: str) -> _Names:
@@ -894,6 +1141,12 @@ def _resolve_names(estate: CanonicalEstate, project: str, user_dataset: str, loc
         # tables -- that is where Cloud Billing provisions them.
         invoice_table=f"{project}.{user_dataset}.invoice",
         invoice_line_item_table=f"{project}.{user_dataset}.invoice_line_item",
+        # The two tables the DELIVERY publishes: the Cloud Asset Inventory snapshot
+        # (named by the service: <table>_<assetType>) and the SCC findings table.
+        asset_inventory_table=(
+            f"{project}.{user_dataset}.{_asset_inventory_table_name('assets')}"
+        ),
+        findings_table=f"{project}.{user_dataset}.findings",
     )
 
 
@@ -1589,6 +1842,8 @@ class GcpBigQueryTopologyRenderer:
                 _create_focus_table(names.focus_table),
                 _create_invoice_table(names.invoice_table),
                 _create_invoice_line_item_table(names.invoice_line_item_table),
+                _create_asset_inventory_table(names.asset_inventory_table),
+                _create_findings_table(names.findings_table),
             ]
         )
         files: dict[str, str] = {
@@ -1630,6 +1885,10 @@ class GcpBigQueryTopologyRenderer:
             names.focus_table: 0,
             names.invoice_table: len(invoice_rows),
             names.invoice_line_item_table: len(line_item_rows),
+            # As duas tabelas que a ENTREGA publica: o estate cria o schema, e as linhas
+            # chegam pela entrega (nao por um INSERT deste render) -- por isso 0 aqui.
+            names.asset_inventory_table: 0,
+            names.findings_table: 0,
         }
         return names, files, counts
 
@@ -1683,6 +1942,53 @@ class GcpBigQueryTopologyRenderer:
                 "pricing": {"table": names.pricing_table, "expected_rows": counts[names.pricing_table]},
                 "cud": {"table": names.cud_table, "expected_rows": counts[names.cud_table]},
                 "focus": {"table": names.focus_table, "expected_rows": counts[names.focus_table]},
+                # As duas tabelas que a ENTREGA publica: o estate cria o schema (aqui) e
+                # a entrega escreve as linhas (ali). Por isso 0 linhas no provisionamento.
+                "asset_inventory": {
+                    "table": names.asset_inventory_table,
+                    "expected_rows": counts[names.asset_inventory_table],
+                },
+                "findings": {
+                    "table": names.findings_table,
+                    "expected_rows": counts[names.findings_table],
+                },
+            },
+            # A proveniencia das DUAS tabelas que a entrega publica: a spec de onde o
+            # conjunto de colunas foi derivado, e a DECLARACAO do que a documentacao nao
+            # publica (que e o que o DDL teve de escolher, e porquê).
+            "delivery_tables": {
+                "asset_inventory": {
+                    "table": names.asset_inventory_table,
+                    "spec": f"specs/{_CAI_SPEC_FILE}",
+                    "set": _CAI_RESOURCE_SET,
+                    "columns": [name for name, _type in _cai_asset_columns()],
+                    "note": (
+                        "the Cloud Asset Inventory RESOURCE schema, published verbatim at "
+                        "exporting-to-bigquery#resource_schema; `resource` is the STRUCT the "
+                        "column is and the delivered rows are nested the same way"
+                    ),
+                    "not_published": (
+                        "the concrete shape of resource.data for compute.googleapis.com/Instance is "
+                        "UNVERIFIED in the spec: the column is declared STRING and stays empty"
+                    ),
+                    "repeated_pinned": sorted(_CAI_REPEATED),
+                },
+                "findings": {
+                    "table": names.findings_table,
+                    "spec": f"specs/{_SCC_SPEC_FILE}",
+                    "columns": [name for name, _type in _scc_findings_columns()],
+                    "note": (
+                        "the SCC export table; `finding` is the RECORD that hosts the 68 "
+                        "documented fields of the Finding object, and the delivered rows are "
+                        "nested the same way"
+                    ),
+                    "not_published": (
+                        "the export pages publish the SIX column names and their descriptions but "
+                        "NOT their BigQuery types (registered as UNVERIFIED in the spec): the "
+                        "estate declares them as opaque STRING leaves, keeping the documented "
+                        "NAME without asserting a type the documentation does not publish"
+                    ),
+                },
             },
             # Provenance of each documented table's column set: the spec file it was derived
             # from, the compared level and the column counts. ``columns`` counts DOTTED spec
@@ -1726,6 +2032,12 @@ class GcpBigQueryTopologyRenderer:
                     "location.location/zone are now sourced (zone from the instance profile when it "
                     "belongs to the line's region, else the region); remaining: the country mapping "
                     "table"
+                ),
+                "9": (
+                    "the BigQuery types of the SIX columns of the SCC findings table (the export pages "
+                    "publish the names and descriptions, NOT the types -- UNVERIFIED in the spec): the "
+                    "estate declares them as opaque STRING leaves, keeping the documented NAME without "
+                    "asserting a type the documentation does not publish"
                 ),
             },
         }

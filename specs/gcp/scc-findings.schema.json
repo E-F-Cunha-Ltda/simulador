@@ -33,12 +33,12 @@
   "unverified": [
     {
       "item": "chaves de 'sourceProperties' (Explanation, Recommendation)",
-      "reason": "O contrato afirma que as chaves desse mapa sao geridas pela FONTE, e nao publica a lista das chaves do Security Health Analytics: as duas chaves emitidas nao tem enumeracao oficial encontrada. E por isso um registro de TEMA, e nao de nome de campo -- as chaves ESTAO dentro de um campo que o contrato define (o mapa), e o que falta e a prova de que sejam as canonicas. Registrar o caminho como nome de campo seria dizer que ele nao pertence ao formato, e ele pertence: o mapa o aceita.",
+      "reason": "O contrato afirma que as chaves desse mapa sao geridas pela FONTE, e nao publica a lista das chaves do Security Health Analytics: as duas chaves emitidas nao tem enumeracao oficial encontrada. INSPECIONADO em 2026-11-27 nos SEIS contratos oficiais desta superficie, lidos INTEIROS (as tres paginas REST de organizations.sources.findings e de projects.sources.findings -- 1150953, 582628 e 582450 bytes; o discovery v1 do securitycenter.googleapis.com -- 480882 bytes; e os dois proto do googleapis -- finding.proto com 20433 bytes e securitycenter_service.proto com 125380 bytes): ZERO ocorrencias de 'Explanation' e de 'Recommendation' em qualquer um deles. Nao ha enumeracao oficial, e por isso um registro de TEMA, e nao de nome de campo -- as chaves ESTAO dentro de um campo que o contrato define (o mapa), e o que falta e a prova de que sejam as canonicas. Registrar o caminho como nome de campo seria dizer que ele nao pertence ao formato, e ele pertence: o mapa o aceita.",
       "status": "UNVERIFIED"
     },
     {
       "name": "listFindingsResults[].resourceUuid",
-      "reason": "Chave de juncao entre planos que o renderer antigo emitia e que NENHUM dos seis contratos oficiais declara (zero ocorrencias nos documentos completos). Registrada aqui porque a afirmacao vale para esta superficie tambem: o auditor tem de acusar o campo se ele aparecer. Ver docs/CONTRATO-APIS-GCP.md para o risco por transporte.",
+      "reason": "Chave de juncao entre planos que o renderer antigo emitia e que NENHUM dos seis contratos oficiais declara. INSPECIONADO em 2026-11-27: zero ocorrencias de 'resourceUuid' nos SEIS contratos oficiais desta superficie, lidos INTEIROS (as tres paginas REST de organizations.sources.findings e de projects.sources.findings -- 1150953, 582628 e 582450 bytes; o discovery v1 do securitycenter.googleapis.com -- 480882 bytes; e os dois proto do googleapis -- finding.proto com 20433 bytes e securitycenter_service.proto com 125380 bytes). Registrada aqui porque a afirmacao vale para esta superficie tambem: o auditor tem de acusar o campo se ele aparecer. Ver docs/CONTRATO-APIS-GCP.md para o risco por transporte.",
       "status": "UNVERIFIED"
     }
   ],

@@ -61,6 +61,11 @@ class SurfaceAudit:
     #: apareceu com 61 de 104 enquanto AWS e GCP tinham zero.
     required_empty: tuple[str, ...] = ()
     error: str | None = None
+    #: Os nomes que o artefato carrega, na uniao de todos os seus arquivos. A
+    #: auditoria contava nomes e descartava a lista; o placar de fidelidade
+    #: precisa da lista para comparar conjunto a conjunto, e nao apenas
+    #: contar.
+    emitted: tuple[str, ...] = ()
 
 
 def _export_artifacts(directory: Path) -> list[Path]:
@@ -215,6 +220,8 @@ def _audit_surface(surface: str, renderer_name: str, estate: CanonicalEstate, wo
         len(set(preenchidas) & set(spec.names)),
         len(caminhos),
         tuple(nome for nome in (c.name for c in spec.columns if c.required) if nome not in set(caminhos)),
+        None,
+        tuple(emitidas),
     )
 
 

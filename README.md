@@ -19,8 +19,8 @@ O repositorio tem tres partes:
 | **Emuladores** | `emulators/` | Servem os mesmos dados pelas APIs de cada nuvem: `aws-sim`, `azure-sim`, `gcp-sim` e `k8s-sim` (OpenCost). |
 | **Deployment** | `deploy/`, `scripts/` | Compose de cada plano, front TLS com os hostnames reais e a automacao da integracao com o CloudPilot. |
 
-> Os numeros de "Estado atual" foram medidos em **2026-10-30**, na revisao
-> `9ccbc71c`. A coluna "Como medir" diz exatamente qual comando reproduz cada
+> Os numeros de "Estado atual" foram medidos em **2026-11-27**, na revisao
+> `dd23ded2`. A coluna "Como medir" diz exatamente qual comando reproduz cada
 > um — se um numero divergir do codigo, o comando ganha do numero.
 
 ## Estado atual
@@ -28,12 +28,15 @@ O repositorio tem tres partes:
 | Metrica | Valor | Como medir |
 |---|---|---|
 | Superficies especificadas | **49** — AWS 15 · GCP 23 · Azure 11 | `specs/**/*.schema.json` |
-| Superficies **PRONTO** | **47** | `fidelity --ready` → `PRONTO: 47`, exit 0 |
-| Bloqueadas pela documentacao | **2** — `azure/cost-management-export-cost-details` e `gcp/container-clusters` | `fidelity --matrix` → `bloqueado=2` |
+| Superficies **PRONTO** | **49** | `fidelity --ready` → `PRONTO: 49`, exit 0 |
+| Bloqueadas pela documentacao | **0** | `fidelity --matrix` → `bloqueado=0` |
 | Falta gerar | **0** | `fidelity --matrix` → `falta=0` |
+| **Onde cada superficie CHEGA** | **15 publicadas · 34 rotas ao vivo · 0 lacunas de entrega · 0 fora da pilha** | `fidelity --destinations` |
+| **Onde o CONSUMIDOR le** | **20 por API ao vivo · 5 por artefacto publicado · 24 sem leitura declarada** | `fidelity --consumers` |
+| Nota de fidelidade | **100,00 %** — 343 unidades, 343 passou, 0 falhou, 0 pulado | `fidelity --scores` (formato do AWS Emulator) |
 | Coluna inventada (qualquer provedor) | **0** | `fidelity --audit aws` → `com coluna inventada=0` |
-| Itens nao comprovados | **293** em 49 superficies — AWS 88 · GCP 122 · Azure 83 | `specs\_tools\gerar-registro-nao-comprovados.py` |
-| Testes | **1106 passam, 20 skip** (1126 coletados; 12–14 min) | `pytest tools\synthetic_clouds\tests -q` |
+| Itens nao comprovados | **293** em 49 superficies — AWS 89 · GCP 117 · Azure 87 | `specs\_tools\gerar-registro-nao-comprovados.py` |
+| Testes | **1135 passam, 20 skip** (1155 coletados; 9m37s) | `pytest tools\synthetic_clouds\tests -q` |
 | Specs em prosa | **30** | `specs/<provedor>/*.md` |
 | Emuladores | **4** — AWS · Azure · GCP · Kubernetes/OpenCost | `emulators/` |
 | Arquivos versionados | **492** | `git ls-files` |
@@ -55,6 +58,28 @@ As duas superficies bloqueadas sao **recusas deliberadas**, nao faltas:
 O motivo de cada uma — e de cada uma das 293 lacunas declaradas — esta em
 [`docs/NAO-COMPROVADOS.md`](docs/NAO-COMPROVADOS.md), que e derivado das specs
 e nunca editado à mao.
+
+## Fidelidade nao e disponibilidade
+
+A matriz acima mede **fidelidade de artefato**: existe renderer, existe teste golden,
+existe contrato citado. Isso nao e **disponibilidade** — um artefato fiel, provado
+contra a documentacao, que morre no diretorio de saida nao chega a ninguem. A medicao
+que separa as duas coisas e o `--destinations`:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --destinations
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores
+```
+
+Das 49 superficies, **10** tem destino que a pilha tem (S3, BigQuery, Blob Storage) e
+que **nenhum entregador publica** — sao as lacunas de entrega, e entre elas as tres de
+rede (VPC flow logs da AWS, NSG e VNet flow logs da Azure) e o CUR 2.0. Duas superficies
+tem destino nativo fora da pilha (Cloud Logging e Log Analytics/Event Hubs): nao e lacuna
+de entrega, e limite declarado — a peca que falta ali e o servico inteiro.
+
+O `--scores` publica a nota no **formato que o AWS Emulator publica**
+(`scores.json.gz`), para que os dois placares sejam lidos pelo mesmo leitor e
+comparados sem passo de traducao.
 
 ![Coverage, measured](docs/img/cobertura.svg)
 
@@ -325,13 +350,20 @@ participa do build, e o `k8s-sim` usa o **proprio** pacote como contexto de buil
 
 ## Onde ler mais
 
+O indice completo do acervo esta em **[`docs/README.md`](docs/README.md)** — os
+32 documentos desta pasta, os 14 de `regression/`, as 31 specs em prosa e a
+documentacao de deploy. Os que se leem primeiro:
+
 | Documento | Para que |
 |---|---|
+| [`docs/README.md`](docs/README.md) | **O indice do acervo.** Comece por aqui para saber qual documento responde o que. |
 | [`AGENTS.md`](AGENTS.md) | Contrato operacional para agentes: como rodar, o que nunca editar a mao, o que fazer quando a evidencia nao existe. |
-| [`specs/README.md`](specs/README.md) | O contrato que cada spec `.md` e cada `*.schema.json` precisa cumprir. |
-| [`docs/ESTADO.md`](docs/ESTADO.md) | Estado do simulador: o que esta pronto, o que esta bloqueado e por que, e o que mudou em cada onda. |
+| [`docs/ESTADO.md`](docs/ESTADO.md) | Estado do simulador: o que esta pronto, o que esta bloqueado e por que, o que mudou em cada onda, e a **secao consolidada de pendencias**. |
+| [`docs/DECISOES-PENDENTES.md`](docs/DECISOES-PENDENTES.md) | As decisoes que travavam trabalho verificavel, com opcoes, custo e estado. |
 | [`docs/NAO-COMPROVADOS.md`](docs/NAO-COMPROVADOS.md) | As 293 lacunas declaradas, com o motivo que a spec registra; derivado das specs. |
+| [`specs/README.md`](specs/README.md) | O contrato que cada spec `.md` e cada `*.schema.json` precisa cumprir. |
 | [`docs/POSTURA-SEGURANCA.md`](docs/POSTURA-SEGURANCA.md) | Os checks de seguranca do gerador e dos emuladores. |
+| [`docs/INGESTAO-D3-SEGURANCA.md`](docs/INGESTAO-D3-SEGURANCA.md) | A forma de findings que o CloudPilot consome e o que o simulador entrega para ela. |
 | [`docs/INTEGRACAO-CLOUDPILOT-TLS.md`](docs/INTEGRACAO-CLOUDPILOT-TLS.md) | Hostnames reais, TLS, STS e a automacao que sobrevive a restart. |
 | [`docs/k8s-sim-opencost-contract.md`](docs/k8s-sim-opencost-contract.md) | O contrato do `/allocation/compute` do `k8s-sim`, com a fonte de cada campo. |
 | [`docs/AGENDAMENTO.md`](docs/AGENDAMENTO.md) | Geracao diaria: horario, lag, retencao e a entrega aos emuladores. |

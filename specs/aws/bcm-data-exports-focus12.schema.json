@@ -863,8 +863,15 @@
     },
     {
       "item": "Allowed values of ChargeCategory, ChargeClass, ChargeFrequency, CommitmentDiscountCategory, CommitmentDiscountStatus, CommitmentDiscountType, PricingCategory, ServiceCategory, ServiceSubcategory, BillingAccountType, SubAccountType, CapacityReservationStatus, ResourceType",
-      "reason": "AWS documents the semantics but does not enumerate valid values on this page; the FOCUS 1.2 specification that enumerates them was unreachable (HTTP 403).",
-      "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/table-dictionary-focus-1-2-aws-columns.md"
+      "reason": "The FOCUS 1.2 specification DOES publish the allowed values of one of these thirteen -- CapacityReservationStatus -- and it was read: the column page states the charge MUST be 'Unused' when it represents the unused portion of a capacity reservation and 'Used' when it represents the used portion (https://focus.finops.org/docs/specification/v1-2/columns/cost-and-usage/capacity-reservation-status/, consulted 2026-11-27). The other twelve are NOT enumerated by the specification: their pages declare the value format as 'Allowed Values' (ChargeCategory, ChargeClass, ChargeFrequency, CommitmentDiscountCategory, CommitmentDiscountStatus, CommitmentDiscountType, PricingCategory, ServiceCategory, ServiceSubcategory, SubAccountType, ResourceType) or as 'not specified' (BillingAccountType) -- the semantics are published, the value set is not. This replaces the previous reason, which said the specification 'was unreachable (HTTP 403)': that is true of a scripted client and false of the specification, which answers 200 to a browser (https://focus.finops.org/docs/specification/v1-2/columns/, consulted 2026-11-27). The residual therefore stands for the twelve, on a citable ground -- the source publishes the semantics and not the values -- and CapacityReservationStatus leaves it.",
+      "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/table-dictionary-focus-1-2-aws-columns.md",
+      "reference_urls": [
+        "https://focus.finops.org/docs/specification/v1-2/columns/cost-and-usage/capacity-reservation-status/",
+        "https://focus.finops.org/docs/specification/v1-2/columns/cost-and-usage/charge-category/",
+        "https://focus.finops.org/docs/specification/v1-2/columns/cost-and-usage/service-category/",
+        "https://focus.finops.org/docs/specification/v1-2/columns/cost-and-usage/billing-account-type/"
+      ],
+      "consulted_at": "2026-11-27"
     },
     {
       "item": "Complete list of tag prefixes used in the Tags column",

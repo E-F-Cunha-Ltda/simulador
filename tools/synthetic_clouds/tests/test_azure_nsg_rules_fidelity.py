@@ -22,9 +22,13 @@ está no dicionário de portas críticas do consumidor. Um check que nunca dispa
 artefato não treina nada, então o estado ganhou a exposição que o consumidor classifica como
 CRITICAL — e ela usa o service tag ``Internet``, cobrindo o terceiro ramo das origens abertas.
 
-O que **não** é emitido, e por quê: as formas plurais dos prefixos/portas (a regra usa a
-singular; preenchê-las duplicaria o valor) e as listas de Application Security Group (nenhuma
-regra deste estado aponta para uma ASG).
+O que **não** é emitido, e por quê: as formas plurais dos **prefixos** (a regra usa a
+singular; preenchê-las duplicaria o valor) e as listas de Application Security Group
+(nenhuma regra deste estado aponta para uma ASG). As formas plurais das **PORTAS** são o
+contrário: o modelo carrega as duas, e a regra crítica usa a plural — com a singular nula,
+como a Azure faz (uma regra usa uma das duas formas). É ganho de **cobertura de ramo**, não
+de fidelidade: sem uma regra na forma plural, o ramo ``if ranges:`` do leitor do consumidor
+nunca executava contra o artefacto.
 """
 
 from __future__ import annotations
@@ -486,6 +490,61 @@ def test_o_consumidor_real_encontra_o_achado_critical(nsg_rules_dir: Path) -> No
         assert {a["regra"] for a in achados} == {const.NSG_EXPECTED_INBOUND_ALLOW_CRITICAL}
         assert {a["porta"] for a in achados} == {22}
         assert achados[0]["porta"] in _CONSUMER_CRITICAL_PORTS
+
+
+def test_o_ramo_das_portas_plurais_e_exercitado_contra_o_artefacto(nsg_rules_dir: Path) -> None:
+    """O ramo ``if ranges:`` do leitor do consumidor EXECUTA contra o artefacto -- e produz o achado.
+
+    O leitor do consumidor tem os dois ramos: a porta singular (``destinationPortRange``) e a
+    PLURAL (``destinationPortRanges``). Com o modelo a guardar so a forma singular, o plural
+    saia sempre vazio e o ramo ``if ranges:`` nunca executava contra o artefacto -- um ramo
+    nunca executado nao treina o leitor.
+
+    A medicao e sobre os BYTES entregues: a regra que expoe a porta critica usa a forma
+    plural (a singular e ``null``), o leitor entra no ramo plural e a porta 22 -- que o
+    dicionario de criticas do consumidor classifica -- aparece no achado. O ramo singular
+    continua exercitado pela outra regra, entao nenhum dos dois foi sacrificado.
+    """
+    for path in _delivered(nsg_rules_dir):
+        documento = _read(path)
+        por_nome = {r["name"]: r for r in documento["properties"]["securityRules"]}
+
+        plural = por_nome[const.NSG_EXPECTED_INBOUND_ALLOW_CRITICAL]["properties"]
+        # a forma plural: a singular e NULA (a Azure usa uma das duas por regra)
+        assert plural["destinationPortRange"] is None, plural["destinationPortRange"]
+        assert plural["destinationPortRanges"], "a regra critica nao usa a forma plural"
+        # o leitor do consumidor, sobre os bytes entregues, entra no ramo PLURAL
+        portas = _parse_ports(plural.get("destinationPortRange"), plural.get("destinationPortRanges"))
+        assert 22 in portas, portas
+        # e o achado CRITICAL sai dessa regra -- pelo ramo plural
+        achados = _achados_do_consumidor(documento)
+        criticos = [a for a in achados if a["regra"] == const.NSG_EXPECTED_INBOUND_ALLOW_CRITICAL]
+        assert criticos, "o ramo plural nao produziu o achado"
+        assert {a["porta"] for a in criticos} == {22}
+
+        # e o ramo SINGULAR continua exercitado (a outra regra usa a forma singular)
+        singular = por_nome[const.NSG_EXPECTED_INBOUND_ALLOW]["properties"]
+        assert singular["destinationPortRange"] == "443"
+        assert not singular["destinationPortRanges"]
+        assert _parse_ports(singular.get("destinationPortRange"), singular.get("destinationPortRanges")) == [443]
+
+
+def test_a_forma_plural_e_a_forma_singular_nao_convivem_na_mesma_regra(nsg_rules_dir: Path) -> None:
+    """A Azure usa UMA das duas formas por regra: publicar as duas seria uma regra inventada.
+
+    E o simetrico do teste acima: o que o ramo plural ganha nao pode ser o ramo singular que
+    perde. Cada regra carrega uma das duas formas, e nunca as duas com o mesmo valor.
+    """
+    for path in _delivered(nsg_rules_dir):
+        for regra in _rules_of(path):
+            props = regra["properties"]
+            tem_singular = props["destinationPortRange"] not in (None, "")
+            tem_plural = bool(props["destinationPortRanges"])
+            assert tem_singular != tem_plural, regra["name"]
+            if tem_plural:
+                assert props["destinationPortRange"] is None, regra["name"]
+            else:
+                assert props["destinationPortRanges"] == [], regra["name"]
 
 
 def test_o_filtro_descarta_o_que_nao_deve_gerar_achado(nsg_rules_dir: Path) -> None:

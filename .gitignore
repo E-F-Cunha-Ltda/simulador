@@ -1,6 +1,7 @@
 # Ambiente
 .venv/
 venv/
+.kiro/*
 
 # Python
 __pycache__/

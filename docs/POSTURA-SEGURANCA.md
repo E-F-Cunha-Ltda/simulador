@@ -2,7 +2,7 @@
 
 > Idioma: **Português** | [English](POSTURA-SEGURANCA.en.md)
 
-**Última atualização: 2026-10-29, revisão `9533b901` (branch `feat/p76-security-posture-gcp-azure`).**
+**Última atualização: 2026-11-27, revisão `dd23ded2` (branch `feat/p76-security-posture-gcp-azure`).**
 
 **Decisão de 2026-10-16: o simulador passa a representar postura de segurança, nas três nuvens.**
 
@@ -21,7 +21,7 @@ Por quê, com evidência: o FinOps varre a nuvem com 4 checks AWS próprios — 
 E medido no **simulador** em 2026-10-16: **nenhum** dos quatro era produzível então. Não havia
 superfície de bucket com postura, nem de Security Group da AWS, nem de IAM; e `aws-config-snapshot-s3`
 é a API de *snapshot*, não a de conformidade. Em 2026-10-29 os oito checks têm superfície no
-simulador — o estado atual está em *Estado em 2026-10-29*, abaixo.
+simulador — o estado atual está em *Estado em 2026-11-27*, abaixo.
 
 ## Marco — o domínio de postura **fechado** (2026-10-19)
 
@@ -63,7 +63,7 @@ fonte. A decomposição está em *Resíduo nomeado*, abaixo.
 `gerado=45 falta=0 bloqueado=1 total=46` (a bloqueada é `azure/cost-management-export-cost-details`,
 uma superfície de **custo** — não entra no domínio de postura); `--ready` → `PRONTO: 45 superficies`,
 **0 coluna inventada** em qualquer provedor; suíte → **1095 passed / 20 skipped**. Números atuais em
-*Estado em 2026-10-29*.
+*Estado em 2026-11-27*.
 
 Os 3 achados de produto que esta série de medições expôs estão reunidos num ponto único em
 [INGESTAO-D3-SEGURANCA.md](INGESTAO-D3-SEGURANCA.md#achados-para-o-time-do-consumidor) — seção
@@ -71,31 +71,35 @@ canônica, à qual os demais documentos apontam.
 
 O histórico dos incrementos, um a um, está abaixo e **não muda** com este marco.
 
-## Estado em 2026-10-29 — cobertura, suíte e o que passou a ser servido ao vivo
+## Estado em 2026-11-27 — cobertura, suíte e o que passou a ser servido ao vivo
 
-Esta seção é a medição de 2026-10-29 (revisão `9533b901`, branch
+Esta seção é a medição de 2026-11-27 (revisão `dd23ded2`, branch
 `feat/p76-security-posture-gcp-azure`). O marco de 2026-10-19 e o histórico dos incrementos abaixo
 **não mudam**: eles descrevem como o domínio foi fechado, não o estado de hoje.
 
-**Cobertura (medida com `fidelity` em 2026-10-29):** `--matrix` →
-`gerado=47 falta=0 bloqueado=2 total=49`; `--ready` → `PRONTO: 47 superficies`, **0 coluna
+**Cobertura (medida com `fidelity` em 2026-11-27):** `--matrix` →
+`gerado=49 falta=0 bloqueado=0 total=49`; `--ready` → `PRONTO: 49 superficies`, **0 coluna
 inventada** em qualquer provedor. As 49 superfícies especificadas são AWS **15**, GCP **23** e
 Azure **11**.
 
-As **duas bloqueadas** e por quê:
+**As duas que estavam bloqueadas foram desbloqueadas** (2026-11-27), e nenhuma é do domínio de
+postura:
 
-- `azure/cost-management-export-cost-details` — a Microsoft publica os 132 nomes, sem tipos, e
-  nenhum dos 132 aparece nos cinco contratos ao mesmo tempo; gerar exigiria inventar tipo e
-  escolher contrato. É superfície de **custo**, fora do domínio de postura (mesmo motivo de
-  2026-10-19);
+- `azure/cost-management-export-cost-details` — a Microsoft **publica um artefacto**: o
+  `finops-toolkit` v15 traz `dataset-examples.zip` com os ficheiros de custo da própria Microsoft, e
+  o cabeçalho do `EA-Cost-Actual.csv` reproduz byte a byte a lista publicada do contrato Enterprise
+  Agreement (`2023-12-01-preview`). Isso fixa a forma de cada coluna — o `type_source:
+  "format-observed"` — sem que a Microsoft publique uma tabela de tipos. Os **outros** contratos
+  (MCA, MPA, CSP, MOSA) continuam `name-only`, fora do artefacto, por não terem artefacto oficial.
+  É superfície de **custo**, fora do domínio de postura;
 - `gcp/container-clusters` — **nova desde 2026-10-27** (`832c3298`): é a resposta
   `ListClustersResponse` do Kubernetes Engine v1, servida ao vivo pelo `gcp-sim` em
-  `container.googleapis.com`, não um arquivo de export. A documentação sustenta a forma, mas não há
-  renderer que produza artefato conferível contra a spec — e sem renderer dizer "implemented" seria
+  `container.googleapis.com`, não um arquivo de export. A documentação sustenta a forma, e agora há
+  renderer que a confronta com a spec — antes não havia, e dizer "implemented" sem renderer seria
   mentira. Não é superfície de postura.
 
-**Suíte:** **1106 passed / 20 skipped** (1126 casos coletados, 14m00s), medição de 2026-10-29 na
-revisão `9533b901`; comando canônico `pytest tools\synthetic_clouds\tests`.
+**Suíte:** **1282 passed / 20 skipped** (1302 casos coletados, 8m35s), medição de 2026-11-27 na
+revisão `dd23ded2`; comando canônico `pytest tools\synthetic_clouds\tests`.
 
 ### O que mudou desde o marco — a postura GCP passou a ser servida ao vivo
 
@@ -1123,7 +1127,7 @@ com a **biblioteca do cliente**, gRPC e REST com a mesma lista, e o plano subind
   65535) continuam fora: a API real também não as devolve em `firewalls.list` — é o **achado nº 2**
   da seção canônica de achados, não lacuna do simulador;
 - a superfície `gcp/container-clusters`, servida no mesmo plano REST (`container.googleapis.com`),
-  está **bloqueada** e não é de postura (ver *Estado em 2026-10-29*).
+  está **bloqueada** e não é de postura (ver *Estado em 2026-11-27*).
 
 ### O que isso muda na ponte D3
 

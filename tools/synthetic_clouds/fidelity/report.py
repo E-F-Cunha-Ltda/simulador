@@ -96,6 +96,53 @@ def staleness(specs_root: Path | None = None) -> tuple[str, ...]:
     return tuple(problemas)
 
 
+def golden_coverage(
+    specs_root: Path | None = None,
+    tests_dir: Path | None = None,
+) -> dict[str, tuple[bool, str]]:
+    """Por superficie gerada: (existe teste que confronta, e o motivo).
+
+    E a forma que o placar de fidelidade consome: uma conferencia por
+    superficie precisa de um veredito e de uma razao, nao de uma frase
+    prefixada com o nome da superficie. :func:`golden_gaps` e a mesma
+    informacao em texto, e deriva desta funcao -- as duas nao podem divergir.
+    """
+    root = specs_root or DEFAULT_SPECS_ROOT
+    pasta = tests_dir or DEFAULT_TESTS_DIR
+    if not pasta.is_dir():
+        return {}
+
+    conteudo = {
+        arquivo.name: arquivo.read_text(encoding="utf-8", errors="replace")
+        for arquivo in sorted(pasta.glob("*.py"))
+    }
+    tudo = "\n".join(conteudo.values())
+    marcadores = ("check_artifact(", "columns_of(", "populated_of(", "check(")
+
+    cobertura: dict[str, tuple[bool, str]] = {}
+    for coverage in matrix.by_status(matrix.STATUS_IMPLEMENTED):
+        spec = root / f"{coverage.surface}.schema.json"
+        if spec.name not in tudo:
+            cobertura[coverage.surface] = (
+                False,
+                f"gerada por {coverage.renderer}, mas nenhum teste cita {spec.name}",
+            )
+            continue
+        confere = any(
+            spec.name in texto and any(marcador in texto for marcador in marcadores)
+            for texto in conteudo.values()
+        )
+        if confere:
+            cobertura[coverage.surface] = (True, f"teste que confronta o artefato com {spec.name}")
+        else:
+            cobertura[coverage.surface] = (
+                False,
+                f"o teste cita {spec.name} mas nunca confronta o artefato "
+                f"(esperado um de {marcadores})",
+            )
+    return cobertura
+
+
 def golden_gaps(
     specs_root: Path | None = None,
     tests_dir: Path | None = None,
@@ -105,8 +152,8 @@ def golden_gaps(
     Duas exigencias, e a segunda e a que importa:
 
     1. existe teste que cita o arquivo da especificacao;
-    2. esse mesmo teste chama ``check_artifact``/``check``/``columns_of`` -- ou
-       seja, olha para o ARTEFATO entregue.
+    2. esse mesmo teste chama ``check_artifact``/``check``/``columns_of`` --
+       ou seja, olha para o ARTEFATO entregue.
 
     Sem a segunda, um teste que apenas carrega a spec e afirma contagens passaria
     como "cobertura golden" sem nunca comparar o arquivo gerado com o contrato.
@@ -117,28 +164,8 @@ def golden_gaps(
     if not pasta.is_dir():
         return (f"pasta de testes ausente: {pasta}",)
 
-    conteudo = {
-        arquivo.name: arquivo.read_text(encoding="utf-8", errors="replace")
-        for arquivo in sorted(pasta.glob("*.py"))
-    }
-    tudo = "\n".join(conteudo.values())
-    marcadores = ("check_artifact(", "columns_of(", "populated_of(", "check(")
-
-    problemas: list[str] = []
-    for coverage in matrix.by_status(matrix.STATUS_IMPLEMENTED):
-        spec = root / f"{coverage.surface}.schema.json"
-        if spec.name not in tudo:
-            problemas.append(
-                f"{coverage.surface}: gerada por {coverage.renderer}, mas nenhum teste cita {spec.name}"
-            )
-            continue
-        confere = any(
-            spec.name in texto and any(marcador in texto for marcador in marcadores)
-            for texto in conteudo.values()
-        )
-        if not confere:
-            problemas.append(
-                f"{coverage.surface}: o teste cita {spec.name} mas nunca confronta o artefato "
-                f"(esperado um de {marcadores})"
-            )
-    return tuple(problemas)
+    return tuple(
+        f"{surface}: {motivo}"
+        for surface, (coberta, motivo) in golden_coverage(root, pasta).items()
+        if not coberta
+    )

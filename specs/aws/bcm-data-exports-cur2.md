@@ -73,6 +73,10 @@ Fonte: https://docs.aws.amazon.com/cur/latest/userguide/dataexports-export-deliv
 
 - Números de chunk têm **sempre cinco dígitos**, enumerados a partir de `00001`.
 - Compressão do Parquet: **Snappy** (evidenciada pela extensão `.snappy.parquet`).
+  **Cuidado com a palavra:** esse é o *codec do arquivo*, deduzido do sufixo. O valor
+  da API `S3OutputConfigurations.Compression` é um campo **diferente**, e a própria
+  página o restringe a `GZIP | PARQUET | ZIP` — `Snappy` **não** é um valor válido
+  dele. A documentação não afirma que `PARQUET` corresponda a Snappy; ver secção 4.1.
 - Caminhos completos com diretório, por modo:
 
 ```

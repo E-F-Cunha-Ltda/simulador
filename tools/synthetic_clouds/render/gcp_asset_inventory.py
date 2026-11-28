@@ -19,6 +19,21 @@ ORG_POLICY) are what the data lands in. ``assets.ndjson`` is the delivered Cloud
 file, one Asset record per line, and one artifact per documented set carries that set's
 fields at the level the spec spells and the fidelity core compares.
 
+**As linhas do schema RESOURCE sao ANINHADAS, porque a tabela e' um STRUCT.**
+The published schema spells the record's fields as PATHS (``resource.version``,
+``resource.data``, ``resource.location``) and the BigQuery table is ``resource
+STRUCT<...>``: a column cannot carry a dot. So the ``resource_schema`` artifact emits
+``resource`` as the OBJECT it is -- ``{"version": …, "data": …, "location": …}`` -- the
+same shape the billing tables already use (``project`` = ``{"id": …, "labels": [...]}``
+against ``project STRUCT<id STRING, ...>``). Measured against a live BigQuery emulator
+(2026-11-27): a row whose keys are the DOTTED paths, inserted into a table whose column
+is a ``RECORD``, is accepted and the record lands **NULL** -- the flat keys are dropped
+in silence. The nested form is what the column actually holds.
+
+The DDL of that table is not emitted here (see above): it is the ESTATE's provisioning,
+and it lives in the topology renderer's ``02_tables.sql`` -- a different actor from the
+customer, which is why the mechanism belongs to the estate and not to this renderer.
+
 Artifact and report are separate files, always: every artifact emitted here carries ONLY
 documented fields, and everything about provenance -- the spec, the mechanism, the model
 gaps, the counts, the provider's JSON spelling of a repeated field -- lives in the SIBLING
@@ -58,6 +73,19 @@ Everything else is present and EMPTY, and the reasons are in ``_provenance.json`
     them (and the OS-inventory, VPCSC, relationship and DEPRECATED ``relatedAssets``
     schemas are registered as unverified in the spec -- ``relatedAssets`` is not emitted at
     all, because the server "will never generate responses with this field").
+
+The OTHER two table schemas keep the FLAT spelling, and the reason is a property of
+the published schemas, not a preference:
+
+  * ``resource_schema`` is nested, because every documented name under ``resource`` is a
+    SCALAR field of a NON-repeated record -- ``resource`` is a struct whose children are
+    all representable in the row, and the row carries them all;
+  * ``iam_policy_schema`` and ``org_policy_schema`` stay flat, because their documented
+    children belong to REPEATED records (``iam_policy.bindings``,
+    ``iam_policy.audit_configs``, ``org_policy.list_policy``…). A repeated record's
+    children live INSIDE its elements, so an empty array carries none of them: nesting
+    would DROP a dozen documented names from the row, and flattening is what keeps every
+    documented name present. They are not delivered to BigQuery either.
 """
 
 from __future__ import annotations
@@ -153,6 +181,11 @@ def _empty_value(column: Column) -> Any:
     vazio para um record/map, nulo para booleano/numero, string vazia para
     string/enum/bytes/timestamp.
 
+    **A excecao e a coluna TIMESTAMP, cujo vazio e NULL e nao a string vazia.** Uma coluna
+    TIMESTAMP sem valor e NULL em BigQuery, e a string vazia e uma data invalida: medido
+    contra o emulador BigQuery vivo (2026-11-27), inserir ``""`` numa coluna TIMESTAMP faz
+    o ``insertAll`` responder **500** e rejeita o lote inteiro. NULL entra sem reclamar.
+
     Limitacao registrada: a spec publica tambem um ``mode`` (NULLABLE/REPEATED) por coluna
     BigQuery, que o leitor normativo (``fidelity.spec.Column``) NAO expoe. Por isso um
     RECORD repetido sem o sufixo ``[]`` no nome sai como objeto vazio, nao como lista --
@@ -166,7 +199,10 @@ def _empty_value(column: Column) -> Any:
         return {}
     if base.startswith(("bool", "int", "uint", "float", "double", "numeric", "decimal")):
         return None
-    if base.startswith(("string", "enum", "timestamp", "date", "bytes")):
+    if base == "timestamp":
+        # Coluna TIMESTAMP sem valor: NULL (o BigQuery nao tem data vazia).
+        return None
+    if base.startswith(("string", "enum", "date", "bytes")):
         return ""
     # Tipo nomeado (mensagem aninhada) que nao e escalar: o vazio e o objeto sem campos.
     return {}
@@ -183,6 +219,54 @@ def row_for(columns: Sequence[Column], values: Mapping[str, Any]) -> dict[str, A
         for column in columns
         if column.belongs_to_schema
     }
+
+
+def nested_row(columns: Sequence[Column], values: Mapping[str, Any]) -> dict[str, Any]:
+    """Linha na FORMA DA TABELA: o record e' um objeto, nao um conjunto de caminhos.
+
+    A spec publica o schema RESOURCE com os filhos do record como CAMINHOS
+    (``resource.version``, ``resource.data``); a coluna do BigQuery e' ``resource
+    STRUCT<...>`` e nao aceita um nome com ponto. A linha entrega o record como OBJETO --
+    ``{"resource": {"version": …, "data": …}}`` -- e o valor de cada filho vem do MESMO
+    caminho pontuado da spec, entao a fonte do valor nao muda: so muda a FORMA, que e a
+    que a coluna aceita.
+
+    Os filhos sao lidos dos NOMES pontuados do conjunto: um caminho cujo pai a spec
+    lista como coluna (``resource``) e um filho desse record. Um caminho cujo pai a spec
+    NAO lista nao tem onde viver -- e o renderer LEVANTA em vez de o descartar em
+    silencio, porque um nome documentado que desaparece da linha e um nome que a
+    documentacao promete e o artefato nao entrega.
+    """
+    children: dict[str, list[Column]] = {}
+    for column in columns:
+        if "." in column.name:
+            parent = column.name.rpartition(".")[0]
+            children.setdefault(parent, []).append(column)
+
+    declarados = {column.name for column in columns}
+    for parent, kids in children.items():
+        if parent not in declarados:
+            raise RenderError(
+                f"documented path {kids[0].name!r} has no container column "
+                f"({parent!r} is not a column of the set): the record that hosts it "
+                f"would have to be invented"
+            )
+
+    row: dict[str, Any] = {}
+    for column in columns:
+        if "." in column.name:
+            continue  # o filho vive dentro do record, nao no topo da linha
+        if not column.belongs_to_schema:
+            continue
+        kids = children.get(column.name, [])
+        if kids:
+            row[column.name] = {
+                kid.name.rpartition(".")[2]: values.get(kid.name, _empty_value(kid))
+                for kid in kids
+            }
+        else:
+            row[column.name] = values.get(column.name, _empty_value(column))
+    return row
 
 
 def wire_naming(spec: SurfaceSpec, scope: str) -> dict[str, str]:
@@ -337,7 +421,17 @@ def _resource_table_values(
     profile: InstanceProfile | None,
     index: Mapping[str, tuple[str, str]],
 ) -> dict[str, Any]:
-    """Valores do schema BigQuery RESOURCE (a tabela unica de ``contentType=RESOURCE``)."""
+    """Valores do schema BigQuery RESOURCE (a tabela unica de ``contentType=RESOURCE``).
+
+    Os valores sao indexados pelo CAMINHO DOCUMENTADO (``resource.location``), como a spec
+    os escreve; a linha ANINHA o record (``nested_row``), que e a forma que a coluna
+    ``resource STRUCT<...>`` aceita.
+
+    ``update_time`` fica sem valor: o estado nao modela o instante da ultima atualizacao
+    do recurso (ver ``model_gaps``). Numa coluna TIMESTAMP a ausencia e NULL -- a string
+    vazia seria uma data invalida, e o ``insertAll`` do emulador BigQuery rejeita o lote
+    inteiro com 500 quando a encontra.
+    """
     return {
         "name": _asset_name(instance, profile),
         "asset_type": _ASSET_TYPE,
@@ -440,7 +534,7 @@ class GcpAssetInventoryRenderer:
         ]
         artifacts: dict[str, Any] = {
             "resource_schema_rows.json": [
-                row_for(
+                nested_row(
                     spec.columns_for("resource_schema"),
                     _resource_table_values(r, profiles.get(r.identity.uuid), index),
                 )
@@ -552,6 +646,41 @@ class GcpAssetInventoryRenderer:
                 "emitted_per_asset": len(rows[0]) if rows else 0,
                 "not_generated": sorted(spec.non_emittable_names),
             },
+            # A representacao das linhas das TRES tabelas do provedor, e porque cada uma e
+            # a que e. O schema RESOURCE e' o que a entrega publica no BigQuery, e a sua
+            # coluna `resource` e' um STRUCT: a linha entrega o record aninhado.
+            "table_representation": {
+                "resource_schema": {
+                    "form": "nested: `resource` is the STRUCT the column is",
+                    "why": (
+                        "the published schema spells the record's fields as paths "
+                        "(resource.version, resource.data) and the BigQuery column is "
+                        "`resource STRUCT<...>` -- a column cannot carry a dot. Measured "
+                        "against a live BigQuery emulator on 2026-11-27: the flat row is "
+                        "accepted and the record lands NULL, with the flat keys dropped in "
+                        "silence; the nested row lands the values."
+                    ),
+                    "nested_record": "resource",
+                    "nested_fields": [
+                        column.name.rpartition(".")[2]
+                        for column in spec.columns_for("resource_schema")
+                        if column.name.startswith("resource.")
+                    ],
+                },
+                "iam_policy_schema": {
+                    "form": "flat: the documented children stay top-level paths",
+                    "why": (
+                        "the documented children belong to REPEATED records "
+                        "(iam_policy.bindings, iam_policy.audit_configs): a repeated "
+                        "record's children live inside its elements, and the array is empty, "
+                        "so nesting would DROP a dozen documented names from the row"
+                    ),
+                },
+                "org_policy_schema": {
+                    "form": "flat: the documented children stay top-level paths",
+                    "why": "idem iam_policy_schema: org_policy.list_policy is a record whose children are documented",
+                },
+            },
             "assets": len(instances),
             "populated_paths": _populated_names(rows),
             "populated_count": len(_populated_names(rows)),
@@ -617,6 +746,11 @@ class GcpAssetInventoryRenderer:
                 "assetType is emitted only for the documented surface type (compute.googleapis.com/Instance)",
                 "every artifact keys each field by the name the spec gives it (a repeated field is spelled "
                 "nome[]); naming.wire_names carries the provider's bracket-free JSON spelling",
+                "the RESOURCE table rows are NESTED (resource is the STRUCT the column is): the BigQuery "
+                "column cannot carry a dot, and the flat keys are dropped in silence by insertAll",
+                "the CREATE TABLE of the asset table is NOT emitted here: the ExportAssets service creates "
+                "that table in the real cloud, and in the estate the DDL is the provisioning's own "
+                "(gcp_bigquery_topology's 02_tables.sql), which is a different actor from the customer",
                 "the estate's off-standard resource names (FR-D3) are projected verbatim and may not satisfy "
                 "the RFC1035 pattern the cloud documents for a resource name",
                 f"ancestors derived from estate.gcp_orgs for {len(instances)} instances across "

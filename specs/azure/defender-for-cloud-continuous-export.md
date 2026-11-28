@@ -31,6 +31,8 @@ Microsoft documenta explicitamente que o Defender for Cloud exporta dados de seg
 | Log Analytics workspace (Azure Monitor) | <https://learn.microsoft.com/en-us/azure/defender-for-cloud/continuous-export> |
 | Azure Event Hubs | <https://learn.microsoft.com/en-us/azure/defender-for-cloud/continuous-export> |
 | Azure Logic Apps | <https://learn.microsoft.com/en-us/azure/defender-for-cloud/continuous-export-rest-api> |
+| *(a lista de destinos é exaustiva — a API de continuous export diz "any of the
+following destinations" e enuncia exatamente estes três)* | — |
 
 **NÃO é destino documentado:** Azure Storage (conta de armazenamento / blob / container). Nenhum dos documentos consultados afirma que a exportação contínua escreva em Storage. A única exportação para ficheiro documentada é a **manual, pontual, em CSV**, a partir do portal — ver §5.
 

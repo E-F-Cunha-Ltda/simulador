@@ -4,13 +4,24 @@
   "reference": {
     "title": "Export alerts and recommendations with continuous export (Microsoft Defender for Cloud) + Automations - Get (REST, 2023-12-01-preview) + Azure Monitor Logs reference: SecurityAlert / SecurityRecommendation",
     "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/benefits-of-continuous-export",
-    "consulted_at": "2026-10-14"
+    "consulted_at": "2026-10-14",
+    "destination_urls": [
+      "https://learn.microsoft.com/en-us/azure/defender-for-cloud/continuous-export-rest-api",
+      "https://learn.microsoft.com/en-us/azure/defender-for-cloud/benefits-of-continuous-export"
+    ]
   },
   "delivery": {
-    "kind": "log-analytics+event-hub",
+    "kind": "log-analytics+event-hub+logic-apps",
     "path_template": "",
     "format": "json",
-    "compression": ""
+    "compression": "",
+    "destinations": [
+      "log-analytics-workspace",
+      "event-hubs",
+      "logic-apps"
+    ],
+    "destinations_note": "a API de continuous export lista EXAUSTIVAMENTE os tres destinos; Azure Storage nao esta entre eles",
+    "source_url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/continuous-export-rest-api"
   },
   "notes": [
     "Documented destinations are Log Analytics workspace, Azure Event Hubs and Azure Logic Apps. Azure Storage is NOT a documented destination for continuous export.",

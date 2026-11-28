@@ -11,10 +11,278 @@ A config de pytest, ruff e mypy **já existe** em `tools/synthetic_clouds/pyproj
 crie config na raiz — o próprio arquivo registra que isso violaria o NFR-5 deste projeto.
 
 ```powershell
-.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --ready        # 47 superficies PRONTO
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --ready        # 49 superficies PRONTO
 .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --matrix       # gerado / falta / bloqueado
 .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --audit aws    # colunas inventadas
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --destinations # onde cada superficie CHEGA
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores       # a nota, no formato do AWS Emulator
 ```
+
+## Fidelidade **e** disponibilidade são duas medidas (2026-11-27)
+
+A matriz (`--matrix`) mede **fidelidade de artefato**: existe renderer, existe teste golden, existe
+contrato citado. Isso **não** é disponibilidade. Um artefato fiel, provado contra a documentação, que
+morre no diretório de saída não chega a ninguém — e a medição que separa as duas coisas é o
+`--destinations`.
+
+O `--destinations` deriva o destino de cada superfície de **três** fontes, nesta ordem:
+
+1. a **spec** decide o destino — o bloco `delivery` de cada `.schema.json`, com a URL que o sustenta;
+2. o **consumidor** decide o caminho — rota ao viva ou artefato publicado, declarado em
+   `fidelity/destinations.py::LIVE_API_SURFACES` (é uma tabela *declarada*, porque o emulador é código
+   e o que ele serve está no código dele);
+3. o **entregador** decide o que existe — `deliver/core.py::PUBLISHED_SURFACES` é a fonte única.
+
+Duas regras que o `--destinations` impõe e que os testes exigem:
+
+* **Superfície bloqueada pela documentação não é lacuna de entrega** — não há artefato para publicar.
+  Contar as duas como a mesma coisa faria o número dizer mais do que a evidência sustenta.
+* **Destino fora da pilha não é lacuna de entrega** — quando o destino nativo é um serviço que o
+  simulador não emula (Cloud Logging, Log Analytics, Event Hubs), a peça que falta é o serviço
+  inteiro, não a publicação. São contados à parte.
+
+Medido em 2026-11-27, **antes** da execução das entregas: **49 superfícies = 5 publicadas +
+31 rotas ao vivo + 11 artefato-não-publicado + 2 fora da pilha**. As **10 lacunas de entrega** eram
+artefatos que o gerador produzia com fidelidade provada e que **nenhum entregador publicava** — entre
+elas as três de rede (VPC flow logs da AWS, NSG e VNet flow logs da Azure) e o CUR 2.0.
+
+**Depois da execução (2026-11-27): 49 superfícies = 15 publicadas + 34 rotas ao viva + 0
+artefato-não-publicado + 0 fora da pilha, e 0 lacunas de entrega.** A execução entregou as dez
+(a tabela `deliver/surfaces.py` diz, por superfície, onde vai e o que não vai) e as três
+"fora da pilha" deixaram de estar fora: os serviços que faltavam — **Security Hub** no `aws-sim`,
+**Cloud Logging** no `gcp-sim` e **Log Analytics + Event Hubs + Logic Apps** no `azure-sim` —
+passaram a ser emulados, e as duas superfícies que estavam **bloqueadas pela documentação**
+passaram a ser geradas. A nota do `--scores` passou de 96,97 % para **100,00 %**.
+
+### Os três serviços que faltavam (2026-11-27)
+
+"Não é publicação que falta, é o serviço." As três superfícies cujo destino nativo é um serviço
+que a pilha não emulava tinham a peça inteira por construir:
+
+| Serviço | Emulador | Rota |
+|---|---|---|
+| **AWS Security Hub** | `aws-sim` | `POST /findings` (REST-JSON, GetFindings) — servindo os findings do estate projetados a ASFF pelo **mesmo** renderer de `aws/security-hub-asff` |
+| **GCP Cloud Logging** | `gcp-sim` | `POST /v2/entries:list` + `GET /v2/{parent}/logs` — o destino nativo dos VPC flow logs |
+| **Azure Log Analytics + Event Hubs + Logic Apps** | `azure-sim` | `GET /{scope}/providers/Microsoft.OperationalInsights/workspaces` (+ `/tables`, `POST /v1/workspaces/{id}/query`) |
+
+**Uma rota emulada não é uma leitura do consumidor.** São coisas diferentes: a primeira é o que o
+simulador serve, a segunda é o que o produto chama. O `--consumers` mede a segunda, e o veredito
+das três continua a ser **sem leitura** — porque a medição do D3 (2026-10-14) não encontrou
+leitura de ASFF nem de OCSF no produto, e o produto não mudou.
+
+### A entrega (`deliver/surfaces.py` e `deliver/surfaces_delivery.py`)
+
+A tabela diz, para cada superfície, **a loja**, **o prefixo**, **o que se publica** e **o que fica
+de fora**. Três regras que ela impõe e que os testes exigem:
+
+* **A chave é a do render.** Nada reescreve o caminho: o renderer do flow log emite
+  `AWSLogs/<conta>/vpcflowlogs/<região>/<ano>/<mês>/<dia>/` e o do Config emite
+  `AWSLogs/<conta>/Config/<região>/…`. Reescrever o caminho seria inventar um namespace, e a entrega
+  que publica sob um nome que ninguém lê é a entrega muda que `test_deliver_namespace.py` existe para
+  apanhar.
+* **O `include` não trunca a chave.** O Config snapshot declara `include="AWSLogs"` porque é o que se
+  publica — mas a chave publicada é `AWSLogs/<rest>`, e não `<rest>`. O primeiro ensaio publicava
+  `1/Config/…` (sem o `AWSLogs`), e o teste de integração apanhou-o.
+* **O material de conferência nunca sai.** `_provenance.json`, `field_projection/`,
+  `notifications/`, `extracted/`, `shape/` — o `_provenance.json` é o andaime deste projecto e
+  nenhuma nuvem o publica.
+
+**A reexecução não duplica, e o motivo não é o mesmo em cada loja.** No S3 e no Blob a chave é
+determinística e sobrescreve. No BigQuery o `insertAll` é *append-only*, e por isso as linhas que
+a entrega vai inserir são **apagadas antes**, **pela chave que as nomeia**.
+
+**A chave que nomeia a linha não é a coluna que carrega o dia.** Medido contra um BigQuery emulator
+vivo (podman, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27): a primeira implementação apagava pela
+coluna do dia e inseria todas as linhas, e a **segunda execução duplicou a tabela** (10 → 20 linhas)
+sem que o `insertAll` reclamasse. Cada superfície declara as duas coisas:
+
+| Superfície | Coluna do dia | Chave que nomeia a linha |
+|---|---|---|
+| `gcp/billing-export-pricing` | `pricing_as_of_time` | `pricing_as_of_time` |
+| `gcp/security-command-center-findings-bigquery` | `event_time` | `finding_id` |
+| `gcp/cloud-asset-inventory-compute-instance` | **nenhuma** — é um retrato de todo o estate | `name` |
+
+O asset inventory **não tem coluna de dia** (é um retrato do estate inteiro, e todas as suas linhas
+pertencem à entrega); as findings **abrangem muitos dias** (apagar pelo dia deixaria para trás as
+linhas dos outros dias, e a reexecução duplicaria exatamente essas).
+
+**A entrega não ganha dependências.** O transporte é `urllib` da stdlib: o SDK `azure-storage-blob`
+não está no `.venv` do gerador. O `Put Blob` do Azurite é assinado à mão, com a chave de
+desenvolvimento **publicada** do Azurite.
+
+### A entrega foi **executada** contra os emuladores vivos (2026-11-27)
+
+Fechar a lacuna no papel não é publicar. A entrega foi corrida contra os emuladores a correr, e o que
+entrou foi lido de volta pela API de cada um: **2 388 objectos** no `adobe/s3mock`, **51 blobs por
+superfície** no `azurite` (lidos pelo `GET ?comp=list` assinado), e a **idempotência** provada no
+`bqemulator` (três execuções → 10, 10, 10 linhas, com o DDL do próprio estate).
+
+**As duas coisas que faltavam, fechadas e medidas (2026-11-27).** O estate **não criava** as
+tabelas `findings` nem `assets_<assetType>` (o `02_tables.sql` que o `gcp-bq-provision` executa
+não as incluía), e as linhas do `resource_schema` eram **planas com pontos**, enquanto a tabela do
+BigQuery é `resource STRUCT<…>`. As duas estão fechadas:
+
+* o `02_tables.sql` do renderer da topologia **declara as duas tabelas**, com o nome que o
+  serviço dá (`assets_<assetType>` — o `assetType` com o ponto trocado por `_`) e com
+  `resource STRUCT<version STRING, discovery_document_uri STRING, …>`;
+* o `render/gcp_asset_inventory.py` emite as linhas do `resource_schema` **aninhadas** — `resource`
+  como o objecto que é (`{"version": …, "data": …, "location": …}`), porque **uma coluna não pode
+  carregar um ponto** e as chaves achatadas eram descartadas em silêncio pelo `insertAll`.
+
+**Medido contra o `bqemulator` vivo** (`ghcr.io/jjviscomi/bqemulator`, porta 10103): o `CREATE
+SCHEMA` + os dois `CREATE TABLE` → **200**; o `insertAll` das **24** linhas do asset inventory →
+**200**, e a leitura de volta devolve `totalRows: 24` com o `resource` como **STRUCT de 7 campos**;
+o `insertAll` das **66** linhas das findings → **200**, `totalRows: 66`, com o `finding` STRUCT a
+carregar o conteúdo real. **O 404 fechou.**
+
+**O `CREATE TABLE` do asset inventory não pode vir do renderer** — o `render/gcp_asset_inventory.py`
+diz que emite *"asset DATA and the export REQUEST, never a `CREATE TABLE`"*, porque *"the ExportAssets
+service creates the table; no customer DDL"* é o mecanismo documentado. O DDL é **do estate**
+(`gcp_bigquery_topology`), não do exportador — e é o `gcp-bq-provision` que o executa.
+
+**O `asset inventory` publica o schema publicado, não o envelope.** A spec é explícita: o conjunto
+`asset_message` é *"the envelope carried by BOTH destinations … **Not a BigQuery table schema**"*, e o
+`resource_schema` é *"Published verbatim at exporting-to-bigquery#resource_schema"*. Publicar o
+envelope na tabela seria publicar uma forma que o provedor não documenta para ela.
+
+### A assinatura do Azurite — medida contra o emulador vivo, não deduzida
+
+O `Put Blob` do Azurite é assinado com **SharedKey**, e a forma da assinatura tem três detalhes
+que, cada um errado, dão **403** (ou **400**), e que a documentação não resolve sozinha. Todos
+foram medidos contra um Azurite **a correr** (`podman run … mcr.microsoft.com/azure-storage/azurite`),
+e o `--debug` do emulador — que regista a `StringToSign` que calculou — é o que fecha a dúvida:
+
+* **A chave da conta é descodificada de base64.** O HMAC assina os **bytes crus** da chave; assinar
+  com o texto base64 produz outro digest. Medido: o texto dá
+  `…LQoidx1blPg7ts327birCeWd1yi4A3ormU+Lf7p8sWo=` e o emulador calcula
+  `…ejo0mpx0opjwWNUveZSUgPK0nc5h9WOs6Fe7Z97paFM=`.
+* **A query canónica usa dois-pontos**, não igual: `\ncomp:list`, não `\ncomp=list`.
+* **A conta aparece duas vezes** no recurso canónico: o URL do Azurite é *path-style*
+  (`/devstoreaccount1/<container>/<blob>`) e o recurso canónico prefixa a conta outra vez
+  (`/devstoreaccount1/devstoreaccount1/<container>/<blob>`).
+
+E um quarto detalhe, que dá **400** e não 403: **criar o contentor exige `?restype=container`**.
+Sem a query, o pedido não casa com nenhum padrão do *swagger* do emulador — *"Incoming URL doesn't
+match any of swagger defined request patterns"*.
+
+**A assinatura é feita sobre o caminho em bruto** — o mesmo texto que vai na URL. Assinar uma
+segunda codificação assinaria uma cadeia diferente da que o emulador verifica.
+
+**Como verificar contra o emulador vivo** (a verificação de 2026-11-27):
+
+```powershell
+# Blob Storage (Azure) -- 10100
+podman run -d --name azurite-f1 -p 10100:10000 mcr.microsoft.com/azure-storage/azurite `
+  azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --skipApiVersionCheck
+
+# S3 (AWS) -- 10101
+podman run -d --name s3mock-f1 -p 10101:9090 `
+  -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=synthetic-focus12-daily-full `
+  docker.io/adobe/s3mock:latest
+
+# BigQuery (GCP) -- 10102
+podman run -d --name bq-f1 -p 10102:9050 -e PROJECTS=test-proj -e DATA_DIR=/data `
+  ghcr.io/jjviscomi/bqemulator:latest
+```
+
+O Azurite tem de ser o **mesmo** `azurite-blob` com `--skipApiVersionCheck`: sem a flag, o emulador
+rejeita a versão da API com um 400 antes de chegar à assinatura.
+
+**O `--debug` do Azurite é o oráculo da assinatura**: com `--debug /data/debug.log`, o emulador
+regista a `StringToSign` que calculou, e é isso que fecha a dúvida sobre a forma da cadeia.
+
+### Uma spec pode discordar de si mesma — e a `delivery` é onde isso aparece
+
+`aws/security-hub-asff` declarava `delivery.kind: "s3"` e, no **mesmo bloco**, `format:
+"CSV|OCSF_JSON"` com um `format_note` que dizia *"ASFF is NOT an available export format"*. A spec
+sabia; o `kind` não acompanhava. Como o `FindingsOutput.Format` não aceita ASFF, **não há entrega em
+S3 para essa superfície** — publicar o `findings.json` seria inventar uma entrega que a AWS não faz.
+O `kind` passou a `read_api`, e a superfície saiu das lacunas: o destino nativo é a API
+`GetFindings`, e na medição de 2026-11-27 o Security Hub **também não era emulado** pela pilha
+(medido: zero referências a `securityhub` em todo o `aws-sim`) — foi emulado nesse dia, e a rota
+`POST /findings` ficou declarada em `fidelity/destinations.py::LIVE_API_SURFACES`. A exportação do
+mesmo dado, em OCSF_JSON, é a superfície **distinta** `aws/security-hub-ocsf-export` — e é essa que
+se publica no bucket.
+
+**Quando o `kind` de uma spec discordar do `format` do mesmo bloco, o `format` tem a razão**: o
+`kind` é um resumo, o `format` é o que a documentação publica.
+
+### Duas superfícies da Azure são publicadas pelo **exportador**, não pela tabela
+
+A tabela `deliver/surfaces.py` descreve o que a entrega lê da **árvore de render**. Duas
+superfícies da Azure **não passam por lá**: o `azure-sim` tem o **seu próprio exportador**
+(`emulators/azure-sim/azure_sim/exporter/`), que escreve o export FOCUS e o export do dataset
+clássico no Blob Storage, na pasta de run que o `path_template` das specs declara
+(`<rootDirectory>/<exportName>/[YYYYMMDD-YYYYMMDD]/[RunID]/`).
+
+| Superfície | `exportName` | O que é publicado |
+|---|---|---|
+| `azure/cost-management-export-focus12` | `focus-cost` | as partes FOCUS + o `manifest.json` |
+| `azure/cost-management-export-cost-details` | `cost-details` | `cost-details-ea.csv` (55 colunas) + o `manifest.json` |
+
+As duas **partilham a janela e o `runId`** do plano — é o mesmo run com dois datasets — e o
+`runId` é determinístico (`compute_run_id`), nunca `datetime.now()`. O export do cost details
+**reusa o renderer** `tools.synthetic_clouds.render.azure_cost_management_cost_details` pela API
+pública `render()`, e o seu manifesto declara `agreement="ea"` **incondicionalmente**: a lista de
+colunas publicada **é** a do contrato Enterprise Agreement, e um manifesto que dissesse `mca` por
+cima de um ficheiro EA seria uma afirmação falsa sobre os bytes ao lado dele. O `settings.agreement`
+continua a governar o export FOCUS.
+
+**O nome do manifesto é `manifest.json`** (a convenção de `exporter/layout.py`), e **não**
+`_manifest.json` — que é o que as specs mostram no exemplo. É a **mesma divergência** que o export
+FOCUS já carregava; não foi introduzida aqui, e mudar a parte do FOCUS partiria a superfície
+`azure/cost-management-export-manifest`, que já está publicada.
+
+### O placar de fidelidade (`--scores`)
+
+O `--scores` publica a nota no **formato que o AWS Emulator publica** (`scores.json.gz`: envelope com
+`commit`, `schemaVersion`, `scoredAt` e `units`, cada unidade com `detail`, `kind`, `outcome`,
+`services` e `unitId`). O nome do serviço leva o prefixo `synthetic.` — o AWS Emulator usa o
+namespace do modelo Smithy, e sem o prefixo o arquivo pareceria uma medição da AWS.
+
+Sete conferências por superfície: `spec`, `coverage`, `columns`, `records`, `values`, `golden`,
+`delivery`. O placar é uma **medição, não um portão** — sai com 0 mesmo com falhas, porque existe para
+publicá-las; `--strict` é quem transforma a medição em portão.
+
+**Duas regras do placar que são decisões, não implementação:**
+
+* **Coluna `unverified` não é um campo do artefato.** A conferência de `columns` falha por coluna
+  **inventada** — a regra inviolável — e **não** por coluna documentada ausente, porque o próprio
+  auditor declara que parte da contagem pode ser **posicional** e não ausência real (o NSG da Azure
+  modela as 13 posições do `flowTuples` como caminhos próprios, e o artefato entrega o campo como uma
+  string separada por vírgula). A conferência autoritativa de presença continua sendo o **teste
+  golden**, que confronta o artefato com a spec arquivo a arquivo. A presença por conjunto é
+  *publicada* no detalhe, com a ressalva — medida ambíptica precisa ser dita.
+* **Superfície bloqueada é pulada, não reprovada** — senão o placar diria 0 % num lugar onde o projeto
+  decidiu, com razão, não fazer.
+
+O placar **não remede** o motor: ele agrega o que já foi medido (auditor, matriz, cobertura golden,
+mapa de destinos). Medir duas vezes diverge, e a divergência depois precisa ser investigada — foi o
+que aconteceu na primeira versão, que acusou renderers corretos.
+
+### O índice das medições (`manifest.jsonl`)
+
+O `--scores --out <ficheiro>` grava o `scores.json.gz` **e acrescenta uma linha ao `manifest.jsonl`**
+que fica ao lado dele. O índice é um **log append-only**: uma medição por linha, em JSON Lines, e a
+última linha é a medição mais recente.
+
+**O `manifest.jsonl` não é o formato do AWS Emulator — não existe lá.** Medido contra o release
+`v1.0.665` (2026-11-27): o release traz **um único asset**, o `scores.json.gz`, e a árvore do
+repositório não tem nenhum `manifest.jsonl` (o `grep` por `manifest` devolve manifestos de export
+S3, do CloudFormation, do CodeArtifact — outra coisa). O AWS Emulator não precisa de um índice
+porque cada release publica uma nota e **o release é o índice**. O simulador é diferente: produz uma
+nota por dia gerado, e nada no repositório dizia qual era a última. O índice é o que falta.
+
+A linha carrega o suficiente para o consumidor decidir se quer o ficheiro e detectar que ele trocou:
+`commit`, `scoredAt`, o `score` (caminho, `sha256`, `bytes`, `schemaVersion` do `.gz`), a `rate`,
+os contadores de `units`, os `services` e o número de `surfaces`. **Não** carrega o `units` inteiro
+— o placar já o carrega, e duplicá-lo num índice que cresce a cada dia seria crescer sem necessidade.
+E **não** carrega nada que possa divergir do placar: os contadores são derivados do **documento
+publicado**, não de uma segunda medição. Um índice que discordasse do `.gz` que indexa seria pior
+do que nenhum índice.
+
+`fidelity/manifest.py::verify_entry` é a verificação que faz o índice valer: compara o `sha256` e
+o tamanho do ficheiro com o que a linha diz, e diz se divergem.
 
 `python -m tools...` acha o pacote pelo próprio CWD e **não** precisa de `PYTHONPATH`. Os scripts
 de auditoria em `specs\_tools\` são executados por caminho e inserem a raiz no `sys.path` sozinhos
@@ -28,15 +296,16 @@ que o `.venv` do gerador não tem —, além de diretórios alheios (`uvcache/`,
 rodada coletou **1661 casos com 23 erros de coleção** e abortou antes de rodar qualquer teste. A
 nota anterior sobre `attic/` ficou obsoleta: `attic/` não existe na árvore nem no histórico git
 deste repositório (`git ls-tree HEAD attic` vazio), e o `collect_ignore_glob` do `conftest.py` da
-raiz é vestigial. A suíte leva ~12–14 min: duas rodadas medidas em 2026-10-29, na revisão
-`9533b901`, ambas com **1106 passed, 20 skipped** (1126 casos coletados) — 12m13s (733 s) e 14m00s
-(840 s). `collected` e `passed` não são o mesmo número — os 20 skip são testes que não rodam por
-**decisão** (a fixture `real_parser` e as fixtures GCP sem label condicional). Se for citar
-"quantos testes tem", diga qual dos dois está usando; rode em background.
+raiz é vestigial. A suíte leva ~9–10 min: a rodada medida em 2026-11-27, na revisão
+`dd23ded2` com a entrega nova, deu **1177 passed, 20 skipped** (1197 casos coletados) — 9m25s
+(566 s). A medição do fim do dia de 2026-11-27, com os três serviços novos emulados e as duas
+superfícies desbloqueadas, deu **1282 passed, 20 skipped** (1302 casos coletados) — 8m35s (515 s). `collected` e `passed` não são o mesmo número — os 20 skip são testes que não rodam por
+**decisão** (a fixture `real_parser` e as fixtures GCP sem label condicional). Se for citar "quantos
+testes tem", diga qual dos dois está usando; rode em background.
 
 **ruff: a forma oficial é com `--config` (medido em 2026-10-29, ruff 0.17.1).**
 `ruff check tools\synthetic_clouds --config tools\synthetic_clouds\pyproject.toml` responde
-**Found 4 errors**: `deliver/core.py:76` (`S310`), `deliver/core.py:176` (`S608`) e
+**Found 4 errors**: `deliver/core.py:160` (`S310`), `deliver/core.py:276` (`S608`) e
 `tests/test_gcp_topology_render.py:99`/`:281` (`N802`, nomes de teste com "FinOps"). Sem
 `--config`, o mesmo comando responde **Found 42 errors**: os mesmos 4 **+ 38 `I001`**. A diferença
 é a classificação first-party de `tools.*`, que depende do `src` — `src = ["."]` resolve contra o
@@ -60,6 +329,10 @@ coisa escrevendo um **caminho** em vez do **nome do pacote** — falha com *"Sou
 under different module names"* e **não checa nada**. Não é `PYTHONPATH`: o erro é idêntico com e
 sem ele.
 
+**O número do mypy desceu para 9 em 2026-11-27** (a entrega nova scanou o `read()` do `urlopen`
+como `bytes`, e o `no-any-return` do `deliver/core.py` desapareceu). O baseline de referência
+continua a ser **10** — o número subiu porque o `deliver/core.py` ganhou linhas.
+
 ## Documentos gerados — nunca editar à mão
 
 `docs/NAO-COMPROVADOS.md` (e a gêmea `.en.md`) são **derivados das specs**. Cada linha vem de um
@@ -75,6 +348,29 @@ preâmbulo de cada documento é preservado byte a byte (a única exceção é a 
 gerador), os três números do bloco "Números" são recalculados das specs, o corpo das seções é
 reconciliado com a spec e rodar duas vezes não muda nada (idempotente). Ele mantém PT e EN a partir
 das mesmas specs.
+
+**A gêmea EN fala inglês — e o motivo EN mora na spec, ao lado do PT.** O `reason` da spec é a
+razão normativa e fala português; o motivo do registo EN é uma **tradução**, e **não há tradutor no
+código**. Por isso a spec carrega um `reason_en` opcional, escrito à mão ao lado do `reason`, e o
+gerador usa-o quando existe.
+
+**Sem `reason_en`, o gerador não mexe no motivo EN que o documento já tem.** Duas regras
+contrárias já custaram trabalho, e as duas medem-se:
+
+* a passage EN **partia** com `KeyError` (a correcção do motivo só existia para o `"pt"`), e o
+  documento EN ficava **congelado** — nunca reflectia uma correcção do motivo;
+* corrigido o `KeyError`, a passage EN **escrevia o PT da spec por cima das traduções feitas à
+  mão** — medido: **64 linhas de 384** passaram a português num documento cujo cabeçalho diz
+  "declared reason" e cujo resto é inglês.
+
+A regra que fecha as duas: em `en`, um motivo só é substituído quando a spec traz o `reason_en`
+**dele**. Sem ele, o motivo EN existente fica em paz; e uma linha **nova** nasce com o PT e
+precisa de tradução — o que é o registo de que a tradução ainda não existe, e não um documento em
+português disfarçado.
+
+**O `reason_en` é uma chave a mais na spec, e a spec é o ficheiro de verdade.** Uma linha nova
+nasce sem ela, e a primeira vez que a spec a escreve obriga a traduzir o motivo — que é o
+trabalho que a gêmea EN exige e que ninguém faz por máquina.
 
 Os documentos de `docs/` são **versionados e limpos** (`git ls-files docs` rastreia 24 arquivos em
 2026-10-29). Para conferir o próprio trabalho em qualquer doc, use `git status --porcelain --
@@ -137,9 +433,9 @@ emuladores servem é maior do que esse gate, e há duas categorias para não con
 
 - **Rotas ao vivo de superfícies que também têm export.** O `gcp-sim` serve SCC findings (gRPC
   :8088), Compute firewalls (REST) e a lista de clusters do Kubernetes Engine
-  (`container.googleapis.com`) ao vivo. O export correspondente existe em `specs/` e é gerado — ou,
-  no caso de `gcp/container-clusters`, está **especificado e bloqueado**: a doc sustenta a forma,
-  mas não há renderer que produza o artefato conferível.
+  (`container.googleapis.com`) ao vivo. O export correspondente existe em `specs/` e é gerado — e,
+  no caso de `gcp/container-clusters`, passou a ter renderer em 2026-11-27, que é o que faltava
+  para deixar de estar bloqueado.
 - **Contratos que não têm superfície de export.** A descoberta de cluster EKS/AKS (resposta de API)
   e o contrato OpenCost do `k8s-sim`. Eles não entram na matriz de fidelidade porque não há artefato
   a conferir contra uma spec; o contrato está nos documentos específicos e nos testes do emulador

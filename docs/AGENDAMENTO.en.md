@@ -394,19 +394,20 @@ It is worth being explicit, so the document does not promise more than it delive
    the general state in [`ESTADO.en.md`](ESTADO.en.md); the bridge that wrote to the
    product's database (`seed/`) was deliberately left out. Making ingestion happen is
    workstream **C**.
-2. **Coverage: 49 specified surfaces, 47 generated and 2 blocked by the documentation**
-   (reading of 2026-10-29, `fidelity --matrix` →
-   `gerado=47 falta=0 bloqueado=2 total=49`). The blocked ones are
-   `azure/cost-management-export-cost-details` (Microsoft publishes names without types) and
-   `gcp/container-clusters` (it is an **API response** served live by `gcp-sim`, not an
-   export file — there is no renderer that produces an artifact checkable against the spec,
-   and without a renderer saying "implemented" would be a lie). The scheduler generates what
-   exists; it does **not** create new surfaces.
+2. **Coverage: 49 specified surfaces, 49 generated and 0 blocked by the documentation**
+   (reading of 2026-11-27, `fidelity --matrix` →
+   `gerado=49 falta=0 bloqueado=0 total=49`). The two that were blocked are
+   unblocked: `azure/cost-management-export-cost-details` — Microsoft **publishes an
+   artifact** (the `finops-toolkit` v15 carries Microsoft's own cost files, whose header
+   fixes the shape of the 55 columns of the EA contract) — and `gcp/container-clusters` —
+   the `gcp-sim` already served the response live, and there is now a renderer that
+   confronts it with the spec. The scheduler generates what exists; it does **not** create
+   new surfaces.
 3. **Services without an artifact of their own: this is workstream B.** EKS and AKS have no
    export surface — they are **APIs served live** by the emulators (`aws-sim` for
    EKS/EC2/S3/…, `azure-sim` for ARM/ContainerService/…). GKE has the
-   `gcp/container-clusters` surface, but it is **blocked** precisely because it is an API
-   response (`container.googleapis.com`, served by `gcp-sim`), not an export. Much of the
+   `gcp/container-clusters` surface, which is an **API response** served live by `gcp-sim`
+   (`container.googleapis.com`) **and** now has a checkable artifact. Much of the
    rest of GCP's and Azure's services are the same: they show up in discovery and in the cost
    line, not as an export file.
 4. **A scheduled task only runs with the user logged in** (or with the machine on, in the
@@ -421,6 +422,33 @@ It is worth being explicit, so the document does not promise more than it delive
    approaches what is free. Reading of 2026-10-29: **`D:` has ~30.0 GB free**
    (32,264,364,032 bytes) — the estimated ceiling fits. `large` is out of the question on
    this disk (~4× the `medium`). The risk is declared, not silent.
+
+### What is left on the FinOps side — the delivery list (2026-11-27)
+
+The **rule nº 1** of this repository forbids writing there, and that did not change.
+What this work can do — and did — is **measure what is on that side** and **leave an
+exact list**, with the file, the function and the decision. The list below is what
+workstream **C** has to do; none of the lines is executable from here.
+
+| # | What is missing on the FinOps side | Where (in the FinOps repo) | The decision needed |
+|---|---|---|---|
+| **D1** | swap the manifest's name | 4 files (verified: nothing moved) | (b) — per plan, this repo keeps the archive and the GCP fixtures |
+| **D2** | a blob reader that discovers Azure **without** the manifest | the blob reader | (a) — `discover()` currently returns an empty list |
+| **D3** | the security findings **writer** | today's canonical path is `scan_security.scan_workspace_security`, which calls the cloud API and has no credential in staging | (c) — ASFF to `CSV`/`OCSF_JSON`; the network after D4 |
+| **D4** | a resource table with a canonical `resource_uuid` | the promotions write a sentinel: the cost does not even carry resource identity | (a) — **bigger than it looked** |
+| **D5** | wire the ingestion services | order **D6 → D2 → D5**; both models to copy already exist (`celery_app.py:61-80`, `router.py:106`) | wire |
+| **D6** | apply migration 128 | the migration — **the duplicated id 128 does not exist in this revision**: the migration is already the head of the chain, so there is no re-linking to do | apply |
+| **E1(a)** | swap the `return []` in the `azure-sim` | the `azure-sim` accepts `api-version=2026-03-01` on the NSG routes since 2026-10-26 (`211f21c2`); the live projection returns an empty list **by design** | swap |
+| **E1(b)** | the `gcp-sim` has **14 routers** and still has **no `sqladmin`** | `emulators/gcp-sim` — and the path is this one, **not** `services/gcp-sim` | decide |
+
+**What changed on this side since 2026-10-14 and affects this list:** the three
+pending routes now exist (Security Hub in the `aws-sim`, Cloud Logging in the
+`gcp-sim`, Log Analytics + Event Hubs + Logic Apps in the `azure-sim`), all 49
+surfaces are generated (`--matrix` → `bloqueado=0`), delivery is at **0 gaps**, and
+`--consumers` says, surface by surface, **what the consumer reads today** —
+**20 by live API, 5 by published artifact, 24 with no declared read**. The 24 with
+no declared read are the product owner's decision list: confirm or retire.
+
 
 ## Verification
 

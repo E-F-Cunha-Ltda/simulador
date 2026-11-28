@@ -25,8 +25,8 @@ RPC-v2 CBOR, does NOT reach the root: ``BaseRpcV2Serializer`` replaces the opera
 path route (:func:`rpc_v2_endpoint`). One service, two framings, two routes.
 
 The remaining services are **REST-JSON** and route by path rather than by header or form
-(SSO/SSO-OIDC, EKS, Lambda), so they get their own routers — the one endpoint cannot
-dispatch them. S3 is path-routed too, but on a fourth wire: **REST-XML**, with no
+(SSO/SSO-OIDC, EKS, Lambda, Security Hub), so they get their own routers — the one
+endpoint cannot dispatch them. S3 is path-routed too, but on a fourth wire: **REST-XML**, with no
 ``Action`` form field and no ``X-Amz-Target`` header, so it also gets its own router
 (``api/s3.py``). Its router is registered **last**, because ``GET
 /federation/credentials``, ``GET /clusters`` and Lambda's paths are ``/{bucket}`` or
@@ -65,6 +65,7 @@ from aws_sim.api import (
     rds,
     resourcegroupstaggingapi,
     s3,
+    securityhub,
     sso,
     sts,
 )
@@ -261,11 +262,14 @@ def create_app(settings: Settings) -> FastAPI:
         target = f"{target_prefix}.{operation}"
         return _smithy_rpc_response(cloudwatch.CBOR_WIRE, target, cloudwatch.CBOR_WIRE.parse_request(await request.body()))
 
-    # REST-JSON services route by path, so they get their own routers: SSO/SSO-OIDC, EKS
-    # and Lambda.
+    # REST-JSON services route by path, so they get their own routers: SSO/SSO-OIDC, EKS,
+    # Lambda and Security Hub.
     app.include_router(sso.router)
     app.include_router(eks.router)
     app.include_router(lambda_service.router)
+    # Security Hub is REST-JSON too, and its path (``POST /findings``) collides with no
+    # other one: the AWS JSON-1.1 and Query services answer on the endpoint ROOT.
+    app.include_router(securityhub.router)
     # S3 (REST-XML) is path-routed as well, and it is registered LAST on purpose: its
     # ``/{bucket}`` and ``/{bucket}/{key}`` templates also describe the REST-JSON paths
     # above, and Starlette takes the first route that matches.

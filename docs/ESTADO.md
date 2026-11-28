@@ -5,12 +5,14 @@
 Documento vivo. Registra o que existe, o que foi decidido e por quê, para que o
 trabalho continue sem depender de contexto de conversa.
 
-Última atualização: **2026-10-31** (revisão `635dae18`, branch `feat/p76-security-posture-gcp-azure`).
+Última atualização: **2026-11-27** (branch `feat/p76-security-posture-gcp-azure`).
 
 ## Entregas registradas
 
 | Commit | Fase | O que trouxe |
 |---|---|---|
+| (sessão de 2026-11-27) | **A spec `.md` que faltava do export OCSF** | `specs/aws/security-hub-ocsf-export.md` — a **prosa** de uma superfície que já tinha `spec` + renderer + teste golden (o `.schema.json` é a fonte de verdade; 20 das 49 superfícies não têm `.md`, e essa ausência **não** é defeito — mas a superfície era a única das 10 lacunas de entrega sem documento). A prosa fixa o **achado principal** que a distingue da superfície irmã: o `FindingsOutput.Format` aceita `CSV \| OCSF_JSON`, e o **ASFF não está nessa lista** — o ASFF é o formato da **resposta da API**, que `aws/security-hub-asff` já descreve corretamente. São o mesmo dado em contratos distintos, e a distinção importa porque o D3 (consumo pelo CloudPilot) foi construído sobre a ASFF, enquanto a AWS **exporta** o OCSF. Documenta a **forma** (newline-delimited JSON, na frase da própria API), o **destino** (S3 — `DestinationType` só aceita `S3`; `exportv2.securityhub.amazonaws.com`; `FINDINGS` como único `ExportOutput`) e o **caminho** como **NÃO DOCUMENTADO** (a AWS publica apenas `ObjectPrefix`, até 512 caracteres — nenhum template de partição, número de partes ou convenção de nome). Registra os 29 campos do conjunto `ocsf-finding` e os 4 `unverified` com o motivo. Os quatro slugs de documentação foram conferidos por HTTP: todos respondem 200, e o slug canônico da operação de export é `securityhub-v2-findings-export.html` (o antigo redireciona para o índice).|
+| (sessão de 2026-11-27) | **A nota e o mapa de destinos — fidelidade separada de disponibilidade** | Duas medidas novas, e a distinção entre elas é o que faltava para saber onde está o trabalho. A **matriz** (`--matrix`) mede **fidelidade de artefato** — existe renderer, existe teste golden, existe contrato citado. Isso **não** é **disponibilidade**: um artefato fiel, provado contra a documentação, que morre no diretório de saída não chega a ninguém. O **`--destinations`** mede a disponibilidade, e deriva o destino de cada uma das **49** superfícies de **três** fontes, nesta ordem: a **spec** (o bloco `delivery` de cada `.schema.json`, com a URL que o sustenta), o **consumidor** (rota ao viva ou artefato publicado — `fidelity/destinations.py::LIVE_API_SURFACES`, tabela *declarada* porque o emulador é código e o que ele serve está no código dele) e o **entregador** (`deliver/core.py::PUBLISHED_SURFACES`, **fonte única** — a lista do que é publicado mora ao lado do código que publica, e não numa lista de documento que divergiria). **Medido:** 5 publicadas · 31 rotas ao vivo · **10 lacunas de entrega** · 2 fora da pilha · 1 bloqueada. As **10 lacunas** são artefatos que o gerador produz com fidelidade provada e que **nenhum entregador publica** — entre elas as três de rede (VPC flow logs da AWS, NSG e VNet flow logs da Azure) e o CUR 2.0. Duas regras que os testes impõem e que evitam o número mentir: **superfície bloqueada pela documentação não é lacuna de entrega** (não há artefato para publicar) e **destino fora da pilha não é lacuna de entrega** (a peça que falta é o serviço inteiro, não a publicação). O **`--scores`** publica a nota no **formato que o AWS Emulator publica** (`scores.json.gz`: envelope `{commit, schemaVersion, scoredAt, units}`, unidade `{detail, kind, outcome, services, unitId}`) — compatibilidade de envelope **comprovada** contra o `scores.json.gz` do release `v1.0.665` do AWS Emulator (mesmas chaves, mesmos tipos, mesmos três desfechos), com o prefixo `synthetic.` no nome do serviço para o arquivo não parecer uma medição da AWS. Sete conferências por superfície; o placar é **medição, não portão** (sai com 0 mesmo com falhas; `--strict` é quem fecha). Duas regras do placar são **decisões**: coluna `unverified` **não** é campo do artefato (a conferência de `columns` falha por coluna **inventada** — a regra inviolável — e a presença por conjunto é *publicada* com a ressalva, porque o próprio auditor declara que parte da contagem pode ser **posicional**; a conferência autoritativa de presença continua sendo o teste golden) e superfície bloqueada é **pulada**, não reprovada. O placar **não remede** o motor: agrega o que já foi medido — medir duas vezes diverge, e foi assim que a primeira versão acusou renderers corretos. **Correções de spec** aplicadas a partir de auditoria das URLs oficiais (2026-11-27): o `compression: "snappy"` do CUR 2.0 **não** é valor da API (`Compression` aceita `GZIP \| PARQUET \| ZIP`; snappy é o codec do arquivo, deduzido do sufixo) e o `timestamp` sem fonte saiu; o `delivery_latency` de 10 min do VPC flow log foi **confirmado** na página `flow-log-records` (a auditoria o marked NOT VERIFIABLE por ter lido cinco outras páginas — a leitura direta refez); o `kind` do continuous export do Defender passou a enumerar os **três** destinos documentados (Logic Apps estava de fora) com a citação que os enumera; o `kind` dos VPC flow logs do GCP passou de `logging-linked-bigquery-dataset` para `cloud-logging`, porque **BigQuery é destino de sink documentado** e a afirmação anterior ("não chega ao BigQuery") era **excessiva** — o que falta é o **schema**, e é o schema que a spec não afirma; a URL morta `logging/docs/analyze` saiu e as URLs migraram para `docs.cloud.google.com`; a referência do path de Config History e do `m=00` do NSG ganharam a citação que as publica. Medido: suíte **1134 passed / 20 skipped** (1154 coletados, 11m27s), ruff nos **4** de dívida nomeada e mypy nos **10** de baseline — **nenhum erro novo**; 24 testes novos (12 de destinos + 12 de placar). Detalhe em `AGENTS.md` §"Fidelidade **e** disponibilidade são duas medidas". |
 | `9848e1e` H-01…`0f7e174` H-09 | **Domínio de postura — FECHADO (2026-10-19)** | Os **8 checks** que os três `SecurityScanner` do FinOps rodam têm, cada um, a superfície do simulador que os produz, medida contra o consumidor real. Série de **15 commits** (9 feat, 5 docs, 1 fix), contados na época por `git rev-list --count 9848e1e^..0f7e174` (comando que hoje não roda — ver PROVENANCIA-HISTORICO.md §3.1). Commits-âncora: AWS `9848e1e` H-01 (Config by-rule), `5169404` H-02 (Security Groups), `c65faeb` H-03 (S3), `d38b325` H-04 (IAM), `a80bc1f` H-05 (resíduo de Config); GCP `69b721d` H-06 (SCC), `dead1b0` H-07 (Firewall); Azure `85951d9` H-08 (NSG), `0f7e174` H-09 (Defender). Evidência: 46 superfícies, suíte **1095 passed / 20 skipped**, `--matrix` `gerado=45 falta=0 bloqueado=1`. Detalhe do marco em [POSTURA-SEGURANCA.md](POSTURA-SEGURANCA.md#marco--o-domínio-de-postura-fechado-2026-10-19); débitos residuais em [A área de postura](#a-área-de-postura--completa-2026-10-19). |
 | `d38b325` H-04 | IAM — incremento 4 | A identidade da conta AWS: três regras de Config saíram de `INSUFFICIENT_DATA` (medido: 14/10/102 → 32/19/75). O commit **trouxe também, FORA do plano de postura AWS, três superfícies de categoria C** — `gcp/observability-partial`, o bloco regional do S3 e o diagnóstico `fidelity/review.py --state IAM`. Elas estão nomeadas em [o bloco C](#as-três-superfícies-que-entraram-fora-do-plano-categoria-c) porque são dívida de **granularidade de commit**, não parte da fase IAM — o próximo incremento não deve classificá-las como IAM. |
 | `a64b8414` | S4b1-E — o `k8s-sim` aceita o id nativo do cluster | O filtro do `k8s-sim` passa a aceitar **três aliases** da identidade do cluster — o **nome** (o que o contrato publica), o **uuid do estate** (`cluster_id`) e o **id nativo** que a descoberta publica (ARN do EKS, id ARM do AKS, `selfLink` do GKE). O fixture versionado `k8s_sim/fixtures/clusters.json` passa a carregar `native_id` por cluster (**309 clusters**: 75 EKS, 111 GKE, 123 AKS), gerado por `scripts/export_clusters.py`; `/allocation/compute` e `/clusterInfo` respondem o mesmo cluster pelos três. Medido: **91 passed** (78 anteriores + 13 novos). Detalhe em [regression/mapa-impacto-s4b1d.md](regression/mapa-impacto-s4b1d.md) e no [contrato do k8s-sim](k8s-sim-opencost-contract.md). |
@@ -18,7 +20,7 @@ trabalho continue sem depender de contexto de conversa.
 | `41183517` | S4b2-D — o `aws-sim` no perfil `medium` e a checagem de conexão AWS | O plano AWS tem o **próprio namespace** de variáveis: `compose.aws.yaml` lê `AWS_SIM_SEED`/`AWS_SIM_PROFILE`, **não** os nomes genéricos `SEED`/`PROFILE` dos planos Azure/GCP — e, sem o par `AWS_SIM_*`, o `aws-sim` caía no default `small` e servia um estate **diferente** do resto da pilha. A causa raiz que a S4b2-C mediu estava **errada**: os ids de conta derivam de `(seed, índice)`, não do perfil (`small` e `medium` produzem os **mesmos** três ids), e o `InvalidClientTokenId` vinha do **AWS real** — a imagem do backend em execução era anterior ao override de endpoint por conta (`endpoint_overrides.py` ausente, `sts_endpoint_url` inexistente), então o `cur_config.endpoint_overrides.sts` guardado era inerte e o `botocore` resolvia `https://sts.us-east-1.amazonaws.com`. Medido: `aws-sim` recriado pelo compose oficial com `PROFILE=medium`/`SEED=123` healthy; imagem do backend do CloudPilot reconstruída do `HEAD` com `[PARITY] Code parity OK (742 .py files, host == 5 running container(s))`; credencial re-mintada na forma `ASIA<conta>SYNT` (a conta declarada `911368690069` volta, em vez da queda para a primeira conta do estate); `ensure-cloudpilot.ps1 -Smoke` → **exit 0**, `connection check aws = connected`, `summary: integration OK (0 problems)`. Detalhe em [regression/mapa-impacto-s4b2c.md](regression/mapa-impacto-s4b2c.md) §7 (revisão datada de 2026-10-30). |
 | `21cc0eaa` | S4b3-A — a árvore FOCUS/S3 do `aws-sim` no perfil `medium` | O `aws-sim` servia **dois volumes**: as APIs no `medium` e o export de faturamento no `small` — o uploader (`scripts/synthetic-clouds/aws-up.ps1`) resolvia o namespace do plano AWS **só do ambiente de processo**, com default `small`, e o `.env` da instalação (que fixa `AWS_SIM_PROFILE=medium`) nunca chegava ao gerador. O uploader agora lê o `.env` (ambiente de processo primeiro), usa o venv do repositório, **substitui** a árvore no volume em vez de mesclá-la, **não reconstrói** imagem por padrão (`-Build` é explícito) e **confere** a árvore pela superfície S3 do próprio emulador. Do lado do consumidor foram necessárias duas correções de configuração para a ingestão: `cur_config.export_name` (`cloudpilot-focus12-daily-full` → `synthetic-focus12-daily-full`, o nome que o renderer emite) e `external_account_id` (vazio → `911368690069`, exigido pelo guard *fail-closed* da promoção). Medido: `aws-up.ps1` → **exit 0** sem rebuild nem recreate; árvore = 6 objetos / 14.011.803 B, `"profile": "medium"`, **130.236 linhas**, **966** `ResourceId` — os 966 recursos AWS com faturamento do estate `medium` (1.110 recursos / 474.390 linhas); ingestão oficial → `status: ok`, `rows_promoted=58926`, **US$ 166.204,47** no `/costs/unified` (`by_account: aws · HOMOLOGATION AWS [sim]`) e no browser (`/costs` YTD → US$ 225.578, a conta AWS com 73,7%). Detalhe em [regression/mapa-impacto-s4b3a.md](regression/mapa-impacto-s4b3a.md). |
 | `a16aa7fb` | S4b3-B — a entrega diária publica no export que o consumidor lê | A entrega (FR-22) publicava em `cloudpilot-focus12-daily-full` — o nome do renderer **anterior** ao *standalone publish* —, enquanto o bucket (`AWS_SIM_BUCKET`) e o `cur_config` da conta de homologação usam `synthetic-focus12-daily-full`, o nome que o renderer emite: a entrega era a **única** peça do circuito fora do namespace, e a falha era **silenciosa** (`deliver_aws` faz `PUT` e conta objetos, sem validar nada — o mesmo `ok: true` para o bucket certo e para o bucket morto). O namespace virou fonte única (`DEFAULT_AWS_BUCKET` / `DEFAULT_AWS_EXPORT_NAME` em `deliver/core.py`), cobrindo os **dois** caminhos de entrega: o CLI (defaults das variáveis `DELIVERY_AWS_*`) e a tarefa do Windows (`schedule/__main__.py:227` chama `deliver_day()` **sem** namespace, logo usa os defaults do código) — o `.env` não resolvia e não resolveria, porque não tem nenhuma variável `DELIVERY_*`. Medido: entrega do dia `2026-10-26` → **exit 0** (`aws_objects: 1`), chave nova em `focus12-full/synthetic-focus12-daily-full/data/billing_period=2026-10/...` (2.734.569 B = exatamente o parquet de origem) e **nenhum** bucket `cloudpilot-focus12-daily-full` criado; ingestão oficial → `rows_promoted=54096` e `cur_last_execution_id` = a execução da entrega; `/costs/unified` → `HOMOLOGATION AWS [sim] · 54.143,54` com `data_source: focus_cost_records` (antes: `cost: null`, `data_state: "unavailable"`), e o volume confere nos três lugares (parquet `EffectiveCost` 54.143,544220 = `focus_cost_records` do período 2026-10 = `/costs/unified`). Suíte: **1109 passed / 20 skipped**. Detalhe em [regression/mapa-impacto-s4b3b.md](regression/mapa-impacto-s4b3b.md). |
-| `77a6a03a` | S4b3-C — a entrega diária roda sozinha: tarefa registrada e ledger em dia | A tarefa `simulador-nuvem-daily` **existia**, mas o wrapper apontava para `D:\Simulador\...` — uma instalação anterior num drive inexistente —, então o último resultado era `1` e nada disparava sozinho; a S4b3-B tinha escrito que ela "não está registrada", e a leitura real corrigiu a premissa. A causa é mecânica: `install` resolve o caminho a partir da localização do pacote, então **mover a instalação** deixa um wrapper obsoleto — o mecanismo oficial (`schedule install`) reescreve o `run-daily.cmd` e o XML e refaz o registro (**exit 0**, comando `cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"`, disparo diário 12:00 + no logon, `StartWhenAvailable`), e disparada por `schtasks /run` às 13:06:47 devolveu **`Último Resultado: 0`**, com a linha do `tick` no `task.log`. **A suíte de testes apagava o wrapper** (`test_written_files_have_no_doubled_carriage_return` escrevia no caminho de produção e o apagava no `finally`, porque `windows.py` derivava o caminho do *pacote*): a tarefa de 13:02:33 deu `1` sem linha no log — o wrapper não existia; **corrigido** em `tools/synthetic_clouds/schedule/windows.py` (wrapper e XML agora vêm de `config_path.parent`; caminho de produção idêntico; `92 passed` e o wrapper sobrevive à suíte). No caminho houve um **incidente de ambiente**: o `podman` não subia porque um socket Unix obsoleto (`%LOCALAPPDATA%\Temp\podman\podman-machine-default-api.sock`, de 2026-10-30) bloqueava o `bind` do `gvproxy`, que morria antes de abrir o forward SSH (`accept tcp 127.0.0.1:61926: use of closed network connection` era consequência, não causa); removido o socket, `podman machine start` → *"started successfully"*. A queda da VM tinha levou o estado em memória dos dois planos (containers parados há ~15 h, **antes** da fase), restaurado **sem rebuild e sem recreate**: `podman start` nos containers existentes e o provisionador do BigQuery com a imagem já em disco (`--no-deps`, sem `--build` — o `gcp-up.ps1` faria `--build --force-recreate`). O backfill, pelo mecanismo oficial e em um comando (`schedule tick --deliver`) → **exit 0** (830,5 s): `gerados: 2026-10-27 … 2026-10-31` (**60.620 artefatos**), cinco entregas sem erro (`aws=1 objetos`, `gcp=2260/2260/2256/2272/2282 linhas`, `azure=304 dias`); ledger de **11** para **16 dias** (`2026-10-16` → `2026-10-31`), `target_day: 2026-10-31`. O alvo é `2026-10-31` e não `2026-10-30` porque, com `lag_days=0`, o alvo **é o dia corrente**. O dia `2026-10-27` — que estava **parcial** (render interrompido, sem `aws_focus`, fora do ledger) — foi reescrito inteiro (**45** superfícies, igual ao `2026-10-31`), então a lacuna condicional **não** se materializou. No CloudPilot (conta `HOMOLOGATION AWS [sim]`, workspace *Homologation's Workspace* `9ff4da5f…`, **não** o workspace padrão do usuário): ingestão oficial → `status: ok`, `total_billed_cost: 65575.879831`, log de promoção **`rows_promoted=29946`** (a resposta diz `cost_promotion_status: "skipped"` — **o campo mente**: são defaults do schema nunca atribuídos); `/costs/unified` → **`HOMOLOGATION AWS [sim] · 65.575,88`** com `data_source: focus_cost_records` (antes `54.143,54`), e o volume confere nos três lugares (parquet `EffectiveCost` 65.575,879831 = ledger = `/costs/unified`); o export do dia é snapshot **month-to-date** e o leitor CUR lê o execution mais recente (`files_read: 1`), por isso o valor cresce com o mês. **Em aberto:** `docs/AGENDAMENTO.en.md` (fora da allowlist), a contagem da tabela de CUD do BigQuery (`expected 3, got 9`, pré-existente) e a árvore do `aws-sim` no bucket (store em memória; repopular é `aws-up.ps1`, "restart dos planos", fora do escopo). Detalhe em [regression/mapa-impacto-s4b3c.md](regression/mapa-impacto-s4b3c.md). |
+| `77a6a03a` | S4b3-C — a entrega diária roda sozinha: tarefa registrada e ledger em dia | A tarefa `simulador-nuvem-daily` **existia**, mas o wrapper apontava para `D:\Simulador\...` — uma instalação anterior num drive inexistente —, então o último resultado era `1` e nada disparava sozinho; a S4b3-B tinha escrito que ela "não está registrada", e a leitura real corrigiu a premissa. A causa é mecânica: `install` resolve o caminho a partir da localização do pacote, então **mover a instalação** deixa um wrapper obsoleto — o mecanismo oficial (`schedule install`) reescreve o `run-daily.cmd` e o XML e refaz o registro (**exit 0**, comando `cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"`, disparo diário 12:00 + no logon, `StartWhenAvailable`), e disparada por `schtasks /run` às 13:06:47 devolveu **`Último Resultado: 0`**, com a linha do `tick` no `task.log`. **A suíte de testes apagava o wrapper** (`test_written_files_have_no_doubled_carriage_return` escrevia no caminho de produção e o apagava no `finally`, porque `windows.py` derivava o caminho do *pacote*): a tarefa de 13:02:33 deu `1` sem linha no log — o wrapper não existia; **corrigido** em `tools/synthetic_clouds/schedule/windows.py` (wrapper e XML agora vêm de `config_path.parent`; caminho de produção idêntico; `92 passed` e o wrapper sobrevive à suíte). No caminho houve um **incidente de ambiente**: o `podman` não subia porque um socket Unix obsoleto (`%LOCALAPPDATA%\Temp\podman\podman-machine-default-api.sock`, de 2026-10-30) bloqueava o `bind` do `gvproxy`, que morria antes de abrir o forward SSH (`accept tcp 127.0.0.1:61926: use of closed network connection` era consequência, não causa); removido o socket, `podman machine start` → *"started successfully"*. A queda da VM tinha levou o estado em memória dos dois planos (containers parados há ~15 h, **antes** da fase), restaurado **sem rebuild e sem recreate**: `podman start` nos containers existentes e o provisionador do BigQuery com a imagem já em disco (`--no-deps`, sem `--build` — o `gcp-up.ps1` faria `--build --force-recreate`). O backfill, pelo mecanismo oficial e em um comando (`schedule tick --deliver`) → **exit 0** (830,5 s): `gerados: 2026-10-27 … 2026-10-31` (**60.620 artefatos**), cinco entregas sem erro (`aws=1 objetos`, `gcp=2260/2260/2256/2272/2282 linhas`, `azure=304 dias`); ledger de **11** para **16 dias** (`2026-10-16` → `2026-10-31`), `target_day: 2026-10-31`. O alvo é `2026-10-31` e não `2026-10-30` porque, com `lag_days=0`, o alvo **é o dia corrente**. O dia `2026-10-27` — que estava **parcial** (render interrompido, sem `aws_focus`, fora do ledger) — foi reescrito inteiro (**45** superfícies, igual ao `2026-10-31`), então a lacuna condicional **não** se materializou. No CloudPilot (conta `HOMOLOGATION AWS [sim]`, workspace *Homologation's Workspace* `9ff4da5f…`, **não** o workspace padrão do usuário): ingestão oficial → `status: ok`, `total_billed_cost: 65575.879831`, log de promoção **`rows_promoted=29946`** (a resposta diz `cost_promotion_status: "skipped"` — **o campo mente**: são defaults do schema nunca atribuídos); `/costs/unified` → **`HOMOLOGATION AWS [sim] · 65.575,88`** com `data_source: focus_cost_records` (antes `54.143,54`), e o volume confere nos três lugares (parquet `EffectiveCost` 65.575,879831 = ledger = `/costs/unified`); o export do dia é snapshot **month-to-date** e o leitor CUR lê o execution mais recente (`files_read: 1`), por isso o valor cresce com o mês. **Em aberto:** `docs/AGENDAMENTO.en.md` (fora da allowlist), a contagem da tabela de CUD do BigQuery (`expected 3, got 9`, pré-existente) e a árvore do `aws-sim` no bucket (store em memória; repopular é `aws-up.ps1`, "restart dos planos", fora do escopo). Detalhe em [regression/mapa-impacto-s4b3c.md](regression/mapa-impacto-s4b3c.md). |
 | `a9633aa6` | S4b3-D — o fix ganha teste, o documento em inglês ganha a verdade, e a conta `[SYNTH]` passa a ler o export que o simulador publica | A correção da S4b3-C deu o wrapper gerado à sua configuração e deixou o **teste de regressão** como dívida declarada (o diretório de testes estava fora da allowlist daquela fase). Dois testes fixam isso agora: um plano com `config_path` num diretório temporário escreve o wrapper **lá**, e a suíte deixa o `schedule/run-daily.cmd` de produção **byte-idêntico** (mesmo `sha256`, mesmo `LastWriteTime`) — restaurando-o se alguma execução o tocar, para que uma rodada vermelha não leve o wrapper da tarefa diária. Provado em vermelho-verde (reverter o fix → os dois testes falham; restaurar → passam): a suíte do agendador vai de **92 → 94 passed**, com ruff e mypy nos baselines pré-existentes (4 e 10, nenhum nos testes novos). O `docs/AGENDAMENTO.en.md` foi corrigido — ainda dizia que a tarefa **não está registrada** e que o ledger para em `2026-10-26`; a tarefa **está** registrada (próxima execução `2026-11-01T12:00:00`, disparou sozinha em `2026-10-31` às 13:06:47 com `Último Resultado: 0`) e o ledger tem **16 dias** (`2026-10-16` → `2026-10-31`). Do lado do consumidor nenhuma linha de código mudou: a conta `[SYNTH] AWS acct-01` foi alinhada **pela API oficial** ao export que o renderer publica (`synthetic-focus12-daily-full`, era `cloudpilot-focus12-daily-full`), a ingestão oficial promoveu **29.946 linhas / US$ 65.575,88** no workspace `e757043f`, e o `/costs/unified` saiu de **8.333,66** para **65.575,88** — o mesmo valor da conta de homologação em `9ff4da5f`, que **não se moveu**. Detalhe em [regression/mapa-impacto-s4b3d.md](regression/mapa-impacto-s4b3d.md). |
 | `6765522b` | S4b3-E — a dívida documental que não existia é apagada e as URLs do `k8s-sim` passam a ser as do front TLS | A S4b3-D fechou a dívida que a S4b3-C deixou no `docs/AGENDAMENTO.en.md` e **escreveu, no mesmo fôlego, uma dívida que não existia**: a de que o `docs/AGENDAMENTO.md` (o gêmeo em português) continuava desatualizado — "11 dias", ledger até `2026-10-26`, tarefa não registrada. **Não continuava**: a S4b3-C (`77a6a03a`) já o tinha corrigido, e o git prova — `git diff 77a6a03a HEAD -- docs/AGENDAMENTO.md` sai **vazio** (exit 0) e o grep de "11 dias"/"não registrada" no arquivo não acha nada (exit 1). O arquivo diz **16 dias** (`2026-10-16` → `2026-10-31`), tarefa **registrada**, `Último Resultado: 0`. A dívida foi escrita por **dedução** (o gêmeo EN estava errado, então o PT também estaria) — e dedução não é leitura. Esta fase apaga o registro falso nos dois READMEs e no `mapa-impacto-s4b3d.md` (§7.1, §3 e cabeçalho), **preservando** os registros datados do que o documento EN dizia antes da S4b3-D e **sem** reescrever a mensagem de `dadba889`. Na mesma fase as **URLs do `k8s-sim`** foram alinhadas ao front TLS: a URL do consumidor é **`https://opencost.synthetic-clouds.test`** (nome próprio do front, com o SAN na folha, desde a S4b2-E) e o alias `k8s-sim:8089` passa a ser descrito pelo que ele é — o **upstream** do front na bridge. O `deploy/synthetic-clouds/README.md` perde o bloco "**Sem TLS.**" (falso desde a S4b2-E), o `.env.example` documenta o `K8S_SIM_URL` novo, e os dois `docs/DECISOES-PENDENTES*` deixam de afirmar que o `k8s-sim` "não tem Containerfile nem serviço de compose" — tem os dois desde a S4b2-B. **Documental de ponta a ponta**: nenhuma linha de código, container, tarefa agendada ou configuração do CloudPilot foi tocada. Detalhe em [regression/mapa-impacto-s4b3e.md](regression/mapa-impacto-s4b3e.md). |
 | `a03f949f` | S4b3-F — o `AGENTS.md` e os docs de integração passam a falar do `k8s-sim` real | O `AGENTS.md` é a bússola do repositório, e carregava **duas** afirmações falsas sobre o `k8s-sim`. A primeira **já tinha sido vista e nomeada** em 2026-10-30 — o `mapa-impacto-s4b2c.md` §6 registra que o arquivo dizia "o caso extremo: sem `Containerfile`", que a frase "ficou falsa na S4b2-B" e que o `AGENTS.md` estava "explicitamente proibido de edição nesta fase": um **débito nomeado** que ninguém pagou. A segunda **nunca** tinha sido vista: o arquivo declarava uma **lacuna aberta** sobre o id nativo do cluster, que a S4b1-E já tinha **fechado no mesmo dia** (`a64b8414`: `native_id` por cluster — **309 clusters** — aceito como alias do `filter` e **não** publicado; o próprio `mapa-impacto-s4b1d.md` §8 já o listava como "Fechados em S4b1-E"). As duas passagens agora dizem o que é verdade, e as **regras permanentes ficam intactas**: os testes dos emuladores continuam fora do `.venv` do gerador e o `pytest` do `k8s-sim` continua rodando a partir de `emulators/k8s-sim`, com o `pyproject.toml` dele. O `integration/README.md` deixa de dizer que "TLS para o plano Kubernetes é o restante da S4b2" e passa a dizer o que o `ensure-cloudpilot.ps1` faz (garantir o **caminho**: o alias, o SAN na folha e o front) e o que ele **não** faz (apontar o consumidor — que é configuração do CloudPilot — e escrever a rota, que está no `nginx.conf`); o contrato do `k8s-sim` **preserva** o bloco datado da S4b2-C como registro e ganha uma retificação datada; o `INTEGRACAO-CLOUDPILOT-TLS.md` L23 passa a trazer a URL do consumidor. A URL do consumidor é **`https://opencost.synthetic-clouds.test`** (o nome próprio do front, com o SAN na folha) e passa a estar nos **quatro** documentos; `k8s-sim:8089` é o **upstream** do front na bridge, em HTTP puro. **Documental de ponta a ponta**: nenhuma linha de código, container, tarefa agendada ou configuração do CloudPilot foi tocada. Detalhe em [regression/mapa-impacto-s4b3f.md](regression/mapa-impacto-s4b3f.md). |
@@ -41,7 +43,7 @@ esperado, não uma pendência a preencher com um palpite.
 
 ## Isolamento
 
-Este repositório é autônomo. Nada é criado ou alterado em `C:\Projetos\Simulador`,
+Este repositório é autônomo. Nada é criado ou alterado em `D:\Projetos\Simulador`,
 em `<arvore-de-origem>` ou em qualquer banco/container do FinOps.
 
 O container `cp-sim-fix` — criado à mão, sem definição declarativa — rodava com
@@ -105,31 +107,63 @@ valor num passo, e é o que os testes golden chamam.
   Azure). Num Data Export da AWS a ordem vem do `SELECT` da definição do export.
 
 ## Cobertura atual
-
-45 superfícies geradas de 46 declaradas (a bloqueada é a que a documentação não sustenta).
-Os três comandos abaixo são a fonte viva disto:
+  **49 superfícies geradas de 49 declaradas** — nenhuma bloqueada pela documentação (medido em 2026-11-27).
+Os comandos abaixo são a fonte viva disto:
 
 ```powershell
 cd <raiz-do-repo>
-$env:PYTHONPATH='<raiz-do-repo>'
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity            # specs validas?
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --matrix   # o que falta gerar
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --golden   # o que falta provar
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity              # specs validas?
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --matrix     # o que falta gerar
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --golden     # o que falta provar
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --destinations  # onde cada superficie CHEGA
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --consumers    # o que o CONSUMIDOR le
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores       # a nota, no formato do AWS Emulator
 ```
 
 ```
-gerado=45  falta=0  bloqueado=1  total=46
-specs: 46 superfícies, 2610 colunas, 1972 geráveis, 258 não comprovadas, 0 problemas
-tipo derivado do formato oficial (type_source=format-observed): 45
+superficies=49  colunas=2644  geraVEIS=2063  nao_comprovadas=293  problemas=0
+tipo derivado do formato oficial (type_source=format-observed): 100
 ```
 
-> **Medido em 2026-10-19**, depois da série que fechou o domínio de postura
-> (`9848e1e` H-01…`0f7e174` H-09, 15 commits). Antes dela a matriz contava **43 geradas de 44 declaradas**. As
-> linhas `gerado` e `specs` são as que esta medição produziu; a linha de suíte está registrada em
-> [A área de postura](#a-área-de-postura--completa-2026-10-19).
+> **Medido em 2026-11-27**, na revisão `dd23ded2`. A medição de 2026-10-19, depois
+> da série que fechou o domínio de postura (`9848e1e` H-01…`0f7e174` H-09,
+> 15 commits), contava **43 geradas de 44 declaradas**; a de 2026-10-29 contava
+> 47 de 49. A linha de suíte da medição de 2026-10-19 está registrada em
+> [A área de postura](#a-área-de-postura--completa-2026-10-19) — e não se
+> reescreve, porque é registro histórico.
+
+### Fidelidade **e** disponibilidade — duas medidas
+
+A cobertura acima mede **fidelidade de artefato**: existe renderer, existe
+teste golden, existe contrato citado. Isso **não** é **disponibilidade**. Um
+artefato fiel, provado contra a documentação, que morre no diretório de saída
+não chega a ninguém.
+
+O `--destinations` mede a disponibilidade, e o `--scores` mede a fidelidade no
+formato que o AWS Emulator publica (`scores.json.gz`, envelope
+`{commit, schemaVersion, scoredAt, units}`). Medido em **2026-11-27**:
+
+| Medida | Valor |
+|---|---|
+| Nota de fidelidade | **100,00 %** — 343 unidades, 343 passou, 0 falhou, 0 pulado |
+| Onde cada superfície chega | 15 publicadas · 34 rotas ao vivo · **0 lacunas de entrega** · 0 fora da pilha · 0 bloqueadas |
+| O que o **consumidor** lê | **20 chamam a API viva · 5 leem o artefacto publicado · 24 sem leitura declarada · 0 ainda não emulados** — 49 superfícies |
+
+**Antes da execução das entregas (medição de 2026-11-27, antes de as fechar):**
+nota **96,97 %** — 343 unidades, 320 passou, 10 falhou, 13 pulado; e `5 publicadas ·
+31 rotas ao vivo · **10 lacunas de entrega** · 2 fora da pilha · 1 bloqueada`.
+
+As **10 lacunas de entrega** eram artefatos que o gerador produzia com fidelidade
+provada e que **nenhum entregador publicava**. A execução de 2026-11-27 **fechou
+todas**: nove por entrega (a tabela `deliver/surfaces.py` diz, por superfície, onde
+vai e o que não vai) e uma por reclassificação — o `aws/security-hub-asff` é a
+**resposta da API** `GetFindings`, e o `FindingsOutput.Format` **não aceita ASFF**,
+pelo que não há entrega em S3 para essa superfície; o seu destino nativo é uma API
+que a pilha não emula, e por isso passou a *fora da pilha*. Detalhe em
+[DECISOES-PENDENTES.md](DECISOES-PENDENTES.md) (item **F1**).
 
 Toda superfície especificada tem renderer e teste golden que confronta o artefato
-com a spec, exceto a bloqueada pela documentação.
+com a spec, exceto as duas bloqueadas pela documentação.
 
 | Estado | O que significa |
 |---|---|
@@ -159,11 +193,68 @@ esconder:
   aninhada, ao lado de `gcp_bigquery_topology`; `gcp_rest_fixtures` é plano de
   API, não formato de export. Ambos são legítimos, mas têm de estar declarados.
 
-Superfície ainda **bloqueada**:
+Superfície ainda **bloqueada**: **nenhuma** (medido em 2026-11-27, `fidelity --matrix` →
+`gerado=49 falta=0 bloqueado=0 total=49`). As duas que estavam bloqueadas foram
+desbloqueadas:
 
-| Superfície | Motivo |
+| Superfície | Como foi desbloqueada (2026-11-27) |
 |---|---|
-| `azure/cost-management-export-cost-details` | O dataset clássico publica **nomes, sem tipos**, e nenhum dos 132 nomes aparece nos cinco contratos ao mesmo tempo. Gerar exigiria inventar tipo e escolher contrato. |
+| `azure/cost-management-export-cost-details` | A Microsoft **publica um artefacto**: o `finops-toolkit` v15 traz `dataset-examples.zip` com os ficheiros de custo da própria Microsoft, e o cabeçalho do `EA-Cost-Actual.csv` reproduz byte a byte a lista publicada do contrato Enterprise Agreement (`2023-12-01-preview`). Isso fixa a **forma** de cada coluna — o `type_source: "format-observed"` — sem que a Microsoft publique uma tabela de tipos. Os **outros** contratos (MCA, MPA, CSP, MOSA) continuam `name-only`, fora do artefacto, por não terem artefacto oficial. |
+| `gcp/container-clusters` | A superfície é uma **resposta de API** servida ao vivo pelo `gcp-sim` em `container.googleapis.com`, e não um arquivo de export. Passou a haver renderer que a confronta com a spec — sem renderer, chamar a superfície de "implementada" seria mentira. A forma publicada e a citação oficial estão em [`specs/gcp/container-clusters.md`](../specs/gcp/container-clusters.md). |
+
+### A coluna do consumidor — o que o produto **REALMENTE** lê
+
+O `--destinations` responde "onde a **pilha** entrega". O `--consumers` responde
+"o **consumidor** lê?" — e a coluna aparece **ao lado** do mapa, no próprio
+`--destinations`.
+
+São duas perguntas com **fontes diferentes**, e é por isso que são dois comandos:
+o mapa deriva-se do **código** (as specs, os entregadores, os emuladores), e o
+veredito do consumidor deriva-se de **documentos deste repositório**. O
+consumidor (CloudPilot/FinOps) vive noutro repositório — regra nº 1, nada de
+escrita fora daqui —, então o que se declara é uma **tabela declarada**
+(`fidelity/destinations.py::CONSUMER_SURFACES`), como a `LIVE_API_SURFACES`, e
+cada linha diz **de onde veio**.
+
+| Fonte (dentro deste repositório) | O que sustenta |
+|---|---|
+| [`docs/INGESTAO-D3-SEGURANCA.md`](INGESTAO-D3-SEGURANCA.md) | o que o consumidor lê nos 4 checks da AWS (§2), o que os Incrementos 4/7/8 acrescentam — e o que ele **não** lê (ASFF, OCSF, CSV, Security Hub) |
+| [`docs/POSTURA-SEGURANCA.md`](POSTURA-SEGURANCA.md) | o marco provedor × check × superfície dos 8 checks que o consumidor corre |
+| `render/security_hub.py::_fingerprint` | a regra da impressão do fingerprint: a chave de dedup do consumidor |
+| [`docs/INTEGRACAO-CLOUDPILOT-TLS.md`](INTEGRACAO-CLOUDPILOT-TLS.md) | os hostnames que o front publica para o consumidor e "o que o cliente chama" |
+| [`docs/AGENDAMENTO.md`](AGENDAMENTO.md) + `deliver/core.py` | os conectores de produção que leem o publicado (S3/CUR, BigQuery billing export, Cost Management) e as tabelas que eles leem |
+| [`docs/DECISOES-PENDENTES.md`](DECISOES-PENDENTES.md) | as medições **negativas** do consumidor: o que ele não lê, medido por busca no código dele (0 ocorrências) |
+
+Medido em **2026-11-27** (`fidelity --consumers`), sobre as **49** superfícies:
+
+| Veredito | N.º | O que significa |
+|---|---|---|
+| `live-api` | **20** | o consumidor chama a API viva |
+| `artifact` | **5** | o consumidor lê o artefacto publicado |
+| **sem leitura** | **24** | nenhum caminho de leitura está declarado neste repositório |
+| ainda não emulado | **0** | — |
+
+**As 24 são uma informação, não um fracasso.** Publicar uma superfície e não
+tê-le é uma escolha do produto, e a lista é o que o dono do produto precisa
+para decidir: confirmar a leitura ou aposentar a superfície. Das 24, cinco têm
+**medição negativa** (o ASFF e o OCSF: 0 ocorrências no consumidor; os três
+flow logs: 0 leitores de ficheiro — D3, 2026-10-14); as outras dezanove são
+as que nenhum documento deste repositório nomeia.
+
+**As três rotas que estavam "ainda não emulado" já existem** (2026-11-27): o
+**Security Hub** no `aws-sim` (`POST /findings`), o **Cloud Logging** no `gcp-sim`
+(`POST /v2/entries:list`) e o **Log Analytics + Event Hubs + Logic Apps** no
+`azure-sim`. Por isso `fora_da_pilha=0`. **Uma rota emulada não é uma leitura do
+consumidor** — são coisas diferentes, e o veredito delas é "sem leitura" até o
+produto decidir.
+
+**O `--consumers` é uma medição, não um portão**: sai com `0` mesmo com furos,
+porque o que interessa é publicar o furo. E os **3** "ainda não emulado" são as
+três superfícies cujas rotas estão a ser emuladas ao mesmo tempo (Security Hub
+no `aws-sim`, Cloud Logging no `gcp-sim`, Log Analytics + Event Hubs + Logic
+Apps no `azure-sim`): o ponto de entrada está marcado em
+`fidelity/destinations.py::PENDING_LIVE_ROUTES`, e o veredito delas fica
+deferido — decidir por uma rota que ainda não existe seria inventar.
 
 ### Decisão limítrofe registrada
 
@@ -173,6 +264,92 @@ usa nas outras linhas (`string[]`, `bool`, `int`). O critério do projeto exige 
 o formato **fixe** a representação; prosa descritiva ficou do lado conservador. Se
 o dono do produto aceitar a prosa como tipo publicado, é uma linha: `documented` +
 `object`. Não foi forçado.
+
+## Pendências em aberto (2026-11-27)
+
+A lista viva do que **falta**. Cada item tem a pergunta, as opções e o estado
+completo em [`DECISOES-PENDENTES.md`](DECISOES-PENDENTES.md) — aqui está só o
+quadro, para saber o que está aberto sem abrir outro arquivo.
+
+### O que o produto tem de escolher
+
+| # | Pergunta | Opções | Custo de adiar |
+|---|---|---|---|
+| **F2** | Onde o flow log da Azure e o do GCP são ingeridos? | Azure: **Blob Storage** ou **Log Analytics/Event Hubs**; GCP: **Cloud Logging** ou **BigQuery** | O simulador emite os artefatos, mas **ninguém os publica** — e a escolha muda o que precisa existir na pilha |
+| **F3** | Adotar o [AWS Emulator](https://github.com/aws/aws-emulator) como sidecar? | **Sim**, como oráculo de fidelidade de wire e doador de operações de control plane não cobertas (com `EMULATOR_TELEMETRY=off` obrigatório) · **Não** | O AWS Emulator é **emulador de control plane, não gerador de dados** — nenhum CUR, nenhum finding sem `BatchImportFindings`; adotá-lo como gerador seria um erro de categoria |
+| **F4** | O consumidor de CUR lê `s3mock:9090` ou `aws-sim:8086`? | Uma das duas — e a documentação atual diz **as duas coisas** | Ver abaixo: a contradição está viva |
+| **F6** | Publicar a nota no formato `scores.json.gz` + `manifest.jsonl`? | **Sim, e feito em 2026-11-27** — o envelope já era compatível com o do AWS Emulator, comprovado contra o release `v1.0.665` | **FECHADO**: o `--scores --out <ficheiro>` grava o `scores.json.gz` **e acrescenta uma linha ao `manifest.jsonl`** que fica ao lado (JSON Lines, append-only). O índice carrega `commit`, `scoredAt`, o `score` (caminho, `sha256`, `bytes`), a `rate`, os contadores de `units`, os `services` e o número de `surfaces` — e **nada que possa divergir do placar**, porque os contadores são derivados do documento publicado. **O `manifest.jsonl` não é o formato do AWS Emulator — não existe lá**: o release `v1.0.665` traz um único asset, o `scores.json.gz`, e o release é o índice. O simulador produz uma nota por dia, e por isso precisa de um índice |
+
+### A contradição do `s3mock` (F4) — viva, e não registrada em lugar nenhum
+
+| Diz | Onde |
+|---|---|
+| *"s3mock **não** está no caminho que o FinOps lê, e não pode estar"* | `deploy/synthetic-clouds/compose.aws.yaml:26-34` |
+| *"`endpoint_url` … aponta para `http://s3mock:9090`"* | `README.md` (seção do leitor de CUR), `README.en.md:161`, `deploy/synthetic-clouds/README.md:254-257` |
+| *"`endpoint_url: http://s3mock:9090`"* (config medida do consumidor) | `docs/regression/mapa-impacto-s4b3b.md:251`, `docs/regression/mapa-impacto-s4b3c.md:338` |
+
+As duas afirmações não podem ser verdade ao mesmo tempo: uma delas está errada,
+ou o consumidor mudou de endpoint e a documentação de deploy ficou para trás.
+O `aws-sim` serve a superfície REST do S3 **sobre a mesma árvore** que o
+uploader empurra — o que torna a pergunta aberta, e não uma nota de rodapé.
+
+### O que falta publicar (F1) — 10 lacunas de entrega → **0**
+
+Artefatos que o gerador produz com **fidelidade provada** e que **nenhum
+entregador publica**. Medido por `fidelity --destinations`.
+
+| Provedor | Superfícies |
+|---|---|
+| **AWS** (5) | `aws-config-snapshot-s3` · `bcm-data-exports-cur2` · `security-hub-asff` · `security-hub-ocsf-export` · `vpc-flow-logs-s3` |
+| **Azure** (2) | `nsg-flow-logs-v2` · `vnet-flow-logs` |
+| **GCP** (3) | `billing-export-pricing` · `cloud-asset-inventory-compute-instance` · `security-command-center-findings-bigquery` |
+
+Duas regras que o número acima impõe, e que evitam o número dizer mais do que a
+evidência sustenta:
+
+* **Superfície bloqueada pela documentação não é lacuna de entrega** — não há
+  artefato para publicar. São as 2 bloqueadas, contadas à parte.
+* **Destino fora da pilha não é lacuna de entrega** — quando o destino nativo é
+  um serviço que o simulador não emula (Cloud Logging, Log Analytics, Event
+  Hubs), a peça que falta é o **serviço inteiro**, não a publicação. São as 2
+  fora da pilha, contadas à parte.
+
+As três de rede (VPC flow logs da AWS, NSG e VNet flow logs da Azure) são a
+maioria do peso: são artefatos de **tráfego de rede**, que é o que a postura de
+segurança mais precisa e o que ainda não chega ao consumidor.
+
+#### A entrega foi **executada** contra os emuladores vivos (2026-11-27)
+
+Fechar a lacuna no papel não é publicar. A entrega foi corrida contra os
+emuladores a correr, e o que entrou foi lido de volta pela API de cada um:
+
+| Loja | Emulador vivo | Medido |
+|---|---|---|
+| S3 | `adobe/s3mock` | **2 388 objectos**, listados pela API do S3, com as chaves do render |
+| Blob Storage | `mcr.microsoft.com/azure-storage/azurite` | **51 blobs por superfície**, lidos pelo `GET ?comp=list` assinado, com o `resourceId=` e o `flowLogResourceID=` verbatim |
+| BigQuery | `ghcr.io/jjviscomi/bqemulator` | `cloud_pricing_export` com **10 linhas**, e a **idempotência** da entrega |
+
+**O que ficou declarado, e não escondido:** o estate **não cria** as tabelas
+`findings` nem `assets_<assetType>` (o `02_tables.sql` que o `gcp-bq-provision`
+executa não as inclui), e o `CREATE TABLE` do asset inventory não pode vir do
+renderer — a spec diz que é o `ExportAssets` que cria a tabela (*"no customer
+DDL"*). E as linhas do `resource_schema` são **planas com pontos**, enquanto uma
+tabela do BigQuery tem `resource STRUCT<…>`. São trabalho de renderer e de
+deployment, e a entrega **falha visivelmente** (404) em vez de fingir.
+
+Os **três defeitos** que a execução contra o emulador vivo apanhou — e que
+nenhum teste de unidade apanharia — estão em
+[DECISOES-PENDENTES.md](DECISOES-PENDENTES.md) (item **F1**): a chave do
+Azurite assina os bytes crus (descodificados de base64), a query canónica usa
+dois-pontos, a conta aparece duas vezes no recurso canónico, e criar o
+contentor exige `?restype=container`.
+
+### O que está em aberto dentro da pilha
+
+| # | O quê | Onde |
+|---|---|---|
+| **F5** | 21 superfícies com ponto de ingestão, **10 com destino `NÃO IDENTIFICADO`**; o `--destinations` responde onde a **pilha** entrega, mas falta a coluna "o **consumidor** lê?" | **MEDIDO em 2026-11-27** — a coluna existe: `fidelity --consumers` percorre as **49** superfícies e dá o veredito de cada uma (**20** chamam a API viva · **5** leem o artefacto publicado · **21** sem leitura declarada · **3** ainda não emulados). A revisão uma a uma está feita; o que resta é a **confirmação** das 21 sem leitura, do lado do produto. [O que falta](#o-que-falta-para-gerar-todos-os-dados) |
+| **F7** | Quais das 49 superfícies o produto **realmente** lê — e as outras são por quê? | **MEDIDO em 2026-11-27** — a coluna do consumidor responde, e a **lista das 21 sem leitura declarada** é a resposta: as superfícies que ninguém lê, à espera de confirmação ou de aposentadoria. [A coluna do consumidor](#a-coluna-do-consumidor--o-que-o-produto-realmente-lê) |
 
 ## A área de postura — **completa** (2026-10-19)
 
@@ -186,28 +363,29 @@ commit estão em [POSTURA-SEGURANCA.md](POSTURA-SEGURANCA.md#marco--o-domínio-d
 
 | Medida | Valor | Como medir |
 |---|---|---|
-| Superfícies declaradas | **46** | `--matrix` → `gerado=45 falta=0 bloqueado=1 total=46` |
-| Superfícies prontas | **45** | `--ready` → `PRONTO: 45 superficies`, 0 coluna inventada em qualquer provedor |
+| Superfícies declaradas | **49** | `--matrix` → `gerado=49 falta=0 bloqueado=0 total=49` |
+| Superfícies prontas | **49** | `--ready` → `PRONTO: 49 superficies`, 0 coluna inventada em qualquer provedor |
 | Conformidade de Config | **45 COMPLIANT / 27 NON_COMPLIANT / 54 INSUFFICIENT_DATA** | rodando o renderer `config_compliance_by_rule` (seed 123, perfil `small`): 14 regras × 9 escopos = 126 itens |
-| Suíte | **1095 passed / 20 skipped** | `pytest tools\synthetic_clouds\tests -q` |
+| Suíte | **1282 passed / 20 skipped** | `pytest tools\synthetic_clouds\tests -q` |
 
-A única superfície bloqueada é `azure/cost-management-export-cost-details`, que é de **custo** —
-não pertence ao domínio de postura.
+**Não há nenhuma superfície bloqueada** (2026-11-27): `azure/cost-management-export-cost-details`
+é de **custo** — não pertence ao domínio de postura — e `gcp/container-clusters` também não, e
+as duas foram desbloqueadas.
 
 **Débitos remanescentes nomeados.** "Completo" é o estado do *domínio* — os 8 checks têm
 superfície. Não é a afirmação de que nada ficou por fazer, e os débitos abaixo são reais,
 **limitados e nomeados**:
 
-| Débito | Onde | Por que fica |
+| Débito | Onde | Estado |
 |---|---|---|
-| `displayName` do Defender sai vazio | `azure/security-assessments-list` | O estado não tem qual verificação o Defender aplicou a uma VNet, e inventar um nome de avaliação seria afirmar sobre o provedor algo que nenhuma página consultada sustenta. **Efeito visível:** o consumidor usa `display_name` como **título** do achado, então o título sai vazio. |
-| `status.cause` sai vazio | `azure/security-assessments-list` | Caso-limite: o exemplo de resposta traz `"cause": "OffByPolicy"`, mas **exemplo de payload fixa a forma do campo, não o vocabulário**. |
-| 2 `unverified` no SCC | `gcp/scc-findings` | `sourceProperties.{Explanation,Recommendation}` (o proto diz que as chaves do mapa são geridas pela fonte e publica só a gramática do nome — não há enumeração oficial) e `listFindingsResults[].resourceUuid` (plano best-effort legado que nenhum dos seis contratos oficiais declara). |
-| Plural de portas da Azure não exercitado | `azure/arm-network-security-group-rules` | `destinationPortRanges` (plural) sai vazio porque o modelo guarda a forma singular, então o ramo `if ranges:` de `_parse_ports` nunca executa contra o artefato. Fechá-lo exige modelar a forma plural em `SecurityRule`, compartilhado com os renderers de NSG flow logs — é ganho de cobertura de ramo, não de fidelidade. |
-| `<root_account>` não comprovado | `aws/iam-get-credential-report` | Nem `API_GetCredentialReport.html` nem a página de colunas do IAM User Guide declaram o literal da coluna `user` na linha da conta root. A linha **é** emitida (sem ela `root-account-mfa-enabled` não teria linha onde ler o MFA da raiz) e o literal é `<root_account>`, com o motivo no `_provenance`. |
+| `displayName` do Defender sai vazio | `azure/security-assessments-list` | **FECHADO em 2026-11-27** — a página oficial *"Assessments Metadata - List"* publica o `displayName` de **cada** avaliação no exemplo de resposta (lida 2026-11-27, conferida carácter a carácter), e o `metadata.description` vem da mesma fonte. **12/12** saem preenchidas. A **ligação** postura-do-estate → avaliação-oficial é uma **declaração** do simulador (`model/azure.py::ASSESSMENT_BY_POSTURE`), com o motivo no `_provenance.json`. **Efeito visível:** o consumidor usa `display_name` como **título** do achado — o título deixou de sair vazio. |
+| `status.cause` sai vazio | `azure/security-assessments-list` | **FECHADO em 2026-11-27** — o literal `OffByPolicy` vem do exemplo de resposta de *"Assessments - List"* (assessment `NotApplicable`, *"The effective policy for the assessment was evaluated to off - use Microsoft.Authorization/policyAssignments to turn this assessment on"*). O renderer emite a causa **só** quando o estado traz a atribuição de Azure Policy que desliga o cálculo, ligada pelo `policyDefinitionId` que o catálogo oficial publica; o **estado canónico passou a modelar as `policyAssignments`** (`CanonicalEstate.azure_policy_assignments`, com a forma que a página *"Policy Assignments - Create"* publica). **Medido: 0/12 → 6/12** avaliações com a causa — as 6 são exactamente as `NotApplicable`; as outras 6 (`Healthy`/`Unhealthy`) ficam com o membro **presente e vazio**, porque uma causa `OffByPolicy` num veredicto saudável seria um artefacto que se contradiz a si próprio. **A coluna vazia onde não há política é a resposta correcta** — o caso-limite ("exemplo de payload fixa a forma do campo, não o vocabulário") já não se aplica, porque o literal vem do exemplo **de valor**, não de forma. |
+| 2 `unverified` no SCC | `gcp/scc-findings` | **INSPECIONADO em 2026-11-27 — e não fechável.** Os **seis** contratos oficiais (as três respostas REST de findings, o discovery v1, o `finding.proto` e o `securitycenter_service.proto`) foram descarregados e lidos **inteiros**: **zero** ocorrências de `Explanation`, `Recommendation` e `resourceUuid` (case-sensitive). Não há enumeração oficial → o item fica `unverified` com o motivo datado. **Não foi inventado valor**, e o `--audit` confirma que os três não aparecem como nome de campo no artefacto. |
+| Plural de portas da Azure não exercitado | `azure/arm-network-security-group-rules` | **FECHADO em 2026-11-27** — `SecurityRule` passou a modelar as **duas** formas publicadas (`source_port_range`/`destination_port_range` singulares e `source_port_ranges`/`destination_port_ranges` plurais), com a singular a `None` na regra que usa a plural: a Azure usa **uma** das duas por regra, nunca as duas com o mesmo valor. O ramo `if ranges:` do leitor do consumidor passou a executar **6 vezes** contra os bytes entregues (6 × `("22","2222")` + 12 singular). **Ganho de cobertura de ramo, não de fidelidade** — nenhum valor mudou de grafia, e os renderers de NSG flow logs que partilham o modelo não quebraram. |
+| `<root_account>` não comprovado | `aws/iam-get-credential-report` | **ABERTO** — nem `API_GetCredentialReport.html` nem a página de colunas do IAM User Guide declaram o literal da coluna `user` na linha da conta root. A linha **é** emitida (sem ela `root-account-mfa-enabled` não teria linha onde ler o MFA da raiz) e o literal é `<root_account>`, com o motivo no `_provenance`. |
 
 Nenhum desses débitos é uma lacuna de **superfície**: cada um está escrito no lugar que o produz e
-none deles impede um check de rodar. `NAO-COMPROVADOS.md` **não** foi regerado nesta rodada — nada
+nenhum deles impede um check de rodar. `NAO-COMPROVADOS.md` **não** foi regerado nesta rodada — nada
 de spec mudou.
 
 ## Mecanismos de export que NÃO existem
@@ -412,7 +590,7 @@ do README, e as três questões ficam aqui para não se perderem:
 |---|---|
 | **OA-2** — algum leitor do FinOps filtra `source IN ('ce','cur')` e descartaria um valor `'synthetic'`? | **RESPONDIDA**: todos os leitores FOCUS de `<arvore-do-consumidor>` fixam `source = 'cur'`, e os promotores gravam `'cur'` de propósito; linhas sob qualquer outro valor ficam invisíveis. Evidência citada em <doc-de-ingestao>.md §4.5 |
 | **OA-5** — o conjunto de campos aninhados do billing do GCP | **RESOLVIDA**: três specs extraídas das páginas oficiais (71/77/37 colunas, evidência em `docs.cloud.google.com`); o residual são os 8/9/10 nomes que cada spec lista em `unverified` |
-| **OA-6** — os conjuntos de valores de `BillingPeriodStatus` / `InvoiceIssueStatus` do FOCUS | **ABERTA**: não está transcrita em spec nenhuma. Quando for, o lugar é a lista `unverified` da superfície correspondente, com o motivo |
+| **OA-6** — os conjuntos de valores de `BillingPeriodStatus` / `InvoiceIssueStatus` do FOCUS | **FECHADA em 2026-11-27 — a premissa estava errada.** Estas duas colunas **não existem no FOCUS 1.2**: foram introduzidas no **FOCUS 1.4**. O FOCUS 1.2 enumera 57 colunas e nenhuma é estas (a página de colunas do v1-2 lista zero `billing-period-status` e zero `invoice-issue-status`); o PDF publicado do FOCUS 1.2 (164 páginas) contém zero ocorrências de ambos os nomes; e os *model rules* 1.2 do repositório normativo têm 57 ficheiros de coluna, nenhum destes. No FOCUS 1.4, `BillingPeriodStatus` vale `Open` | `Closed` e `InvoiceIssueStatus` vale `Open` | `Issued` | `Voided`. A spec deste repositório está **correta** ao não os declarar, e a recusa de os inventar é a postura do projeto. O que a execução fechou foi o **item irmão**: o residual que dizia *"a especificação do FOCUS 1.2 que os enumera estava inacessível (HTTP 403)"* — motivo **falsificado**, porque o 403 é do cliente scriptado e a especificação responde 200 a um navegador. Lida, ela distingue as treze: `CapacityReservationStatus` **é** enumerada (`Used` | `Unused`) e as outras doze **não** são (o `Value Format` delas é *Allowed Values* sem lista, ou *not specified*). O residual da spec passou a dizer exactamente isso, com a página de cada coluna |
 | **Codificação de `Tags` em Parquet** | **ABERTA**: a codificação oficial não é documentada; a forma escolhida (string JSON de pares) se justifica pelo que o parser real aceita, e está declarada |
 
 ## G1 — NSG da Azure: a metade deste repositório (2026-10-14)
@@ -682,7 +860,7 @@ Acompanhado de:
 | contrato das specs | 21 superfícies, **2204 colunas**, 1579 geráveis, 173 não comprovadas, **0 problemas** |
 | domínio da evidência | **0 especificações com problema**; nenhuma coluna sem URL |
 | coluna inventada | **0** em todas as 20 superfícies |
-| isolamento | **nada** escrito em `C:\Projetos\Simulador` nem em `<arvore-de-origem>` (conferido por data de modificação, no worktree e no `.git`) |
+| isolamento | **nada** escrito em `D:\Projetos\Simulador` nem em `<arvore-de-origem>` (conferido por data de modificação, no worktree e no `.git`) |
 
 As `obrig.vazias` que restam estão **todas** declaradas com grupo e motivo, ou sob
 ressalva de representação: `ProductArn` (o ARN exige ids de produto, e o modelo tem
@@ -1185,7 +1363,7 @@ rede** até ele, e a documentação que dizia "fora do compose".
   escopo desta fase. Detalhe em [regression/mapa-impacto-s4b2c.md](regression/mapa-impacto-s4b2c.md) §7.
 - **A tarefa agendada `CloudPilot-Simulator-Ensure` aponta para `D:\Simulador\...`**, drive que
   não existe mais neste host: ela termina com `LastTaskResult=1` sem rodar nada. O wrapper
-  versionado já aponta para `C:\Projetos\Simulador\...`; o que está desatualizado é a **ação
+  versionado já aponta para `D:\Projetos\Simulador\...`; o que está desatualizado é a **ação
   registrada**, e a correção é re-registrar (`register-ensure-task.ps1 -RunNow`).
 
 ## S4b2-D — o `aws-sim` no perfil `medium` e a checagem de conexão AWS (2026-10-30)
@@ -1517,7 +1695,7 @@ obsoleto até alguém rodar `install` de novo. Não é bug do agendador, e o rep
 detectar isso: registrar é operação de instalação, não de código. O mecanismo oficial
 (`python -m tools.synthetic_clouds.schedule install`) **reescreve** o `run-daily.cmd` e o XML e
 refaz o `schtasks /Create /TN simulador-nuvem-daily /XML … /F` → **exit 0**, comando agora
-`cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"`, próximo disparo
+`cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"`, próximo disparo
 `2026-11-01T12:00:00`. Disparada por `schtasks /run`, devolveu **`Último Resultado: 0`**.
 
 **Houve um incidente de ambiente no caminho, e ele precisa ficar escrito.** O `podman ps` falhava

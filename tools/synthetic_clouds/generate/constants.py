@@ -100,6 +100,59 @@ AZURE_DEFENDER_ASSESSMENT_POSTURES = (
     ("endpoint-protection", SAUDE_NAO_APLICAVEL, ""),
 )
 
+#: As ATRIBUICOES DE POLITICA da Azure que o estado canonico carrega, na forma POSICIONAL:
+#: ``(postura, efeito, designacao_do_escopo)``.
+#:
+#: A ``postura`` e a chave do simulador (a mesma de
+#: :data:`AZURE_DEFENDER_ASSESSMENT_POSTURES`): e por ela que a atribuicao se liga a
+#: avaliacao OFICIAL, pelo ``policyDefinitionId`` que o CATALOGO oficial publica para essa
+#: avaliacao -- ver ``model/azure.py::ASSESSMENT_BY_POSTURE``. A ligacao e uma DECLARACAO do
+#: simulador, e o relatorio de proveniencia do renderer publica essa declaracao com a sua URL
+#: e a sua data.
+#:
+#: O ``efeito`` e o efeito da definicao de politica, do DOMINIO publicado ("Each policy
+#: definition in Azure Policy has a single effect in its policyRule"; e "disabled is
+#: interchangeable with any effect"). O valor ``disabled`` e o que faz a politica efetiva da
+#: avaliacao ser avaliada como OFF -- a situacao que a pagina de assessments exemplifica com
+#: a causa ``OffByPolicy``.
+#:
+#: A ``designacao_do_escopo`` diz ONDE a atribuicao vive: ``"grupo-de-recursos"`` = uma
+#: atribuicao por grupo de recursos da assinatura. E a HERANCA que a pagina de atribuicoes
+#: publica ("Policy assignments are inherited by child resources. For example, when you assign
+#: a policy to a resource group that policy applies to all resources in the group") que a faz
+#: abranger a VNet avaliada, que esta dentro do grupo.
+#:
+#: POR QUE SO A POSTURA ``endpoint-protection``
+#: ---------------------------------------------
+#: A unica postura cuja avaliacao pode estar com o calculo DESLIGADO e a que o estado declara
+#: ``NotApplicable`` -- e "NotApplicable" e o unico estado que o exemplo oficial mostra com a
+#: causa ("the effective policy for the assessment was evaluated to off"). A postura
+#: ``network-exposure`` alterna ``Healthy``/``Unhealthy``, e um assessment saudavel NAO pode
+#: carregar a causa "o calculo foi avaliado como desligado": o estado do assessment e o seu
+#: veredito, e a causa explica o veredito. Um ``Healthy`` com ``OffByPolicy`` seria um
+#: artefacto que se contradiz a si proprio.
+#:
+#: O ``displayName`` e o ``name`` da atribuicao ficam VAZIOS/sinteticos: nenhuma pagina
+#: consultada publica um valor para a atribuicao que desliga o calculo desta avaliacao (a
+#: unica atribuicao do Security Center cuja ``displayName`` a documentacao publica aponta
+#: para a INICIATIVA ``policySetDefinitions/1f3afdf9-...``, nao para a definicao que o
+#: catalogo publica para a avaliacao). Um rotulo inventado seria um nome de policy que a
+#: Azure nao publica.
+#:
+#: SAO POUCAS DE PROPOSITO: cada atribuicao e uma declaracao de governacao do estate, e o
+#: ramo ``OffByPolicy`` tem de ser exercitado contra o artefacto -- nao Massificado.
+AZURE_POLICY_ASSIGNMENT_SPECS = (
+    ("endpoint-protection", "disabled", "grupo-de-recursos"),
+)
+
+#: O valor da designacao de escopo "assinatura": a atribuicao vive no escopo da assinatura
+#: Azure (o mesmo GUID que ``azure_subscription_guid`` imprime no id ARM dos segmentos).
+AZURE_POLICY_SCOPE_SUBSCRIPTION = "assinatura"
+
+#: O valor da designacao de escopo "grupo-de-recursos": a atribuicao vive no grupo de
+#: recursos do segmento -- e herda para os recursos dentro dele.
+AZURE_POLICY_SCOPE_RESOURCE_GROUP = "grupo-de-recursos"
+
 # A compact service catalog per provider. Each entry:
 #   (resource_type, service_name, service_category, sku_id, unit, list_unit_price)
 AZURE_SERVICES = (
@@ -165,6 +218,13 @@ GCP_SERVICES = (
 #: VNet, que o modelo nao carrega, e um prefixo que nao contivesse as NICs da mesma VNet seria
 #: uma afirmacao falsa sobre a rede. O prefixo de ORIGEM da regra critica e o service tag
 #: ``Internet``, que a propria pagina publica como valor valido.
+#:
+#: A DECIMA posicao e a forma PLURAL das portas de destino (``destinationPortRanges``): a
+#: Azure publica a singular E a plural, e so uma por regra vale. A regra critica usa a
+#: plural -- ``("22", "2222")``, a porta SSH e a sua alternativa -- e por isso a singular dela
+#: e ``None``. As outras duas usam a singular. A escolha e COBERTURA: sem uma regra na forma
+#: plural, o ramo ``if ranges:`` do leitor do consumidor nunca executa contra o artefacto, e um
+#: ramo nunca executado nao treina o leitor.
 NSG_SECURITY_RULES = (
     (
         "AllowInternetInboundSsh",
@@ -175,7 +235,8 @@ NSG_SECURITY_RULES = (
         "Internet",
         "*",
         "*",
-        "22",
+        None,
+        ("22", "2222"),
     ),
     (
         "AllowVnetInboundTls",
@@ -187,6 +248,7 @@ NSG_SECURITY_RULES = (
         "*",
         "*",
         "443",
+        (),
     ),
     (
         "DenyInternetInboundRdp",
@@ -198,6 +260,7 @@ NSG_SECURITY_RULES = (
         "*",
         "*",
         "3389",
+        (),
     ),
 )
 

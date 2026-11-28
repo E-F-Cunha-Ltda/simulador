@@ -6,5 +6,5 @@ if not exist "%PWSH%" set "PWSH=pwsh.exe"
 rem Task Scheduler starts with the user's PATH; add the per-user Podman dir as a
 rem fallback so `podman` resolves even if PATH was customized.
 set "PATH=%PATH%;%LOCALAPPDATA%\Programs\Podman"
-"%PWSH%" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Projetos\Simulador\deploy\synthetic-clouds\integration\ensure-cloudpilot.ps1" -Quiet
+"%PWSH%" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "D:\Projetos\Simulador\deploy\synthetic-clouds\integration\ensure-cloudpilot.ps1" -Quiet
 exit /b %ERRORLEVEL%

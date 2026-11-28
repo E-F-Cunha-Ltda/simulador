@@ -295,7 +295,7 @@ dia com `--force` reproduz os mesmos hashes).
 | configuração | `medium`, 12:00 `America/Sao_Paulo`, `lag_days=0`, retenção 30 (ver acima) |
 | ledger | **16 dias** gerados, de `2026-10-16` a `2026-10-31`; último registro `2026-10-31T12:37:15.480065-03:00` (`ok`) |
 | alvo agora | `2026-10-31` |
-| tarefa do Windows | **registrada**, com o caminho atual: `cmd.exe /c "C:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
+| tarefa do Windows | **registrada**, com o caminho atual: `cmd.exe /c "D:\Projetos\Simulador\tools\synthetic_clouds\schedule\run-daily.cmd"` |
 
 O ledger está **em dia com o alvo**: um `tick` agora responde `nada a gerar: o ledger ja cobre o
 alvo`. A tarefa dispara **diariamente às 12:00** e **no logon** da conta que a registrou
@@ -404,19 +404,20 @@ Vale ser explícito, para o documento não prometer mais do que entrega:
    domínio está em [`INGESTAO-D3-SEGURANCA.md`](INGESTAO-D3-SEGURANCA.md) (domínio D3) e
    o estado geral em [`ESTADO.md`](ESTADO.md); a ponte que escrevia no banco do produto
    (`seed/`) foi deliberadamente deixada de fora. Fazer a ingestão é a frente **C**.
-2. **Cobertura: 49 superfícies especificadas, 47 geradas e 2 bloqueadas pela
-   documentação** (leitura de 2026-10-29, `fidelity --matrix` →
-   `gerado=47 falta=0 bloqueado=2 total=49`). As bloqueadas são
-   `azure/cost-management-export-cost-details` (a Microsoft publica nomes sem tipos) e
-   `gcp/container-clusters` (é **resposta de API** servida ao vivo pelo `gcp-sim`, não
-   arquivo de export — não há renderer que produza artefato conferível contra a spec, e
-   sem renderer dizer "implemented" seria mentira). O agendador gera o que existe; ele
+2. **Cobertura: 49 superfícies especificadas, 49 geradas e 0 bloqueadas pela
+   documentação** (leitura de 2026-11-27, `fidelity --matrix` →
+   `gerado=49 falta=0 bloqueado=0 total=49`). As duas que estavam bloqueadas
+   foram desbloqueadas: `azure/cost-management-export-cost-details` — a Microsoft
+   **publica um artefacto** (o `finops-toolkit` v15 traz os ficheiros de custo da
+   própria Microsoft, cujo cabeçalho fixa a forma das 55 colunas do contrato EA),
+   e `gcp/container-clusters` — o `gcp-sim` já servia a resposta ao vivo, e agora
+   há renderer que a confronta com a spec. O agendador gera o que existe; ele
    **não cria superfície nova**.
 3. **Serviços sem artefato próprio: essa é a frente B.** EKS e AKS não têm superfície de
    export — são **APIs servidas ao vivo** pelos emuladores (`aws-sim` para EKS/EC2/S3/…,
    `azure-sim` para ARM/ContainerService/…). GKE tem a superfície
-   `gcp/container-clusters`, mas ela está **bloqueada** justamente por ser resposta de API
-   (`container.googleapis.com`, servida pelo `gcp-sim`), não export. Boa parte dos demais
+   `gcp/container-clusters`, que é **resposta de API** servida ao vivo pelo `gcp-sim`
+   (`container.googleapis.com`) **e** tem agora artefacto conferível. Boa parte dos demais
    serviços de GCP e Azure idem: aparecem na descoberta e na linha de custo, não como
    arquivo de export.
 4. **Uma tarefa agendada só roda com o usuário logado** (ou com a máquina ligada, no caso
@@ -431,6 +432,33 @@ Vale ser explícito, para o documento não prometer mais do que entrega:
    aproximar do livre. Leitura de 2026-10-29: **`D:` tem ~30,0 GB livres**
    (32.264.364.032 bytes) — o teto estimado cabe. `large` está fora de questão neste
    disco (~4× o `medium`). O risco é declarado, não silencioso.
+
+### O que falta do lado do FinOps — a lista de entrega (2026-11-27)
+
+A **regra nº 1** deste repositório proíbe escrever lá, e isso não mudou. O que este
+trabalho pode fazer — e fez — é **medir o que está do lado de lá** e **deixar a lista
+exacta**, com o ficheiro, a função e a decisão. A lista abaixo é o que a frente **C**
+tem de fazer; nenhuma das linhas é executável daqui.
+
+| # | O que falta do lado do FinOps | Onde (no repo do FinOps) | Decisão que é preciso |
+|---|---|---|---|
+| **D1** | trocar o nome do manifesto | 4 ficheiros (verificado: nada mudou de lugar) | (b) — por plano, este repo fica com o arquivo e as fixtures GCP |
+| **D2** | leitor de blob que descubra a Azure **sem** manifesto | o leitor de blob | (a) — o `discover()` hoje devolve lista vazia |
+| **D3** | o **writer** de findings de segurança | o canônico hoje é `scan_security.scan_workspace_security`, que chama a API da nuvem e não tem credencial em homologação | (c) — ASFF para `CSV`/`OCSF_JSON`; a rede depois de D4 |
+| **D4** | tabela de recurso com `resource_uuid` canónico | os promotions gravam sentinela: o custo nem carrega identidade de recurso | (a) — **maior do que parecia** |
+| **D5** | ligar os serviços de ingestão | ordem **D6 → D2 → D5**; os dois modelos a copiar já existem (`celery_app.py:61-80`, `router.py:106`) | ligar |
+| **D6** | aplicar a migração 128 | a migração — **o id 128 duplicado não existe nesta revisão**: a migração já é o head da cadeia, então não há reencadeamento a fazer | aplicar |
+| **E1(a)** | trocar o `return []` no `azure-sim` | o `azure-sim` aceita `api-version=2026-03-01` nas rotas de NSG desde 2026-10-26 (`211f21c2`); a projecção viva devolve lista vazia **por desenho** | trocar |
+| **E1(b)** | o `gcp-sim` tem **14 routers** e continua **sem `sqladmin`** | `emulators/gcp-sim` — e o caminho é este, **não** `services/gcp-sim` | decidir |
+
+**O que mudou do lado de cá desde 2026-10-14 e afeta esta lista:** as três rotas
+pendentes existem agora (Security Hub no `aws-sim`, Cloud Logging no `gcp-sim`, Log
+Analytics + Event Hubs + Logic Apps no `azure-sim`), as 49 superfícies estão
+geradas (`--matrix` → `bloqueado=0`), a entrega está em **0 lacunas** e o
+`--consumers` diz, superfície por superfície, **o que o consumidor lê hoje** —
+**20 por API ao vivo, 5 por artefacto publicado, 24 sem leitura declarada**. As 24
+sem leitura são a lista de decisão do dono do produto: confirmar ou aposentar.
+
 
 ## Verificação
 

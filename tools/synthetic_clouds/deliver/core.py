@@ -42,6 +42,69 @@ from typing import Any
 #: Canonical first day of the simulated estate (the generator's epoch).
 EPOCH = date(2026, 1, 1)
 
+#: The surfaces this module actually puts where the CloudPilot reads them.
+#:
+#: This is the single source of truth for "what reaches the consumer". It is
+#: declared here, next to the code that does the publishing, because the
+#: alternative -- a list kept in a document or in the fidelity package -- drifts
+#: the first time a delivery target is added or a namespace is renamed. The
+#: fidelity engine reads THIS (see ``fidelity/destinations.py``) and reports a
+#: surface whose destination is a store the stack has but no deliverer
+#: publishes, so the gap is named instead of being invisible.
+#:
+#: The AWS surfaces delivered into the S3 store.
+#:
+#: The FOCUS 1.2 export was the only one delivered until 2026-11-27. The
+#: CUR 2.0 export, the Config snapshot, the VPC flow logs and the Security
+#: Hub OCSF export are rendered, proved against their specs, and were
+#: published nowhere -- the ``--destinations`` measurement named them as
+#: delivery gaps. They are delivered now, by ``deliver/surfaces_delivery.py``,
+#: each to the key its spec declares.
+AWS_PUBLISHED_SURFACES: tuple[str, ...] = (
+    "aws/bcm-data-exports-focus12",
+    "aws/bcm-data-exports-cur2",
+    "aws/vpc-flow-logs-s3",
+    "aws/aws-config-snapshot-s3",
+    "aws/security-hub-ocsf-export",
+)
+
+#: The GCP surfaces delivered into the BigQuery emulator: the standard and the
+#: detailed billing export tables, plus the pricing table, the asset
+#: inventory and the SCC findings.
+GCP_PUBLISHED_SURFACES: tuple[str, ...] = (
+    "gcp/billing-export-standard",
+    "gcp/billing-export-detailed",
+    "gcp/billing-export-pricing",
+    "gcp/cloud-asset-inventory-compute-instance",
+    "gcp/security-command-center-findings-bigquery",
+)
+
+#: The Azure surfaces. The Azure plane publishes through its OWN exporter (the
+#: simulator writes the FOCUS export and its manifest into Azurite); delivery
+#: extends the estate window that the exporter reads. The two flow logs are
+#: delivered to Blob Storage, in the ``insights-logs-*`` containers their
+#: specs declare.
+#:
+#: The classic cost and usage details file is published by that SAME exporter
+#: (``azure_sim.exporter``), in its own folder of the same run: it is a second
+#: DATASET of the Cost Management export, not a second export mechanism. That is
+#: why it is declared here and NOT in ``deliver/surfaces.py`` -- that table is
+#: for the surfaces the delivery reads from the render tree.
+AZURE_PUBLISHED_SURFACES: tuple[str, ...] = (
+    "azure/cost-management-export-focus12",
+    "azure/cost-management-export-manifest",
+    "azure/cost-management-export-cost-details",
+    "azure/nsg-flow-logs-v2",
+    "azure/vnet-flow-logs",
+)
+
+#: Every surface this module publishes, across every target.
+PUBLISHED_SURFACES: tuple[str, ...] = (
+    *AWS_PUBLISHED_SURFACES,
+    *GCP_PUBLISHED_SURFACES,
+    *AZURE_PUBLISHED_SURFACES,
+)
+
 #: Rows per ``insertAll`` request: the same 500 the GCP provisioner uses.
 _BULK_BATCH = 500
 
@@ -67,6 +130,7 @@ class DeliveryResult:
     aws_objects: int = 0
     gcp_rows: int = 0
     azure_days: int | None = None
+    azure_blobs: int = 0
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -79,24 +143,46 @@ class DeliveryResult:
             "aws_objects": self.aws_objects,
             "gcp_rows": self.gcp_rows,
             "azure_days": self.azure_days,
+            "azure_blobs": self.azure_blobs,
             "errors": list(self.errors),
             "ok": self.ok,
         }
 
 
-def _request(url: str, *, method: str, data: bytes | None = None, timeout: float = 60.0) -> bytes:
-    """Send one HTTP request and return the body; raise on a non-2xx answer."""
+def _request(
+    url: str,
+    *,
+    method: str,
+    data: bytes | None = None,
+    timeout: float = 60.0,
+    content_type: str | None = None,
+) -> bytes:
+    """Send one HTTP request and return the body; raise on a non-2xx answer.
+
+    The ``Content-Type`` follows the **body**, not a fixed guess. The old
+    delivery sent ``application/json`` for everything, which is a lie for a
+    parquet (the FOCUS export) and for a gzip (the flow logs): the bytes
+    land either way, but the object's metadata says the wrong thing.
+    """
     request = urllib.request.Request(url, data=data, method=method)
     if data is not None:
-        request.add_header("Content-Type", "application/json")
+        request.add_header("Content-Type", content_type or "application/octet-stream")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - operator-configured emulator URL
-            return response.read()
+            corpo: bytes = response.read()
+            return corpo
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")[:400]
         raise RuntimeError(f"{method} {url} -> HTTP {exc.code}: {body}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"{method} {url} -> {exc.reason}") from exc
+
+
+def _content_type_of(path: Path) -> str:
+    """The content type of one artefact, by its extension."""
+    from tools.synthetic_clouds.deliver.surfaces_delivery import _content_type
+
+    return _content_type(path)
 
 
 def _run_render_dir(daily_root: Path, day: date) -> Path:
@@ -141,7 +227,12 @@ def deliver_aws(
         # overrides ``DELIVERY_AWS_EXPORT_NAME``.
         key = f"{prefix}/{export_name}/{relative}"
         url = f"{endpoint.rstrip('/')}/{bucket}/{key}"
-        _request(url, method="PUT", data=path.read_bytes())
+        _request(
+            url,
+            method="PUT",
+            data=path.read_bytes(),
+            content_type=_content_type_of(path),
+        )
         written += 1
     return written
 
@@ -248,6 +339,7 @@ def deliver_day(
     gcp_project: str = "synthetic",
     gcp_dataset: str = "all_billing_data",
     azure_endpoint: str = "http://localhost:8080",
+    azurite_endpoint: str = "http://localhost:10000",
 ) -> DeliveryResult:
     """Deliver ``day`` to every requested target; never raises for one target."""
     result = DeliveryResult(day=day.isoformat())
@@ -262,6 +354,12 @@ def deliver_day(
                     prefix=aws_prefix,
                     export_name=aws_export_name,
                 )
+                result.aws_objects += deliver_aws_surfaces(
+                    day,
+                    daily_root=daily_root,
+                    endpoint=aws_endpoint,
+                    bucket=aws_bucket,
+                )
             elif target == "gcp":
                 result.gcp_rows = deliver_gcp(
                     day,
@@ -270,13 +368,108 @@ def deliver_day(
                     project=gcp_project,
                     dataset=gcp_dataset,
                 )
+                result.gcp_rows += deliver_gcp_surfaces(
+                    day,
+                    daily_root=daily_root,
+                    endpoint=gcp_endpoint,
+                    project=gcp_project,
+                    dataset=gcp_dataset,
+                )
             elif target == "azure":
                 result.azure_days = deliver_azure(day, endpoint=azure_endpoint)
+                result.azure_blobs = deliver_azure_surfaces(
+                    day,
+                    daily_root=daily_root,
+                    endpoint=azurite_endpoint,
+                )
             else:
                 result.errors.append(f"unknown target {target!r}")
         except Exception as exc:  # noqa: BLE001 - one target must not stop the others
             result.errors.append(f"{target}: {type(exc).__name__}: {exc}")
     return result
+
+
+def deliver_aws_surfaces(
+    day: date,
+    *,
+    daily_root: Path,
+    endpoint: str,
+    bucket: str,
+) -> int:
+    """Publish the AWS surfaces the table declares; return objects written.
+
+    The FOCUS 1.2 export goes through :func:`deliver_aws` (it has its own
+    key layout, keyed by the export name the reader is configured with).
+    The other four go through the delivery table, whose keys are the ones
+    the renderers emitted.
+    """
+    from tools.synthetic_clouds.deliver import surfaces as tabela
+    from tools.synthetic_clouds.deliver import surfaces_delivery
+
+    raiz = _run_render_dir(daily_root, day)
+    escritos = 0
+    for entrada in tabela.AWS_SURFACES:
+        if entrada.surface == "aws/bcm-data-exports-focus12":
+            continue  # ja entregue por deliver_aws, com o seu proprio layout
+        escritos += surfaces_delivery.deliver_aws_surface(
+            entrada,
+            raiz,
+            endpoint=endpoint,
+            bucket=bucket,
+        )
+    return escritos
+
+
+def deliver_gcp_surfaces(
+    day: date,
+    *,
+    daily_root: Path,
+    endpoint: str,
+    project: str,
+    dataset: str,
+) -> int:
+    """Publish the GCP surfaces the table declares; return rows written.
+
+    The two billing tables go through :func:`deliver_gcp` (they have their
+    own day column and their own tables). The other three go through the
+    delivery table, each with its own table and its own day column.
+    """
+    from tools.synthetic_clouds.deliver import surfaces as tabela
+    from tools.synthetic_clouds.deliver import surfaces_delivery
+
+    raiz = _run_render_dir(daily_root, day)
+    escritas = 0
+    for entrada in tabela.GCP_SURFACES:
+        escritas += surfaces_delivery.deliver_gcp_surface(
+            entrada,
+            raiz,
+            endpoint=endpoint,
+            project=project,
+            dataset=dataset,
+            dia=day.isoformat(),
+        )
+    return escritas
+
+
+def deliver_azure_surfaces(
+    day: date,
+    *,
+    daily_root: Path,
+    endpoint: str,
+) -> int:
+    """Publish the Azure surfaces the table declares; return blobs written."""
+    from tools.synthetic_clouds.deliver import surfaces as tabela
+    from tools.synthetic_clouds.deliver import surfaces_delivery
+
+    raiz = _run_render_dir(daily_root, day)
+    escritos = 0
+    for entrada in tabela.AZURE_SURFACES:
+        escritos += surfaces_delivery.deliver_azure_surface(
+            entrada,
+            raiz,
+            endpoint=endpoint,
+        )
+    return escritos
 
 
 __all__ = [
