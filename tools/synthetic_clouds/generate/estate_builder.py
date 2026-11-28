@@ -514,6 +514,7 @@ AWS_SAVINGS_PLAN_TYPE = "Compute"
 #: this the two types never share one.
 REGION_ALIGNED_WITH: dict[tuple[str, str], str] = {
     ("aws", "ebs_volume"): "ec2_instance",
+    ("aws", "application_lb"): "ec2_instance",
     ("azure", "managed_disk"): "virtual_machine",
     ("azure", "public_ip"): "virtual_machine",
 }

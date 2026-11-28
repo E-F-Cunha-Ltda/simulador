@@ -14,9 +14,10 @@ https://learn.microsoft.com/en-us/rest/api/resourcehealth/availability-statuses/
 https://learn.microsoft.com/en-us/rest/api/resourcehealth/events/list-by-subscription-id?view=rest-resourcehealth-2022-10-01,
 https://learn.microsoft.com/en-us/rest/api/alerts-management/alerts/alerts/get-all?view=rest-alerts-management-alerts-2019-03-01.
 
-**The correct answer is an empty list, and that is the point rather than an omission.** The
-canonical estate models no resource health state, no service-health event and no fired alert:
-the nine Azure ``resource_type`` values have no health attribute, and no scenario emits an alert
+**Phase 2 / Block 3: ``availabilityStatuses`` is valued for virtual machines only** (from
+``InstanceProfile.state``, see ``projections/resourcehealth.py``). ``events`` and ``alerts`` stay
+empty, and that is the point rather than an omission: the
+canonical estate models no service-health event and no fired alert: no scenario emits an alert
 instance. ``{"value": []}`` is a valid answer of the published contract. An
 ``availabilityState: "Available"`` on every resource would be a health report about a
 condition nothing in the estate records, and an alert row would be a fired alert nobody fired.
@@ -33,7 +34,8 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
-from azure_sim.api.common import require_api_version
+from azure_sim.api.common import get_estate, require_api_version
+from azure_sim.projections import resourcehealth
 
 router = APIRouter()
 
@@ -44,9 +46,13 @@ _ALERTS_MANAGEMENT_VERSIONS: frozenset[str] = frozenset({"2019-03-01"})
 
 @router.get("/subscriptions/{subscription_id}/providers/Microsoft.ResourceHealth/availabilityStatuses")
 async def availability_statuses(request: Request, subscription_id: str) -> dict[str, Any]:
-    """``availabilityStatuses.listBySubscriptionId``: no resource health state in the estate."""
+    """``availabilityStatuses.listBySubscriptionId``: the VMs, valued from their power state.
+
+    Phase 2 / Block 3: see ``projections/resourcehealth.py``. Resource types the estate holds no
+    state for stay out of the list rather than being reported ``Available``.
+    """
     require_api_version(request, _RESOURCE_HEALTH_VERSIONS)
-    return {"value": []}
+    return {"value": resourcehealth.availability_statuses(get_estate(request), subscription_id)}
 
 
 @router.get("/subscriptions/{subscription_id}/providers/Microsoft.ResourceHealth/events")

@@ -70,6 +70,9 @@ router = APIRouter()
 # stable versions of the managedClusters list, pending confirmation.
 _MANAGED_CLUSTER_VERSIONS: frozenset[str] = frozenset({"2024-09-01", "2025-01-01"})
 
+#: The api-version CloudPilot pins for the managed cluster read through ``resources.get_by_id``
+#: (``k8s_finops/providers/azure.py:76``); the provider api-version of the resource type.
+_GET_BY_ID_VERSIONS: frozenset[str] = frozenset({"2025-09-01"})
 #: The api-version of the ARM resources list (``Microsoft.Resources``). ``2025-04-01`` is
 #: read off the installed client: it is the version the ``azure-mgmt-resource`` package
 #: sends for ``resources.list``. ``2021-04-01`` is the version the operation is documented
@@ -128,6 +131,37 @@ async def managed_clusters(request: Request, scope: str = "") -> dict[str, Any]:
             arm.subscription_in_scope(scope),
             resource_group_in_scope(scope),
         ),
+    )
+
+
+@router.get("/{scope:path}/providers/Microsoft.ContainerService/managedClusters/{cluster_name}")
+async def managed_cluster_by_id(request: Request, scope: str, cluster_name: str) -> dict[str, object]:
+    """``Resources - Get By Id`` for one managed cluster: the row the list publishes for it.
+
+    The consumer (``k8s_finops/addons/aks_nap.py:148``) calls
+    ``resources.get_by_id(<cluster ARM id>, api_version="2025-09-01")``, which is
+    ``GET {resourceId}?api-version=...`` (page consulted 2026-11-29:
+    https://learn.microsoft.com/en-us/rest/api/resources/resources/get-by-id). The answer is the
+    cluster's own row, identical to the one the list serves (``properties.fqdn``,
+    ``provisioningState``). ``properties.nodeProvisioningProfile`` (the NAP mode the consumer
+    reads) is NOT published: the estate models no node provisioning state, so it stays
+    unverified rather than defaulting to ``Manual``. An id that names no cluster is the ARM
+    ``ResourceNotFound`` 404.
+    """
+    require_api_version(request, _MANAGED_CLUSTER_VERSIONS | _GET_BY_ID_VERSIONS)
+    rows = project_managed_clusters(
+        get_estate(request),
+        arm.subscription_in_scope(scope),
+        resource_group_in_scope(scope),
+    )
+    for row in rows:
+        if row["name"] == cluster_name:
+            return row
+    raise AzureApiError(
+        404,
+        code="ResourceNotFound",
+        message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
+        f"resource group was not found.",
     )
 
 

@@ -133,6 +133,20 @@ def _elb_tags(c: Ctx) -> dict[str, Any]:
     return c.call("elbv2", "DescribeTags", ResourceArns=arns)
 
 
+def _target_health(c: Ctx) -> dict[str, Any]:
+    group = c.call("elbv2", "DescribeTargetGroups")["TargetGroups"][0]
+    return c.call("elbv2", "DescribeTargetHealth", TargetGroupArn=group["TargetGroupArn"])
+
+
+def _sso_accounts(c: Ctx) -> dict[str, Any]:
+    return c.client.get("/assignment/accounts").json()  # type: ignore[no-any-return]
+
+
+def _sso_roles(c: Ctx) -> dict[str, Any]:
+    account = c.client.get("/assignment/accounts").json()["accountList"][0]["accountId"]
+    return c.client.get("/assignment/roles", params={"account_id": account}).json()  # type: ignore[no-any-return]
+
+
 def _eks_account(c: Ctx) -> tuple[str, str]:
     for resource in c.estate.resources:
         if resource.resource_type == "eks_cluster" or "eks" in str(resource.resource_type).lower():
@@ -295,6 +309,10 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-lambda-functions", "Functions", ("FunctionName", "Runtime", "MemorySize", "State", "LastModified")), lambda c: c.call("lambda", "ListFunctions")),
     (Contract("aws-elbv2-load-balancers", "LoadBalancers", ("LoadBalancerArn", "LoadBalancerName", "Type", "Scheme", "DNSName", "State", "AvailabilityZones", "VpcId")), lambda c: c.call("elbv2", "DescribeLoadBalancers")),
     (Contract("aws-elbv2-tags", "TagDescriptions", ("ResourceArn", "Tags")), _elb_tags),
+    (Contract("aws-elbv2-target-groups", "TargetGroups", ("TargetGroupArn", "TargetGroupName", "VpcId"), absent=("Protocol",), pins=("TargetGroupArn", "TargetGroupName", "Protocol")), lambda c: c.call("elbv2", "DescribeTargetGroups")),
+    (Contract("aws-elbv2-target-health", "TargetHealthDescriptions", ("Target.Id", "TargetHealth.State"), pins=("TargetHealthDescriptions", "TargetHealth", "State")), _target_health),
+    (Contract("aws-sso-list-accounts", "accountList", ("accountId", "accountName", "emailAddress"), source="backend/app/services/sso/aws_sso_service.py"), _sso_accounts),
+    (Contract("aws-sso-list-roles", "roleList", empty=True, pins=("roleList", "roleName")), _sso_roles),
     (Contract("aws-eks-clusters", "cluster", ("name", "arn", "endpoint", "version", "status")), _eks_cluster),
     (Contract("aws-eks-nodegroup", "nodegroup", ("nodegroupName", "clusterName", "status", "subnets", "scalingConfig", "nodeRole", "instanceTypes", "capacityType"), absent=("diskSize", "amiType")), _eks_nodegroup),
     (Contract("aws-eks-addon", "addon", ("addonName", "clusterName", "status", "addonVersion"), pins=("addonVersion", "serviceAccountRoleArn")), _eks_addon),

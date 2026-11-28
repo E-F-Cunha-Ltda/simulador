@@ -26,9 +26,23 @@ Derivations worth stating:
   placement the estate does not carry.
 * ``CreatedTime`` is the resource's earliest billed day (``scope.first_charge``), the only
   timestamp the estate carries, and is omitted when the estate has never billed it.
-* ``DescribeTargetGroups`` / ``DescribeTargetHealth`` are NOT answered: the estate models
-  no target groups, and an empty list would read as "there are none" instead of "the
-  emulator does not know".
+* ``DescribeTargetGroups`` / ``DescribeTargetHealth`` (Phase 2 / Block 3). The estate has no
+  target group entity, so one is DERIVED per balancer from relations the estate does carry:
+  the balancer forwards to the EC2 instances that share its VPC (same account, same region,
+  same ``segment_id``; ``REGION_ALIGNED_WITH`` places the balancer in the region of the
+  instances so the relation can exist). The group is named ``tg-<digest of the balancer id>``
+  and its ARN follows the documented ``targetgroup/<name>/<id>`` shape. ``TargetType`` is
+  ``instance`` because the targets are instances. ``Protocol``, ``Port`` and the health-check
+  members are NOT emitted: every one is ``Required: No`` in ``TargetGroup`` and the estate has
+  no value for them (page consulted 2026-11-29:
+  https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetGroup.html).
+  Target health follows the instance state the estate carries: ``running`` -> ``healthy`` (no
+  ``Reason``, as ``TargetHealth`` says for ``healthy``) and ``stopped`` -> ``unused`` with
+  ``Reason`` ``Target.InvalidState`` (documented as "The target is in the stopped or terminated
+  state"; page consulted 2026-11-29:
+  https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetHealth.html).
+  No health check is modeled, so ``running`` -> ``healthy`` is the one inference; ``Description``
+  and ``Target.Port`` stay unverified.
 """
 
 from __future__ import annotations
@@ -133,3 +147,100 @@ def tag_descriptions(
             },
         )
     return tuple(descriptions)
+
+
+TARGET_TYPE = "instance"
+INSTANCE_TYPE = "ec2_instance"
+STATE_HEALTHY = "healthy"
+STATE_UNUSED = "unused"
+REASON_INVALID_STATE = "Target.InvalidState"
+
+
+def _target_group_name(balancer: Resource) -> str:
+    """`tg-` + 12 hex of the balancer id: 15 characters, inside the 32 the service allows."""
+    return f"tg-{arns.stable_digest(ids.resource_id(balancer), 12)}"
+
+
+def _target_group_arn(balancer: Resource, name: str) -> str:
+    return arns.arn(
+        "elasticloadbalancing",
+        balancer.region_id,
+        balancer.parent_scope_id,
+        f"targetgroup/{name}/{arns.stable_digest(name)}",
+    )
+
+
+def _targets_of(
+    estate: CanonicalEstate, balancer: Resource, segments: dict[str, NetworkSegment]
+) -> tuple[Resource, ...]:
+    """The EC2 instances in the balancer's VPC (same account, region and `segment_id`)."""
+    own = segments.get(balancer.identity.uuid)
+    if own is None:
+        return ()
+    return tuple(
+        sorted(
+            (
+                r
+                for r in scope.resources(estate)
+                if r.resource_type == INSTANCE_TYPE
+                and r.parent_scope_id == balancer.parent_scope_id
+                and r.region_id == balancer.region_id
+                and (seg := segments.get(r.identity.uuid)) is not None
+                and seg.segment_id == own.segment_id
+            ),
+            key=ids.resource_id,
+        ),
+    )
+
+
+def target_groups(estate: CanonicalEstate) -> tuple[dict[str, Any], ...]:
+    """One derived target group per balancer that has instance targets, ordered by name."""
+    segments = scope.segment_by_resource(estate)
+    rows: list[dict[str, Any]] = []
+    for balancer in _load_balancer_resources(estate):
+        if not _targets_of(estate, balancer, segments):
+            continue
+        name = _target_group_name(balancer)
+        rows.append(
+            {
+                "TargetGroupArn": _target_group_arn(balancer, name),
+                "TargetGroupName": name,
+                "VpcId": segments[balancer.identity.uuid].segment_id,
+                "TargetType": TARGET_TYPE,
+                "LoadBalancerArns": [str(arns.resource_arn(balancer))],
+            },
+        )
+    return tuple(sorted(rows, key=lambda row: row["TargetGroupName"]))
+
+
+def target_health(
+    estate: CanonicalEstate, target_group_arn: str, targets: Iterable[str] | None = None
+) -> tuple[dict[str, Any], ...] | None:
+    """`TargetHealthDescriptions` of one target group, or `None` when it is not one of ours.
+
+    `None` is the caller's cue for `TargetGroupNotFound`: an empty list would claim a group
+    that exists and has no targets.
+    """
+    profiles = {p.resource_uuid: p for p in estate.instance_profiles if p.provider == scope.PROVIDER}
+    segments = scope.segment_by_resource(estate)
+    wanted = None if targets is None else {value.strip() for value in targets if value.strip()}
+    for balancer in _load_balancer_resources(estate):
+        name = _target_group_name(balancer)
+        if _target_group_arn(balancer, name) != target_group_arn:
+            continue
+        rows: list[dict[str, Any]] = []
+        for instance in _targets_of(estate, balancer, segments):
+            instance_id = ids.resource_id(instance)
+            if wanted is not None and instance_id not in wanted:
+                continue
+            profile = profiles.get(instance.identity.uuid)
+            if profile is None:
+                continue
+            health: dict[str, Any] = (
+                {"State": STATE_HEALTHY}
+                if profile.state == "running"
+                else {"State": STATE_UNUSED, "Reason": REASON_INVALID_STATE}
+            )
+            rows.append({"Target": {"Id": instance_id}, "TargetHealth": health})
+        return tuple(rows)
+    return None

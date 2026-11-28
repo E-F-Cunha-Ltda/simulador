@@ -62,6 +62,14 @@ def _attached_disks(client: Any) -> dict[str, Any]:
     return {"value": [disk for disk in disks if disk.get("users")]}
 
 
+def _gke_get(client: Any) -> dict[str, Any]:
+    project = _project(client)
+    cluster = client.get(f"/container/v1/projects/{project}/locations/-/clusters", headers=_AUTH).json()["clusters"][0]
+    return client.get(  # type: ignore[no-any-return]
+        f"/container/v1/projects/{project}/locations/{cluster['location']}/clusters/{cluster['name']}", headers=_AUTH
+    ).json()
+
+
 _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
@@ -81,6 +89,8 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-logging-entries", "entries", ("insertId", "logName", "resource", "timestamp"), pins=("entries", "logName")), _logging),
     (Contract("gcp-service-health", "events", empty=True, pins=("events",)), _get("/v1/projects/{p}/locations/global/events")),
     (Contract("gcp-recommender", "recommendations", ("name", "stateInfo.state"), pins=("recommendations",)), _get(f"/v1/projects/{{p}}/locations/global/recommenders/{_RECOMMENDER}/recommendations")),
+    (Contract("gcp-gke-get", "", ("name", "selfLink", "location"), absent=("nodePools",), pins=("nodePools", "autoprovisioned")), _gke_get),
+    (Contract("gcp-alert-policies", "alertPolicies", ("name", "displayName"), absent=("severity",), pins=("display_name", "severity", "list_alert_policies")), _get("/v3/projects/{p}/alertPolicies")),
     (Contract("gcp-gke-list", "clusters", ("name", "location", "selfLink"), pins=("selfLink", "location")), _get("/container/v1/projects/{p}/locations/-/clusters")),
 )
 

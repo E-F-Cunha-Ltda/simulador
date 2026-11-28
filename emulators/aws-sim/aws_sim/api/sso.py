@@ -5,6 +5,14 @@ JSON body. ``sso.GetRoleCredentials`` is ``GET /federation/credentials`` (the cr
 the AWS CLI/SDK actually uses), and the SSO-OIDC device flow is ``POST /token``,
 ``/client/register`` and ``/device_authorization``.
 
+``sso.ListAccounts`` is ``GET /assignment/accounts`` and ``sso.ListAccountRoles`` is
+``GET /assignment/roles`` (pages consulted 2026-11-29:
+https://docs.aws.amazon.com/singlesignon/latest/PortalAPIReference/API_ListAccounts.html and
+https://docs.aws.amazon.com/singlesignon/latest/PortalAPIReference/API_ListAccountRoles.html).
+The accounts are the organization's member accounts. The estate carries no IAM Identity Center
+user assignment, so ``roleList`` is the documented envelope with no entries (a role name would
+be invented) and the row stays ``partial``.
+
 Minted credentials reuse the STS encoding (``projections/sts.py``), so an SSO role's
 credentials decode to the same account an ``AssumeRole`` would — the emulator has one
 account-from-credential rule, not two.
@@ -21,7 +29,7 @@ from fastapi.responses import JSONResponse
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 
 from aws_sim import scope
-from aws_sim.projections import sts
+from aws_sim.projections import organizations, sts
 
 router = APIRouter()
 
@@ -69,6 +77,44 @@ async def get_role_credentials(request: Request, account_id: str = "", role_name
             404,
         )
     return {"roleCredentials": _role_credentials(account_id)}
+
+
+_PAGE_MAX = 100  # ``maxResults`` valid range is 1..100 on both portal operations
+
+
+def _page(rows: list[dict[str, Any]], key: str, max_result: int, next_token: str) -> Any:
+    """One page of ``rows`` under ``key``; ``nextToken`` (an offset) only when more remain."""
+    if not 1 <= max_result <= _PAGE_MAX or not (next_token == "" or next_token.isdigit()):
+        return _error(_SSO_ERROR_PREFIX, "InvalidRequestException", "maxResults or nextToken is not valid.")
+    start = int(next_token or 0)
+    body: dict[str, Any] = {key: rows[start : start + max_result]}
+    if start + max_result < len(rows):
+        body["nextToken"] = str(start + max_result)
+    return body
+
+
+@router.get("/assignment/accounts")
+async def list_accounts(request: Request, max_result: int = _PAGE_MAX, next_token: str = "") -> Any:
+    """``sso.ListAccounts``: the member accounts as ``accountId``/``accountName``/``emailAddress``."""
+    estate: CanonicalEstate = request.app.state.estate
+    rows = [
+        {"accountId": a["Id"], "accountName": a["Name"], "emailAddress": a["Email"]}
+        for a in organizations.accounts(estate)
+    ]
+    return _page(rows, "accountList", max_result, next_token)
+
+
+@router.get("/assignment/roles")
+async def list_account_roles(
+    request: Request, account_id: str = "", max_result: int = _PAGE_MAX, next_token: str = ""
+) -> Any:
+    """``sso.ListAccountRoles``: no user assignment in the estate, so the roles are an empty list."""
+    if not account_id:
+        return _error(_SSO_ERROR_PREFIX, "InvalidRequestException", "account_id is required.")
+    estate: CanonicalEstate = request.app.state.estate
+    if organizations.find_account(estate, account_id) is None:
+        return _error(_SSO_ERROR_PREFIX, "ResourceNotFoundException", f"No account {account_id} found.", 404)
+    return _page([], "roleList", max_result, next_token)
 
 
 @router.post("/client/register")

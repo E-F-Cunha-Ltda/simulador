@@ -107,3 +107,52 @@ def test_the_load_balancer_arn_is_the_one_the_tagging_api_reports(api_client) ->
         assert arn in tagged, f"{arn} is missing from the tagging API's answer"
         described = _parse(client, "DescribeTags", **{"ResourceArns.member.1": arn})["TagDescriptions"][0]
         assert described["Tags"] == tagged[arn]
+
+
+def test_target_groups_are_derived_from_the_balancers_vpc(api_client) -> None:
+    """One group per balancer, naming that balancer and the instances of its VPC (no Protocol/Port)."""
+    client, app = api_client
+    balancer_arns = {row["LoadBalancerArn"] for row in _parse(client, "DescribeLoadBalancers")["LoadBalancers"]}
+    groups = _parse(client, "DescribeTargetGroups")["TargetGroups"]
+    assert groups, "the estate places balancers in the region of the instances, so groups exist"
+    assert {g["LoadBalancerArns"][0] for g in groups} <= balancer_arns
+    for group in groups:
+        assert group["TargetGroupArn"].split("/")[-2] == group["TargetGroupName"]
+        assert group["TargetType"] == "instance"
+        assert "Protocol" not in group and "Port" not in group, "the estate has no value for them"
+    one = groups[0]
+    narrowed = _parse(client, "DescribeTargetGroups", LoadBalancerArn=one["LoadBalancerArns"][0])["TargetGroups"]
+    assert narrowed == [one]
+
+
+def test_target_health_follows_the_instance_state(api_client) -> None:
+    client, app = api_client
+    estate = app.state.estate
+    states = {
+        ids.resource_id(r): p.state
+        for r in scope.resources(estate)
+        if r.resource_type == "ec2_instance"
+        for p in estate.instance_profiles
+        if p.resource_uuid == r.identity.uuid
+    }
+    seen: set[str] = set()
+    for group in _parse(client, "DescribeTargetGroups")["TargetGroups"]:
+        rows = _parse(client, "DescribeTargetHealth", TargetGroupArn=group["TargetGroupArn"])[
+            "TargetHealthDescriptions"
+        ]
+        assert rows
+        for row in rows:
+            health = row["TargetHealth"]
+            if states[row["Target"]["Id"]] == "running":
+                assert health == {"State": "healthy"}
+            else:
+                assert health == {"State": "unused", "Reason": "Target.InvalidState"}
+            seen.add(health["State"])
+    assert seen == {"healthy", "unused"}, "both documented branches are exercised by the estate"
+
+
+def test_target_health_of_an_unknown_group_is_not_found(api_client) -> None:
+    client, _ = api_client
+    error = _parse(client, "DescribeTargetHealth", TargetGroupArn="arn:aws:elasticloadbalancing:us-east-1:1:targetgroup/x/y")
+    assert error["Error"]["Code"] == "TargetGroupNotFound"
+    assert _parse(client, "DescribeTargetHealth")["Error"]["Code"] == "MissingParameter"

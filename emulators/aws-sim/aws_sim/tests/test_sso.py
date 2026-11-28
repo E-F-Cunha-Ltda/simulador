@@ -8,6 +8,7 @@ params, JSON keys) rather than on an internal helper.
 from __future__ import annotations
 
 from aws_sim import scope
+from aws_sim.projections import organizations
 
 
 def test_get_role_credentials(api_client) -> None:
@@ -69,3 +70,30 @@ def test_create_token(api_client) -> None:
     assert body["accessToken"]
     assert body["tokenType"] == "Bearer"
     assert isinstance(body["expiresIn"], int)
+
+
+def test_list_accounts_serves_the_organizations_members(api_client) -> None:
+    client, app = api_client
+    body = client.get("/assignment/accounts", params={"max_result": 100}).json()
+    members = organizations.accounts(app.state.estate)
+    assert [a["accountId"] for a in body["accountList"]] == [m["Id"] for m in members]
+    assert all(set(a) == {"accountId", "accountName", "emailAddress"} for a in body["accountList"])
+    assert "nextToken" not in body
+
+
+def test_list_accounts_pages_with_next_token(api_client) -> None:
+    client, app = api_client
+    total = len(organizations.accounts(app.state.estate))
+    first = client.get("/assignment/accounts", params={"max_result": 1}).json()
+    assert len(first["accountList"]) == 1 and first["nextToken"] == "1"
+    last = client.get("/assignment/accounts", params={"max_result": 1, "next_token": str(total - 1)}).json()
+    assert len(last["accountList"]) == 1 and "nextToken" not in last
+    assert client.get("/assignment/accounts", params={"max_result": 0}).status_code == 400
+
+
+def test_list_account_roles_is_the_empty_documented_envelope(api_client) -> None:
+    client, app = api_client
+    account = organizations.accounts(app.state.estate)[0]["Id"]
+    assert client.get("/assignment/roles", params={"account_id": account}).json() == {"roleList": []}
+    assert client.get("/assignment/roles", params={"account_id": "000000000000"}).status_code == 404
+    assert client.get("/assignment/roles").status_code == 400
