@@ -151,3 +151,31 @@ def test_contagem_de_formularios_confere_com_o_frontend() -> None:
         reads.FORM_FILES_BROAD,
         reads.FORM_FILES_GENERATED,
     )
+
+_FINAL_RE = re.compile(r"<!-- final: total=(\d+) covered=(\d+) partial=(\d+) missing=(\d+) not-needed=(\d+) -->")
+
+
+def test_every_covered_or_partial_row_has_a_named_contract_test() -> None:
+    """FEAT-004: each read that is covered/partial names a contract test file that mentions its id."""
+    for read in reads.READS:
+        if read.status not in (reads.STATUS_COVERED, reads.STATUS_PARTIAL):
+            continue
+        assert read.contract_test, f"{read.id}: sem teste de contrato"
+        text = (REPO / read.contract_test).read_text(encoding="utf-8")
+        assert read.id in text, f"{read.id}: nao aparece em {read.contract_test}"
+    assert not reads.PENDING_CONTRACT_TEST
+
+
+@pytest.mark.parametrize("doc", DOCS, ids=lambda p: p.name)
+def test_final_report_section_has_the_exact_counts_of_the_table(doc: Path) -> None:
+    """FEAT-004: the 'Relatorio final' counts equal the table, in both languages."""
+    found = _FINAL_RE.search(doc.read_text(encoding="utf-8"))
+    assert found, f"{doc.name}: sem o marcador <!-- final: ... -->"
+    total, covered, partial, missing, not_needed = (int(group) for group in found.groups())
+    assert {
+        "covered": covered,
+        "partial": partial,
+        "missing": missing,
+        "not-needed": not_needed,
+        "total": total,
+    } == reads.counts()
