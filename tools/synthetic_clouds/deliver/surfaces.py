@@ -105,6 +105,13 @@ AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
         note="the CUR 2.0 export; the key is data/BILLING_PERIOD=YYYY-MM/<exec>/",
     ),
     SurfaceDelivery(
+        surface="aws/cur-legacy",
+        render_dir="cur_legacy_aws/cur-legacy",
+        prefix="cur-legacy",
+        exclude=AUDIT_MATERIAL,
+        note="the legacy CUR; the key is <name>/yyyymmdd-yyyymmdd/<assemblyId>/ (report versioning)",
+    ),
+    SurfaceDelivery(
         surface="aws/vpc-flow-logs-s3",
         render_dir="vpc_flow_logs/vpc-flow-logs",
         prefix="vpc-flow-logs",

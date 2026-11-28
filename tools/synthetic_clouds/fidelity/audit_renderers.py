@@ -38,7 +38,7 @@ from tools.synthetic_clouds.render.base import get_renderer
 #: Chaves que carregam lista de registros num documento JSON.
 _RECORD_KEYS = ("records", "rows", "assets", "instances", "findings", "items", "data", "blobs")
 
-_SUFIXOS = ("**/*.parquet", "**/*.csv", "**/*.json", "**/*.jsonl", "**/*.ndjson", "**/*.log")
+_SUFIXOS = ("**/*.parquet", "**/*.csv", "**/*.csv.gz", "**/*.json", "**/*.jsonl", "**/*.ndjson", "**/*.log")
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +199,9 @@ def _audit_surface(surface: str, renderer_name: str, estate: CanonicalEstate, wo
         sorted(
             nome
             for nome in set(emitidas) - set(spec.names)
-            if nome not in servidas and not _is_structural_container(nome, servidas)
+            if nome not in servidas
+            and not _is_structural_container(nome, servidas)
+            and not spec.matches_pattern(nome)
         )
     )
     por_conjunto = tuple(

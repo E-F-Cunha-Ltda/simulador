@@ -32,6 +32,7 @@ nao e gerado -- nao se inventa tipo.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -202,6 +203,14 @@ class SurfaceSpec:
     unverified_fields: tuple[UnverifiedField, ...]
     path: Path | None = None
     extra: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    #: Regexes de colunas que a documentacao define como PADRAO e nao enumera
+    #: (``resourceTags/user:<tag-key>``: a chave e do cliente). Um nome emitido que casa
+    #: com um padrao documentado nao e inventado.
+    column_patterns: tuple[str, ...] = ()
+
+    def matches_pattern(self, name: str) -> bool:
+        """Verdadeiro quando ``name`` casa com um padrao de coluna documentado."""
+        return any(re.match(pattern, name) for pattern in self.column_patterns)
 
     @property
     def unverified(self) -> tuple[str, ...]:
@@ -489,6 +498,9 @@ def load_spec(path: Path) -> SurfaceSpec:
         sets=tuple(sets),
         unverified_fields=tuple(_parse_unverified(item, str(path)) for item in unverified_raw),
         path=path,
+        column_patterns=tuple(
+            str(item["regex"]) for item in raw.get("column_patterns", []) if isinstance(item, dict) and item.get("regex")
+        ),
     )
     for problem in validate_spec(spec):
         raise SpecError(problem)

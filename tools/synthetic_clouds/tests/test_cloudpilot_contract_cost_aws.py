@@ -7,9 +7,9 @@ Approach per test (stated in each docstring):
   renderers produced. ``s3_reader.py`` runs with only its ``AWSClient`` annotation import stubbed.
 * **pinned fixture** -- not used on this surface.
 
-Legacy CUR (``lineItem/...``) is NOT covered: the Simulador publishes no legacy spec and the
-consumer picks the dialect from the file columns, so ``cur2``/``focus`` suffice (see
-``docs/COBERTURA-CLOUDPILOT.md``, row ``cost-aws-cur-legacy``).
+Legacy CUR (``lineItem/...``) is covered by ``aws/cur-legacy`` (row ``cost-aws-cur-legacy`` of
+``docs/COBERTURA-CLOUDPILOT.md``): the real parser reads the Simulador\x27s ``.csv.gz`` and the real
+``CurS3Reader.discover`` lists its versioned report layout.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import pytest
 from tools.synthetic_clouds.fidelity import load_spec
 from tools.synthetic_clouds.generate.estate_builder import build_estate
 from tools.synthetic_clouds.model.estate import CanonicalEstate
-from tools.synthetic_clouds.render import cur2_aws, focus_aws
+from tools.synthetic_clouds.render import cur2_aws, cur_legacy_aws, focus_aws
 from tools.synthetic_clouds.scenarios.emit import apply_all
 from tools.synthetic_clouds.tests import _cloudpilot_loader as cp
 
@@ -33,6 +33,7 @@ sys.dont_write_bytecode = True
 _REPO = Path(__file__).resolve().parents[3]
 _CUR2_SPEC = load_spec(_REPO / "specs" / "aws" / "bcm-data-exports-cur2.schema.json")
 _FOCUS_SPEC = load_spec(_REPO / "specs" / "aws" / "bcm-data-exports-focus12.schema.json")
+_LEGACY_SPEC = load_spec(_REPO / "specs" / "aws" / "cur-legacy.schema.json")
 
 _PARSER = "backend/app/services/cur_ingestion/parser.py"
 _S3_READER = "backend/app/services/cur_ingestion/s3_reader.py"
@@ -322,3 +323,229 @@ def test_csv_gz_and_parquet_carry_the_same_columns(
     """The two serializations offered to the consumer expose identical column sets."""
     assert set(cur2_frames["parquet"].columns) == set(cur2_frames["csv.gz"].columns)
     assert set(focus_frames["parquet"].columns) == set(focus_frames["csv.gz"].columns)
+
+
+# ── contract: cost-aws-cur-legacy ─────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def legacy_frames(parser: ModuleType, estate: CanonicalEstate) -> dict[str, pd.DataFrame]:
+    return {"csv.gz": parser.parse_cur_bytes(cur_legacy_aws.render_csv_gz_bytes(estate), "legacy.csv.gz")}
+
+
+def test_cost_aws_cur_legacy_dialect_and_columns_real_parser(
+    parser: ModuleType, legacy_frames: dict[str, pd.DataFrame]
+) -> None:
+    """REAL CODE: ``parser.py:105`` ``_LEGACY_COLUMNS``, ``:270`` ``_detect_dialect``, ``:238`` ``parse_cur_bytes``.
+
+    Contract test ``cost-aws-cur-legacy``. The Simulador's legacy CUR (``.csv.gz``) decodes, is detected
+    as ``cur-legacy`` from the file's own columns (not from ``export_format``), every logical field of
+    ``_LEGACY_COLUMNS`` resolves to a column the Simulador spec documents, and the first candidate
+    wins for every field (no fallback column is needed).
+    """
+    frame = legacy_frames["csv.gz"]
+    columns = set(frame.columns)
+    dialect, mapping = parser._detect_dialect(columns)
+    assert dialect == "cur-legacy"
+    assert mapping is parser._LEGACY_COLUMNS
+    # ``tags`` resolves to the ``resourceTags/`` PREFIX: the consumer reads ``resourceTags/user:*`` columns.
+    absent = _absent(columns, {k: v for k, v in parser._LEGACY_COLUMNS.items() if k != "tags"})
+    assert absent == {}
+    assert _fallbacks(columns, parser._LEGACY_COLUMNS) == {}
+    documented = set(_LEGACY_SPEC.emittable_names)
+    for key, names in parser._LEGACY_COLUMNS.items():
+        if key == "tags":
+            continue
+        used = [name for name in names if name in columns]
+        assert used and all(name in documented for name in used), names
+    tag_columns = [name for name in columns if name.startswith("resourceTags/user:")]
+    assert tag_columns
+    assert all(_LEGACY_SPEC.matches_pattern(name) for name in tag_columns)
+
+
+def test_cost_aws_cur_legacy_line_item_types_are_known_to_the_real_parser(
+    parser: ModuleType, legacy_frames: dict[str, pd.DataFrame]
+) -> None:
+    """REAL CODE: ``parser.py:194`` ``_LINE_ITEM_TYPE_TO_CATEGORY`` and ``:300`` ``_normalize_category``.
+
+    Every ``lineItem/LineItemType`` the Simulador emits is a key of the consumer's map (none falls
+    to the ``Adjustment`` default), and the renderer's emittable literals are a subset of the 14 the
+    consumer knows. Contract test: ``cost-aws-cur-legacy``.
+    """
+    known = set(parser._LINE_ITEM_TYPE_TO_CATEGORY)
+    emitted = set(legacy_frames["csv.gz"]["lineItem/LineItemType"])
+    assert emitted and emitted <= known, emitted - known
+    assert set(cur_legacy_aws.EMITTABLE_LINE_ITEM_TYPES) <= known
+
+
+def test_cost_aws_cur_legacy_aggregation_matches_the_generator_totals(
+    parser: ModuleType, estate: CanonicalEstate, legacy_frames: dict[str, pd.DataFrame]
+) -> None:
+    """REAL CODE: ``parser.py:309`` ``parse_cur_dataframe`` + ``:820`` ``aggregate_invoice_rows``.
+
+    The aggregation by ``(payer, usage account, period, category, invoice, currency)`` that CloudPilot
+    computes equals the generator's OWN totals, rebuilt here from the model's ``BillingLine`` rows
+    (category derived with the consumer's ``_LINE_ITEM_TYPE_TO_CATEGORY`` from the type each row's own
+    signals name). Contract test: ``cost-aws-cur-legacy``.
+    """
+    from collections import defaultdict
+    from decimal import Decimal
+
+    frame = legacy_frames["csv.gz"]
+    rows = parser.parse_cur_dataframe(frame)
+    assert rows
+    assert len(parser.aggregate_invoice_rows([frame])) == len(rows)
+    assert {row.currency for row in rows} == {"USD"}
+
+    lookups = focus_aws._Lookups(estate)
+    own: dict[Any, Decimal] = defaultdict(Decimal)
+    for line in focus_aws._aws_lines(estate):
+        category = parser._LINE_ITEM_TYPE_TO_CATEGORY[cur_legacy_aws._line_item_type(line, lookups)]
+        key = (
+            line.billing_account_id,
+            line.sub_account_id,
+            line.billing_period_start.replace(day=1),
+            category,
+            line.invoice_id or "",
+            line.currency,
+        )
+        own[key] += line.billed_cost
+    consumer = {
+        (r.payer_account, r.usage_account, r.billing_period_start, r.charge_category, r.invoice_id, r.currency): r.billed_cost
+        for r in rows
+    }
+    assert set(consumer) == set(own)
+    for key, total in own.items():
+        assert abs(consumer[key] - total) < Decimal("0.0001"), key
+
+
+def test_cost_aws_cur_legacy_totals_equal_cur2_and_focus_of_the_same_estate(
+    parser: ModuleType,
+    legacy_frames: dict[str, pd.DataFrame],
+    cur2_frames: dict[str, pd.DataFrame],
+    focus_frames: dict[str, pd.DataFrame],
+) -> None:
+    """REAL CODE: ``parser.py:309`` ``parse_cur_dataframe`` on the three AWS exports of ONE estate.
+
+    Consistency check (same estate, same totals), through the consumer's own aggregation:
+    * legacy vs CUR 2.0: identical rows, category by category;
+    * legacy vs FOCUS 1.2: identical per ``(payer, usage account, period, invoice, currency)``. The
+      category is left out of this comparison only because FOCUS keeps ``Adjustment`` where the two
+      CUR dialects carry ``Refund`` (-> ``Credit``). Contract test: ``cost-aws-cur-legacy``.
+    """
+    from collections import defaultdict
+    from decimal import Decimal
+
+    def keyed(frame: pd.DataFrame, *, category: bool) -> dict[tuple[object, ...], Decimal]:
+        totals: dict[tuple[object, ...], Decimal] = defaultdict(Decimal)
+        for row in parser.parse_cur_dataframe(frame):
+            key = (row.payer_account, row.usage_account, row.billing_period_start, row.invoice_id, row.currency)
+            totals[(*key, row.charge_category) if category else key] += row.billed_cost
+        return dict(totals)
+
+    legacy = keyed(legacy_frames["csv.gz"], category=True)
+    cur2 = keyed(cur2_frames["csv.gz"], category=True)
+    assert set(legacy) == set(cur2)
+    for key in legacy:
+        assert abs(legacy[key] - cur2[key]) < Decimal("0.0001"), key
+
+    legacy_by_scope = keyed(legacy_frames["csv.gz"], category=False)
+    focus_by_scope = keyed(focus_frames["csv.gz"], category=False)
+    assert set(legacy_by_scope) == set(focus_by_scope)
+    for key in legacy_by_scope:
+        assert abs(legacy_by_scope[key] - focus_by_scope[key]) < Decimal("0.0001"), key
+
+
+def test_cost_aws_cur_legacy_service_and_resource_grain_real_parser(
+    parser: ModuleType, estate: CanonicalEstate, legacy_frames: dict[str, pd.DataFrame]
+) -> None:
+    """REAL CODE: ``parser.py:653`` ``parse_cur_cost_dataframe`` and ``:938`` ``..._with_resources``.
+
+    The service-grain and resource-grain readers accept the legacy frame; the region comes from
+    ``product/region`` and the tags from the ``resourceTags/user:*`` columns (keys lower-cased, as the
+    dictionary shows ``user:Creator`` as ``resourceTags/user:creator``). Known consumer-side limit,
+    recorded in the final report: ``_LEGACY_COLUMNS`` has no ``service_name`` candidate, so the
+    service-grain rows of the legacy dialect carry ``Unknown`` whatever the export holds.
+    Contract test: ``cost-aws-cur-legacy``.
+    """
+    frame = legacy_frames["csv.gz"]
+    cost_rows = parser.parse_cur_cost_dataframe(frame)
+    assert cost_rows
+    assert {row.region_id for row in cost_rows if row.region_id} <= {
+        line.region_id for line in focus_aws._aws_lines(estate)
+    }
+    assert {row.service_name for row in cost_rows} == {"Unknown"}  # DRIFT: consumer has no legacy service column
+    resource_rows = parser.parse_cur_cost_dataframe_with_resources(frame)
+    tagged = [row for row in resource_rows if row.tags]
+    assert tagged
+    allowed = {key.lower() for line in focus_aws._aws_lines(estate) for key, _ in line.tags}
+    assert all(set(row.tags) <= allowed for row in tagged)
+
+
+def test_cost_aws_cur_legacy_s3_layout_is_discovered_by_the_real_reader(estate: CanonicalEstate, tmp_path: Path) -> None:
+    """REAL CODE: ``s3_reader.py:122`` ``CurS3Reader.discover`` (``AWSClient`` import stubbed).
+
+    Both documented legacy layouts are listed through the real ``discover``: the rendered report-versioning
+    tree (``<prefix>/<name>/yyyymmdd-yyyymmdd/<assemblyId>/*.csv.gz``, ``_provenance.json`` excluded as in
+    ``deliver/surfaces.py``) and the overwrite layout (``<prefix>/<name>/yyyymmdd-yyyymmdd/*.csv.gz``).
+    Every billing period is found with its data files, and a period delivered twice (a restatement) is
+    pinned to ONE execution. Contract test: ``cost-aws-cur-legacy``.
+    """
+    reader_module = cp.load_s3_reader()
+    cur_legacy_aws.AwsCurLegacyRenderer().render(estate, tmp_path)
+    root = tmp_path / cur_legacy_aws.RENDER_DIR
+    keys = sorted(
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and path.name != "_provenance.json"
+    )
+    assert keys
+    reader = reader_module.CurS3Reader(_FakeClient(keys), "synthetic-bucket")
+    groups = reader.discover(cur_legacy_aws.S3_PREFIX, cur_legacy_aws.EXPORT_NAME)
+    periods = {f"{g.billing_period:%Y-%m}" for g in groups}
+    expected = {key.split("/")[2][:6] for key in keys}
+    assert periods == {f"{p[:4]}-{p[4:]}" for p in expected}
+    assert [g.billing_period for g in groups] == sorted((g.billing_period for g in groups), reverse=True)
+    for group in groups:
+        assert group.billing_period.day == 1
+        assert group.execution_id
+        assert group.keys and all(reader_module._is_data_file(key) for key in group.keys)
+        assert len({key.rsplit("/", 1)[0] for key in group.keys}) == 1  # one pinned execution
+
+    overwrite = [
+        cur_legacy_aws.s3_key(billing_period="2026-03", filename=f"{cur_legacy_aws.EXPORT_NAME}-{n}.csv.gz")
+        for n in (1, 2)
+    ]
+    found = reader_module.CurS3Reader(_FakeClient(overwrite), "b").discover(
+        cur_legacy_aws.S3_PREFIX, cur_legacy_aws.EXPORT_NAME
+    )
+    assert [(f"{g.billing_period:%Y-%m}", len(g.keys)) for g in found] == [("2026-03", 2)]
+
+
+def test_cost_aws_cur_legacy_config_accepts_export_format_cur_legacy() -> None:
+    """REAL CODE: ``schemas/cur_ingestion.py:28`` ``CurExportFormat`` and ``:112`` ``CurConfig``.
+
+    The HML AWS accounts use ``export_format`` ``cur-legacy`` (user decision, 2026-11-28): a
+    Simulador-style S3 config with the legacy prefix and report name validates. Contract test:
+    ``cost-aws-cur-legacy``.
+    """
+    schemas = cp.load_cur_schemas()
+    config = schemas.CurConfig(
+        enabled=True,
+        s3_bucket="synthetic-focus12-daily-full",
+        s3_prefix=cur_legacy_aws.S3_PREFIX,
+        export_name=cur_legacy_aws.EXPORT_NAME,
+        export_format="cur-legacy",
+        region="us-east-1",
+        endpoint_url="http://s3mock:9090",
+        s3_force_path_style=True,
+    )
+    assert config.export_format == "cur-legacy"
+
+
+def test_cost_aws_cur_legacy_pins_have_not_drifted() -> None:
+    """DRIFT (pinned lines): ``_LEGACY_COLUMNS`` and ``_LINE_ITEM_TYPE_TO_CATEGORY`` in ``parser.py``."""
+    assert cp.line_contains(_PARSER, 105, "_LEGACY_COLUMNS")
+    assert cp.line_contains(_PARSER, 194, "_LINE_ITEM_TYPE_TO_CATEGORY") or cp.line_contains(
+        _PARSER, 195, "_LINE_ITEM_TYPE_TO_CATEGORY"
+    )

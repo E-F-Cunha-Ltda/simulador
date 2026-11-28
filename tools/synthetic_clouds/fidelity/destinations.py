@@ -362,6 +362,13 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "cur2-full/** nao e o que a conta de homologacao le. Nenhum caminho de "
         "leitura do CUR 2.0 esta declarado.",
     ),
+    "aws/cur-legacy": Consumer(
+        CONSUMER_ARTIFACT,
+        "docs/COBERTURA-CLOUDPILOT.md (linha cost-aws-cur-legacy) + tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py",
+        "o leitor de CUR do CloudPilot (s3_reader.discover + parser._LEGACY_COLUMNS) le o layout "
+        "<prefixo>/<nome>/yyyymmdd-yyyymmdd/<assemblyId>/*.csv.gz e detecta o dialeto cur-legacy pelas colunas; "
+        "as contas AWS reais usam CUR legado (decisao do usuario) e a conta de HML usa export_format cur-legacy.",
+    ),
     "aws/bcm-data-exports-focus12": Consumer(
         CONSUMER_ARTIFACT,
         f"{_SRC_ESTADO} sec. S4b3-A/S4b3-B + {_SRC_AGENDAMENTO} sec. Entrega aos emuladores",

@@ -4,11 +4,11 @@
 
 ## 1. Resumo
 
-<!-- counts: covered=60 partial=41 missing=18 not-needed=6 total=125 -->
+<!-- counts: covered=61 partial=41 missing=17 not-needed=6 total=125 -->
 
 <!-- forms: strict=31 broad=153 generated=60 -->
 
-Leituras inventariadas: **125** = **60 covered**, **41 partial**, **18 missing**, **6 not-needed**.
+Leituras inventariadas: **125** = **61 covered**, **41 partial**, **17 missing**, **6 not-needed**.
 
 * `covered`: ha rota ou superficie no Simulador, um teste de fidelidade do lado do Simulador **e** um teste de contrato do consumidor (`contract_test`) que passa: codigo real do CloudPilot (`parser.py`, `schemas/cur_ingestion.py`, `s3_reader.py`) ou fixture pinada com `arquivo:linha` e teste de deriva.
 * `partial`: ha rota e teste de contrato, mas o consumidor le campos que o Simulador nao publica (`absent`) ou a resposta e o envelope vazio correto porque o estate nao tem a fonte (`empty`). A nota diz qual e por que; nada e inventado.
@@ -26,7 +26,7 @@ Leituras inventariadas: **125** = **60 covered**, **41 partial**, **18 missing**
 | `cost-aws-cur2-split` | aws | `backend/app/services/cur_ingestion/parser.py:180` | `specs/aws/bcm-data-exports-cur2.schema.json` | partial | 11 colunas split_line_item_* (Split Cost Allocation Data) | A spec cita split_line_item_*, mas o renderer so as preenche se o estate tiver Split Cost Allocation; a medicao e do FEAT-004. Contrato: `tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py`. |
 | `cost-aws-focus-columns` | aws | `backend/app/services/cur_ingestion/parser.py:123` | `specs/aws/bcm-data-exports-focus12.schema.json`<br>`tools/synthetic_clouds/render/focus_aws.py` | covered | BilledCost, BillingPeriodStart e demais de _FOCUS_COLUMNS | Round-trip do parser em test_focus_parser_roundtrip.py. Teste: `tools/synthetic_clouds/tests/test_focus_aws_render.py`. Contrato: `tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py`. |
 | `cost-aws-cur-dialect` | aws | `backend/app/services/cur_ingestion/parser.py:270` | `specs/aws/bcm-data-exports-cur2.schema.json`<br>`specs/aws/bcm-data-exports-focus12.schema.json` | covered | dialeto escolhido pelas colunas do arquivo, nao por export_format | export_format nao e lido por backend/app; o dialeto sai das colunas. Teste: `tools/synthetic_clouds/tests/test_focus_parser_roundtrip.py`. Contrato: `tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py`. |
-| `cost-aws-cur-legacy` | aws | `backend/app/services/cur_ingestion/parser.py:105` | none | missing | colunas lineItem/* do CUR legado | Adiado: nenhuma spec; cur2/focus bastam se a conta HML usar export_format focus ou cur2. |
+| `cost-aws-cur-legacy` | aws | `backend/app/services/cur_ingestion/parser.py:105` | `specs/aws/cur-legacy.schema.json`<br>`tools/synthetic_clouds/render/cur_legacy_aws.py` | covered | colunas lineItem/* do CUR legado, tags resourceTags/user:*, layout yyyymmdd-yyyymmdd/<assemblyId> | Implementado a pedido do usuario (contas reais usam CUR legado; HML usa export_format cur-legacy). O parser real le o .csv.gz e o s3_reader lista o layout versionado. Teste: `tools/synthetic_clouds/tests/test_cur_legacy_aws_render.py`. Contrato: `tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py`. |
 | `cost-aws-ce-costs` | aws | `backend/app/services/providers/aws/costs.py:457` | `emulators/aws-sim/aws_sim/api/ce.py::GetCostAndUsage` | covered | TimePeriod, Granularity, Metrics, GroupBy, NextPageToken | Rota servida; resposta nao e superficie de fidelidade (sem spec). Teste: `emulators/aws-sim/aws_sim/tests/test_ce.py`. Contrato: `emulators/aws-sim/aws_sim/tests/test_cloudpilot_contract_live.py`. |
 | `cost-aws-ce-health` | aws | `backend/app/services/cloud_health/aws_collector.py:174` | `emulators/aws-sim/aws_sim/api/ce.py::GetCostAndUsage` | covered | TimePeriod, Metrics, Granularity | Mesma rota de custo. Teste: `emulators/aws-sim/aws_sim/tests/test_ce.py`. Contrato: `emulators/aws-sim/aws_sim/tests/test_cloudpilot_contract_live.py`. |
 
@@ -239,14 +239,14 @@ Dependencias de dado dos formularios CLOUD-SOURCED, por leitura: custo (secao 2)
 
 ## 6. Decisoes abertas
 
-1. **CUR legado.** `export_format` (`Literal["cur-legacy","focus"]`, default `cur-legacy` em `schemas/cur_ingestion.py`; default `focus` em `cost-source.tsx`) **nao e lido por `backend/app` para escolher o parser**: `_detect_dialect` (`cur_ingestion/parser.py`) decide pelas colunas do arquivo (`focus`, `cur-legacy` ou `cur2`). Nenhum seed no repositorio fixa o formato das contas HML. **Posicao:** nao implementar o legado agora (`closable-from-official-docs, deferred`); configurar as contas HML com `focus` ou `cur2`. Se o usuario quiser o legado, e uma decisao nova.
+1. **CUR legado.** `export_format` (`Literal["cur-legacy","focus"]`, default `cur-legacy` em `schemas/cur_ingestion.py`; default `focus` em `cost-source.tsx`) **nao e lido por `backend/app` para escolher o parser**: `_detect_dialect` (`cur_ingestion/parser.py`) decide pelas colunas do arquivo (`focus`, `cur-legacy` ou `cur2`). Nenhum seed no repositorio fixa o formato das contas HML. **Decisao do usuario (2026-11-28, Fase 2 Bloco 1):** as contas AWS reais usam CUR legado, entao o legado foi implementado (`aws/cur-legacy`) e as contas HML AWS usam `export_format` `cur-legacy`.
 2. **Superficies sem leitor** (secao 4) permanecem como estao: nao removidas, sem investimento novo.
 3. **Recomendacoes de compra (CE)**: saida de modelo da AWS, sem fonte no estate. Opcoes: resposta vazia contract-correta (`partial`) ou `blocked`. Decisao registrada na rodada FEAT-002.
 4. **Resource Health / Alerts do Azure**: so a forma e `value: []` sao fechaveis; valores de saude seriam inventados. Decisao na rodada FEAT-003.
 
 ## 7. Recomendacoes do lado do CloudPilot (fora de escopo, nada foi alterado la)
 
-* Configurar as contas HML com `export_format` `focus` ou `cur2` e `endpoint_overrides` apontando para os emuladores.
+* Configurar as contas HML AWS com `export_format` `cur-legacy` (prefixo `cur-legacy`, relatorio `synthetic-cur-legacy-daily`) e `endpoint_overrides` apontando para os emuladores.
 * Alinhar o default de `export_format` entre `schemas/cur_ingestion.py` (`cur-legacy`) e `cost-source.tsx` (`focus`), ou remover o campo, ja que o backend nao o le.
 * Tornar o `api-version` da Cost Management Query e das chamadas Resource Health/Alerts configuravel para HML.
 
@@ -261,15 +261,15 @@ Leituras do CloudPilot enumeradas por busca em `backend/app/services` (providers
 Limite: a tabela cobre as chamadas encontradas por busca de texto; chamadas montadas dinamicamente podem escapar.
 
 ## 9. Relatorio final (FEAT-004, 2026-11-28)
-<!-- final: total=125 covered=60 partial=41 missing=18 not-needed=6 -->
-**Contagens exatas (iguais a tabela):** leituras total **125**; covered **60**; partial **41**; missing **18**; not-needed **6**.
+<!-- final: total=125 covered=61 partial=41 missing=17 not-needed=6 -->
+**Contagens exatas (iguais a tabela):** leituras total **125**; covered **61**; partial **41**; missing **17**; not-needed **6**.
 
 **Fechadas nesta rodada:** **23** leituras `missing` -> presentes (4 `covered`, 19 `partial`; FEAT-002 e FEAT-003) e 2 `partial` -> `covered` (`cost-azure-query`, `cost-azure-query-usage`). Linha de base da FEAT-001: 72 covered / 6 partial / 41 missing / 6 not-needed.
 
 **Correcao medida pelos testes de contrato (FEAT-004):** **18** linhas `covered` da FEAT-001 passaram a `partial` porque o teste de contrato mostrou que o consumidor le campo que o Simulador nao publica ou que a resposta e vazia por construcao: `aws-ec2-security-groups`, `aws-ec2-volumes`, `aws-ec2-nat-gateways`, `aws-ec2-route-tables`, `aws-s3-public-access-block`, `aws-s3-policy`, `aws-elbv2-load-balancers`, `aws-cw-alarms`, `aws-health-events`, `azure-disks`, `azure-nsg`, `azure-assessments`, `azure-vms-health`, `azure-advisor`, `azure-reservations`, `gcp-time-series`, `gcp-service-health`, `cost-gcp-focus-mapper`. Cada uma tem o motivo na coluna de nota.
 
-**Restantes (18 `missing`), com motivo:**
-* `cost-aws-cur-legacy`: adiado; nenhuma spec legada, `cur2`/`focus` bastam (o parser escolhe o dialeto pelas colunas).
+**Atualizacao Fase 2, Bloco 1 (2026-11-28):** `cost-aws-cur-legacy` passou de `missing` a `covered` (`aws/cur-legacy`: spec, renderer, teste golden, entrega S3 e teste de contrato com o parser e o `s3_reader` reais). Limite do lado do consumidor: `_LEGACY_COLUMNS` nao tem candidato a `service_name`, entao o grao de servico do dialeto legado sai como `Unknown`.
+**Restantes (17 `missing`), com motivo:**
 * AWS sem rota no `aws-sim`: `aws-elbv2-target-groups`, `aws-elbv2-target-health`, `aws-sso-list-accounts`, `aws-sso-list-roles`, `aws-elasticache`, `aws-mq`, `aws-sns`, `aws-rds-pi`, `aws-cw-logs`, `aws-xray`, `aws-pricing`. Fora do escopo da FEAT-002; fechaveis a partir da documentacao oficial em rodada propria.
 * Azure: `azure-activity-logs` (sem rota `Microsoft.Insights/eventtypes`), `azure-aks-get-by-id` (so lista).
 * GCP: `gcp-health-alerts`, `gcp-alert-policies` (ha spec, falta rota), `gcp-error-reporting`, `gcp-gke-get` (so lista).
@@ -277,7 +277,7 @@ Limite: a tabela cobre as chamadas encontradas por busca de texto; chamadas mont
 **Formularios:** 31 arquivos (busca estrita), 153 (ampla; 60 gerados + 93 a mao); o 34 do brief nao foi reproduzido. 17 familias; INTERNAL nao precisam de dado do Simulador; as CLOUD-SOURCED dependem das leituras acima.
 
 **Decisoes abertas (levantadas, nao respondidas):**
-1. **CUR legado vs `focus`/`cur2`.** `CurExportFormat` so aceita `cur-legacy` e `focus` (`schemas/cur_ingestion.py:28`); `cur2` nao e valor permitido: uma conta CUR 2.0 e configurada como `focus` e o parser detecta `cur2` pelas colunas. O legado nao foi implementado.
+1. **CUR legado vs `focus`/`cur2`.** `CurExportFormat` so aceita `cur-legacy` e `focus` (`schemas/cur_ingestion.py:28`); `cur2` nao e valor permitido: uma conta CUR 2.0 e configurada como `focus` e o parser detecta `cur2` pelas colunas. O legado foi implementado na Fase 2 (Bloco 1) por decisao do usuario: as contas HML AWS usam `cur-legacy`.
 2. **Tabela BigQuery da conta GCP.** O leitor seleciona `resource`; o Simulador so o publica na tabela resource-level (`gcp_billing_export_resource_v1_*`), nao na standard. A conta HML precisa apontar para a resource-level.
 3. **Superficies sem leitor** (secao 4): manter como estao ou remover.
 4. **Valores de saude/alertas (Azure Resource Health, Alerts, AWS Health/CloudWatch alarms, GCP Service Health):** hoje envelope vazio correto; valores exigem estender o modelo com estado de saude/alerta.

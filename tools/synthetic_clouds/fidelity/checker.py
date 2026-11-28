@@ -126,7 +126,7 @@ def check(
                     f"descrito mas sem contrato suficiente para gerar ({reason})",
                 )
             )
-        elif name not in known:
+        elif name not in known and not spec.matches_pattern(name):
             findings.append(
                 Finding(KIND_INVENTED, name, "nao consta da especificacao; campo inventado")
             )

@@ -63,6 +63,7 @@ EPOCH = date(2026, 1, 1)
 AWS_PUBLISHED_SURFACES: tuple[str, ...] = (
     "aws/bcm-data-exports-focus12",
     "aws/bcm-data-exports-cur2",
+    "aws/cur-legacy",
     "aws/vpc-flow-logs-s3",
     "aws/aws-config-snapshot-s3",
     "aws/security-hub-ocsf-export",

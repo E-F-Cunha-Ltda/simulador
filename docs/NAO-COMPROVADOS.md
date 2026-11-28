@@ -6,12 +6,12 @@ Registro **derivado das especificações** — a fonte normativa deste repositó
 
 **Nada aqui é novo.** Cada linha é um `unverified` que já estava escrito na spec, com o motivo que o autor registrou. O que este documento acrescenta é a **consolidação** e a **contagem** — e é por isso que ele é gerado, e não escrito à mão: uma segunda lista manteria duas verdades sobre o mesmo assunto.
 
-**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 372 itens em **58** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
+**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 381 itens em **59** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
 
 ## Números (na revisão em que foi gerado)
 
-* **372 itens não comprovados** em **58 de 58 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
-* Por provedor: **aws** 147, **azure** 97, **gcp** 128.
+* **381 itens não comprovados** em **59 de 59 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
+* Por provedor: **aws** 156, **azure** 97, **gcp** 128.
 * Por tipo: **campo** = o nome não pertence ao contrato; **tema** = o nome existe e a prova de que o valor é canônico falta.
 
 **Como ler cada item.** Uma spec declara dois tipos de não comprovado, e a diferença importa:
@@ -946,3 +946,21 @@ Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-i
 | campo | `DatabaseInstance.settings` | settings.tier e lido pelo CloudPilot; o SKU do estado (gcp-sql-db-n1-2) nao e um tier publicado e mapeá-lo seria invencao. |
 | campo | `DatabaseInstance.selfLink` | O estado nao emite URL de recurso do Google; o consumidor cai em name quando ausente. |
 | tema | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime e os demais nao tem fonte no estado. |
+
+## `aws/cur-legacy` — 9 item(ns)
+
+
+Spec: [`specs/aws/cur-legacy.schema.json`]](../specs/aws/cur-legacy.schema.json)
+
+
+| tipo | item | motivo declarado |
+|---|---|---|
+| tema | `Semantic data type of each column (decimal, timestamp, integer)` | O dicionario de dados do CUR legado nao publica tipo por coluna; so a descricao e, para quatro datas, o formato. |
+| tema | `Parquet (Athena integration) column types and schema` | A entrega Parquet e citada, mas os tipos das colunas vem do create-table.sql entregue com o relatorio e nao estao publicados na documentacao. |
+| tema | `<report-name>-Manifest.json key names, order and nesting (legacy CUR)` | A documentacao descreve o conteudo do manifesto em prosa (colunas, lista de arquivos, periodo) e nao publica chaves nem exemplo. |
+| tema | `CSV header row, delimiter, quoting and character encoding` | A pagina diz apenas que o formato e csv; nao afirma cabecalho, delimitador, aspas nem codificacao. |
+| tema | `Format of <assemblyId>` | A pagina diz 'An ID that AWS creates each time that the report is updated' e nao publica o formato. |
+| tema | `File-number zero padding in <report-name>-<file-number>.csv.<zip|gz>` | A pagina mostra <1>, <2>, <3> como exemplo e nao afirma preenchimento com zeros. |
+| tema | `savingsPlan/SavingsPlanArn on line items other than SavingsPlanUpfrontFee` | A pagina limita 'Line items applicable' da coluna a SavingsPlanUpfrontFee; o modelo nao tem essa linha. |
+| tema | `savingsPlan/StartTime and savingsPlan/EndTime value format` | A pagina nao publica formato nem exemplo para as duas colunas (a reservation/StartTime publica 2018-07-29T02:56:10.000Z). |
+| tema | `Value format of lineItem/UnblendedCost, UnblendedRate, UsageAmount` | As paginas nao publicam casas decimais nem notacao; os valores seguem a mesma formatacao de 6 casas usada nos outros exports AWS do projeto. |
