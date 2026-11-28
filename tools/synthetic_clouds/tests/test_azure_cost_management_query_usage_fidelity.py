@@ -97,6 +97,6 @@ def test_requested_aliases_and_dimensions_are_echoed_in_request_order(document: 
 
 def test_a_member_outside_the_spec_fails_closed() -> None:
     spec = load_spec(_SPEC)
-    bad = {"properties": {"columns": [], "rows": [], "nextLink": None}, "nextLink": None, "name": "x"}
+    bad: dict[str, Any] = {"properties": {"columns": [], "rows": [], "nextLink": None}, "nextLink": None, "name": "x"}
     with pytest.raises(RenderError):
         mod._require_projection(spec, bad)

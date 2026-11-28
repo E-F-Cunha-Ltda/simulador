@@ -6,12 +6,12 @@ Registry **derived from the specifications** — the normative source of this re
 
 **Nothing here is new.** Every line is an `unverified` that was already written in the spec, with the reason the author recorded. What this document adds is the **consolidation** and the **count** — and that is why it is generated rather than hand-written: a second list would keep two truths about the same subject.
 
-**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 361 items in **56** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
+**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 372 items in **58** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
 
 ## Numbers (at the revision in which it was generated)
 
-* **361 unproven items** in **56 of 56 surfaces** (that is: **no** surface is without a declared gap).
-* By provider: **aws** 147, **azure** 97, **gcp** 117.
+* **372 unproven items** in **58 of 58 surfaces** (that is: **no** surface is without a declared gap).
+* By provider: **aws** 147, **azure** 97, **gcp** 128.
 * By type: **field** = the name does not belong to the contract; **topic** = the name exists and the proof that the value is canonical is missing.
 
 **How to read each item.** A spec declares two kinds of unproven item, and the difference matters:
@@ -912,3 +912,32 @@ Spec: [`specs/azure/cost-management-query-usage.schema.json`]](../specs/azure/co
 | topic | `type das colunas BillingPeriodStartDate/BillingPeriodEndDate` | The page publishes no dimension type other than 'String' (ResourceGroup, ResourceType); the renderer emits 'String' with the estate's ISO date as the cell. A 'DateTime' would be invention. |
 | topic | `UsageDate em granularidade mensal` | The page's examples show UsageDate only for daily queries (YYYYMMDD). For monthly queries the simulator emits the YYYYMMDD integer of the period's first day; that format is not published. |
 | topic | `nomes de dimensao alem de ResourceGroup e ResourceType` | The page exemplifies only ResourceGroup and ResourceType as grouping columns; the other dimensions CloudPilot requests (ChargeType, MeterCategory, SubscriptionId, ...) are echoed from the request and the simulator leaves empty the ones the estate does not model. |
+
+## `gcp/compute-disks-aggregated-list` — 7 item(ns)
+
+
+Spec: [`specs/gcp/compute-disks-aggregated-list.schema.json`]](../specs/gcp/compute-disks-aggregated-list.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `Disk.sizeGb` | Read by CloudPilot (size_gb) but the estate carries no disk capacity; minting a value would be plausibility. |
+| field | `Disk.users` | Read by CloudPilot as the 'is it attached?' signal: the estate models no disk-instance attachment; a value (or an asserted empty list) would be an invented relation. |
+| field | `Disk.selfLink` | The estate does not mint Google resource URLs; the consumer falls back to Disk.name when absent. |
+| field | `Disk.id` | The estate mints its own uuid, not Google's numeric id. |
+| field | `Disk.zone` | The page describes the zone URL; the estate knows only the region and the zone is derived (stable letter), not an estate fact. The items map scope already carries the derived zone. |
+| field | `Disk.creationTimestamp` | The estate asserts no disk creation instant. |
+| topic | `membros restantes de DiskAggregatedList e Disk` | warning, unreachables, selfLink, the envelope id and the other Disk members (architecture, IOPS, encryption, snapshots...) have no source in the estate. |
+
+## `gcp/sqladmin-instances-list` — 4 item(ns)
+
+
+Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-instances-list.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| field | `DatabaseInstance.databaseVersion` | Read by CloudPilot (engine); the estate does not say the instance engine/version. |
+| field | `DatabaseInstance.settings` | settings.tier is read by CloudPilot; the estate SKU (gcp-sql-db-n1-2) is not a published tier and mapping it would be invention. |
+| field | `DatabaseInstance.selfLink` | The estate does not mint Google resource URLs; the consumer falls back to name when absent. |
+| topic | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime and the rest have no source in the estate. |

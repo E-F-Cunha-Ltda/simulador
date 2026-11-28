@@ -1,0 +1,147 @@
+{
+  "surface": "gcp/sqladmin-instances-list",
+  "provider": "gcp",
+  "reference": {
+    "title": "instances.list / DatabaseInstance (Cloud SQL Admin API v1beta4)",
+    "url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list",
+    "consulted_at": "2026-11-28",
+    "version": "sqladmin v1beta4",
+    "member_pages": [
+      "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances"
+    ],
+    "reference_urls": [
+      "https://sqladmin.googleapis.com/$discovery/rest?version=v1beta4"
+    ],
+    "reference_urls_note": "Lido localmente para conferir membros e o enum de state; evidencia de leitura, nao citacao.",
+    "permission": "cloudsql.instances.list"
+  },
+  "chosen_surface": {
+    "specified": "instances.list (GET /sql/v1beta4/projects/{project}/instances)",
+    "why": "E a leitura de Cloud SQL do inventario GCP do CloudPilot (providers/gcp/resources.py: sqladmin v1beta4 instances().list)."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "O Google nao documenta exportacao desta resposta: e uma API de leitura.",
+    "path_template": "sql/v1beta4/projects/{project}/instances.json",
+    "format": "json",
+    "format_note": "A resposta da API e JSON; o artefacto e a InstancesListResponse de um projeto, uma por arquivo.",
+    "response_wrapper": "items",
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": true,
+      "request_parameters": [
+        "maxResults",
+        "pageToken"
+      ],
+      "response_parameters": [
+        "nextPageToken"
+      ],
+      "note": "O artefacto e uma pagina unica com o resultado inteiro."
+    },
+    "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list"
+  },
+  "armadilhas": {
+    "campos_lidos_sem_fonte": "O consumidor le databaseVersion e settings.tier; o estado nao os carrega e eles ficam em unverified (o consumidor aplica default vazio)."
+  },
+  "sets": [
+    {
+      "name": "instances-list",
+      "description": "InstancesListResponse: o envelope da resposta.",
+      "columns": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Sempre sql#instancesList.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list",
+          "status": "verified",
+          "scope": "instances-list"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "required": false,
+          "description": "Lista de DatabaseInstance do projeto.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list",
+          "status": "verified",
+          "scope": "instances-list"
+        }
+      ]
+    },
+    {
+      "name": "database-instance",
+      "description": "O recurso DatabaseInstance, em items[].",
+      "columns": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Sempre sql#instance.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Nome da instancia.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "required": false,
+          "description": "Projeto que contem a instancia.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        },
+        {
+          "name": "region",
+          "type": "string",
+          "required": false,
+          "description": "Regiao da instancia.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": false,
+          "description": "Estado de serving (enum, ex.: RUNNABLE).",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "DatabaseInstance.databaseVersion",
+      "reason": "Lido pelo CloudPilot (engine); o estado nao diz o motor/versao da instancia.",
+      "reason_en": "Read by CloudPilot (engine); the estate does not say the instance engine/version."
+    },
+    {
+      "field": "DatabaseInstance.settings",
+      "reason": "settings.tier e lido pelo CloudPilot; o SKU do estado (gcp-sql-db-n1-2) nao e um tier publicado e mapeá-lo seria invencao.",
+      "reason_en": "settings.tier is read by CloudPilot; the estate SKU (gcp-sql-db-n1-2) is not a published tier and mapping it would be invention."
+    },
+    {
+      "field": "DatabaseInstance.selfLink",
+      "reason": "O estado nao emite URL de recurso do Google; o consumidor cai em name quando ausente.",
+      "reason_en": "The estate does not mint Google resource URLs; the consumer falls back to name when absent."
+    },
+    {
+      "topic": "membros restantes de DatabaseInstance",
+      "reason": "ipAddresses, connectionName, gceZone, instanceType, createTime e os demais nao tem fonte no estado.",
+      "reason_en": "ipAddresses, connectionName, gceZone, instanceType, createTime and the rest have no source in the estate."
+    }
+  ]
+}

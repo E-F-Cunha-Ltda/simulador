@@ -146,6 +146,7 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     "gcp/billing-budgets": ("gcp-sim", "GET /v1/billingAccounts/{billing_account}/budgets", ""),
     "gcp/catalog-services": ("gcp-sim", "GET /v1/services", ""),
     "gcp/catalog-skus": ("gcp-sim", "GET /v1/services/{service_id}/skus", ""),
+    "gcp/compute-disks-aggregated-list": ("gcp-sim", "GET /compute/v1/projects/{project}/aggregated/disks", ""),
     "gcp/compute-firewalls": ("gcp-sim", "GET /compute/v1/projects/{project}/global/firewalls", ""),
     "gcp/compute-instances-rest": ("gcp-sim", "GET /compute/v1/projects/{project}/zones/{zone}/instances", ""),
     "gcp/container-clusters": ("gcp-sim", "GET /container/v1/projects/{project}/locations/{location}/clusters", ""),
@@ -166,6 +167,7 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     ),
     "gcp/scc-findings": ("gcp-sim", "gRPC securitycenter.v1 (porta 8088)", ""),
     "gcp/scc-sources": ("gcp-sim", "GET /v1/projects/{project}/sources", ""),
+    "gcp/sqladmin-instances-list": ("gcp-sim", "GET /sql/v1beta4/projects/{project}/instances", ""),
     "gcp/vpc-flow-logs-bigquery": (
         "gcp-sim",
         "POST /v2/entries:list + GET /v2/{parent}/logs",
@@ -530,6 +532,14 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "gcp/asset-search-all-resources (ver ALTERNATIVE_LIVE); a tabela de assets "
         "nao tem leitura declarada.",
     ),
+    "gcp/compute-disks-aggregated-list": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linha gcp-disks; consumidor: providers/gcp/resources.py AggregatedListDisks)",
+        "o inventario GCP do CloudPilot lista discos por disks.aggregatedList (name, status, "
+        "sizeGb, type, users). O estado nao tem capacidade nem anexo: sizeGb e users saem "
+        "ausentes (unverified) e o consumidor aplica default; users ausente nao e a afirmacao "
+        "de disco nao anexado.",
+    ),
     "gcp/compute-firewalls": Consumer(
         CONSUMER_LIVE_API,
         f"{_SRC_POSTURA} sec. Marco (GCP | Firewall) + {_SRC_TLS} sec. Hostnames e destinos",
@@ -607,6 +617,13 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         f"{_SRC_D3} sec. 1 + {_SRC_POSTURA} sec. Incremento 5",
         "a postura GCP chega ao vivo, pelo SCC gRPC; a tabela findings do BigQuery "
         "nao tem leitura declarada.",
+    ),
+    "gcp/sqladmin-instances-list": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linha gcp-sql; consumidor: providers/gcp/resources.py _collect_sql)",
+        "o inventario GCP do CloudPilot lista Cloud SQL por sqladmin v1beta4 instances.list "
+        "(name, databaseVersion, settings.tier, state, region). O estado nao diz motor nem "
+        "tier: esses dois saem ausentes (unverified).",
     ),
     "gcp/vpc-flow-logs-bigquery": Consumer(
         CONSUMER_NONE,

@@ -39,3 +39,26 @@ async def network_security_groups(request: Request, scope: str = "") -> dict[str
     """Return ``network_security_groups.list_all`` rows — empty, as the estate has none."""
     require_api_version(request, _NETWORK_SECURITY_GROUP_VERSIONS)
     return value_page(request, project_network_security_groups(get_estate(request)))
+
+
+#: ``publicIPAddresses`` list (api-version 2026-03-01, the default of the installed
+#: ``azure-mgmt-network`` 33.1.0 ``build_public_ip_addresses_list_all_request``; the
+#: 2025-05-01 view of the same page is published too).
+#: Official page consulted 2026-11-28:
+#: https://learn.microsoft.com/en-us/rest/api/virtualnetwork/public-ip-addresses/list-all?view=rest-virtualnetwork-2025-05-01
+_PUBLIC_IP_VERSIONS: frozenset[str] = frozenset({"2026-03-01", "2025-05-01"})
+
+
+@router.get("/{scope:path}/providers/Microsoft.Network/publicIPAddresses")
+async def public_ip_addresses(request: Request, scope: str = "") -> dict[str, Any]:
+    """``public_ip_addresses.list_all`` -- the envelope, with no rows (partial).
+
+    The estate bills ``public_ip`` resources but records neither the address nor what each is
+    bound to. The consumer (``providers/azure/resources.py``) reads ``ip_address`` and treats an
+    absent ``ipConfiguration`` as "allocated and unattached", so a row without those members
+    would be reported as idle waste: a claim about attachment the estate never makes. Serving
+    the rows needs the model extended with the address and the binding; until then the correct
+    answer is the published ``PublicIPAddressListResult`` with an empty ``value``.
+    """
+    require_api_version(request, _PUBLIC_IP_VERSIONS)
+    return value_page(request, [])

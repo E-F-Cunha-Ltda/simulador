@@ -1,0 +1,172 @@
+{
+  "surface": "gcp/compute-disks-aggregated-list",
+  "provider": "gcp",
+  "reference": {
+    "title": "disks.aggregatedList / Disk (Compute Engine API v1)",
+    "url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList",
+    "consulted_at": "2026-11-28",
+    "version": "compute v1",
+    "member_pages": [
+      "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks"
+    ],
+    "reference_urls": [
+      "https://compute.googleapis.com/$discovery/rest?version=v1"
+    ],
+    "reference_urls_note": "Lido localmente (download do documento de discovery, revisao 20261106 para compute v1) para conferir membros e enums; o endpoint de discovery e evidencia de leitura, nao citacao.",
+    "permission": "compute.disks.list"
+  },
+  "chosen_surface": {
+    "specified": "disks.aggregatedList (GET /compute/v1/projects/{project}/aggregated/disks)",
+    "why": "E a leitura de discos persistentes do inventario GCP do CloudPilot (providers/gcp/resources.py: AggregatedListDisks, incluindo os nao anexados)."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "O Google nao documenta exportacao desta resposta: e uma API de leitura (o inventario de discos em lote e o Cloud Asset Inventory, outra superficie).",
+    "path_template": "projects/{project}/aggregated/disks.json",
+    "format": "json",
+    "format_note": "A resposta da API e JSON; o artefacto e a resposta DiskAggregatedList de um projeto, uma por arquivo.",
+    "response_wrapper": "items",
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": true,
+      "request_parameters": [
+        "maxResults",
+        "pageToken"
+      ],
+      "response_parameters": [
+        "nextPageToken"
+      ],
+      "note": "O artefacto e uma pagina unica com o resultado inteiro (nextPageToken vazio)."
+    },
+    "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList"
+  },
+  "armadilhas": {
+    "escopo_vazio_ausente": "Uma zona sem disco nao aparece em items: um bloco vazio afirmaria que o projeto tem a zona e nada nela, o que o estado nao diz.",
+    "users_ausente": "Disk.users ausente nao e a afirmacao de disco nao anexado: o estado nao modela anexo. O consumidor trata lista vazia como 'sem uso'; esse e o limite declarado desta superficie."
+  },
+  "sets": [
+    {
+      "name": "aggregated-list",
+      "description": "DiskAggregatedList: o envelope da resposta.",
+      "columns": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Sempre compute#diskAggregatedList.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList",
+          "status": "verified",
+          "scope": "aggregated-list"
+        },
+        {
+          "name": "items",
+          "type": "object",
+          "required": true,
+          "description": "Mapa escopo (zones/<zona>) -> DisksScopedList.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList",
+          "status": "verified",
+          "scope": "aggregated-list"
+        },
+        {
+          "name": "nextPageToken",
+          "type": "string",
+          "required": false,
+          "description": "Token da proxima pagina; vazio na ultima.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList",
+          "status": "verified",
+          "scope": "aggregated-list"
+        }
+      ]
+    },
+    {
+      "name": "disk",
+      "description": "O recurso Disk, em items.<escopo>.disks[].",
+      "columns": [
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Sempre compute#disk.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Nome do recurso, fornecido pelo cliente na criacao.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": false,
+          "description": "URL do tipo de disco (zones/<zona>/diskTypes/<tipo>).",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false,
+          "description": "Enum: CREATING, DELETING, FAILED, READY, RESTORING, UNAVAILABLE.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        },
+        {
+          "name": "labels",
+          "type": "object",
+          "required": false,
+          "description": "Rotulos do recurso (mapa string -> string).",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "Disk.sizeGb",
+      "reason": "Lido pelo CloudPilot (size_gb) mas o estado nao carrega a capacidade do disco; inventar um valor seria plausibilidade.",
+      "reason_en": "Read by CloudPilot (size_gb) but the estate carries no disk capacity; minting a value would be plausibility."
+    },
+    {
+      "field": "Disk.users",
+      "reason": "Lido pelo CloudPilot como o sinal de 'disco anexado?': o estado nao modela anexo disco-instancia; um valor (ou uma lista vazia afirmada) seria relacao inventada.",
+      "reason_en": "Read by CloudPilot as the 'is it attached?' signal: the estate models no disk-instance attachment; a value (or an asserted empty list) would be an invented relation."
+    },
+    {
+      "field": "Disk.selfLink",
+      "reason": "O estado nao emite URL de recurso do Google; o consumidor cai em Disk.name quando ausente.",
+      "reason_en": "The estate does not mint Google resource URLs; the consumer falls back to Disk.name when absent."
+    },
+    {
+      "field": "Disk.id",
+      "reason": "O estado cria uuid propria, nao o id numerico do Google.",
+      "reason_en": "The estate mints its own uuid, not Google's numeric id."
+    },
+    {
+      "field": "Disk.zone",
+      "reason": "A pagina descreve a URL da zona; o estado so conhece a regiao e a zona e derivada (letra estavel), nao um fato do estado. O escopo do mapa items ja carrega a zona derivada.",
+      "reason_en": "The page describes the zone URL; the estate knows only the region and the zone is derived (stable letter), not an estate fact. The items map scope already carries the derived zone."
+    },
+    {
+      "field": "Disk.creationTimestamp",
+      "reason": "O estado nao afirma instante de criacao do disco.",
+      "reason_en": "The estate asserts no disk creation instant."
+    },
+    {
+      "topic": "membros restantes de DiskAggregatedList e Disk",
+      "reason": "warning, unreachables, selfLink, id do envelope e os demais membros de Disk (arquitetura, IOPS, criptografia, snapshots...) nao tem fonte no estado.",
+      "reason_en": "warning, unreachables, selfLink, the envelope id and the other Disk members (architecture, IOPS, encryption, snapshots...) have no source in the estate."
+    }
+  ]
+}

@@ -6,12 +6,12 @@ Registro **derivado das especificações** — a fonte normativa deste repositó
 
 **Nada aqui é novo.** Cada linha é um `unverified` que já estava escrito na spec, com o motivo que o autor registrou. O que este documento acrescenta é a **consolidação** e a **contagem** — e é por isso que ele é gerado, e não escrito à mão: uma segunda lista manteria duas verdades sobre o mesmo assunto.
 
-**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 361 itens em **56** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
+**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 372 itens em **58** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
 
 ## Números (na revisão em que foi gerado)
 
-* **361 itens não comprovados** em **56 de 56 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
-* Por provedor: **aws** 147, **azure** 97, **gcp** 117.
+* **372 itens não comprovados** em **58 de 58 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
+* Por provedor: **aws** 147, **azure** 97, **gcp** 128.
 * Por tipo: **campo** = o nome não pertence ao contrato; **tema** = o nome existe e a prova de que o valor é canônico falta.
 
 **Como ler cada item.** Uma spec declara dois tipos de não comprovado, e a diferença importa:
@@ -917,3 +917,32 @@ Spec: [`specs/azure/cost-management-query-usage.schema.json`]](../specs/azure/co
 | tema | `type das colunas BillingPeriodStartDate/BillingPeriodEndDate` | A pagina nao publica o type de nenhuma dimensao alem de 'String' (ResourceGroup, ResourceType); o renderer emite 'String' e a celula e a data ISO do estado. Um 'DateTime' seria invencao. |
 | tema | `UsageDate em granularidade mensal` | Os exemplos da pagina so mostram UsageDate em consulta diaria (YYYYMMDD). Em consulta mensal o simulador emite o inteiro YYYYMMDD do primeiro dia do periodo; o formato nao e publicado. |
 | tema | `nomes de dimensao alem de ResourceGroup e ResourceType` | A pagina exemplifica apenas ResourceGroup e ResourceType como colunas de agrupamento; as demais dimensoes que o CloudPilot pede (ChargeType, MeterCategory, SubscriptionId, ...) sao ecoadas do pedido e o simulador deixa vazia a que o estado nao modela. |
+
+## `gcp/compute-disks-aggregated-list` — 7 item(ns)
+
+
+Spec: [`specs/gcp/compute-disks-aggregated-list.schema.json`]](../specs/gcp/compute-disks-aggregated-list.schema.json)
+
+
+| tipo | item | motivo declarado |
+|---|---|---|
+| campo | `Disk.sizeGb` | Lido pelo CloudPilot (size_gb) mas o estado nao carrega a capacidade do disco; inventar um valor seria plausibilidade. |
+| campo | `Disk.users` | Lido pelo CloudPilot como o sinal de 'disco anexado?': o estado nao modela anexo disco-instancia; um valor (ou uma lista vazia afirmada) seria relacao inventada. |
+| campo | `Disk.selfLink` | O estado nao emite URL de recurso do Google; o consumidor cai em Disk.name quando ausente. |
+| campo | `Disk.id` | O estado cria uuid propria, nao o id numerico do Google. |
+| campo | `Disk.zone` | A pagina descreve a URL da zona; o estado so conhece a regiao e a zona e derivada (letra estavel), nao um fato do estado. O escopo do mapa items ja carrega a zona derivada. |
+| campo | `Disk.creationTimestamp` | O estado nao afirma instante de criacao do disco. |
+| tema | `membros restantes de DiskAggregatedList e Disk` | warning, unreachables, selfLink, id do envelope e os demais membros de Disk (arquitetura, IOPS, criptografia, snapshots...) nao tem fonte no estado. |
+
+## `gcp/sqladmin-instances-list` — 4 item(ns)
+
+
+Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-instances-list.schema.json)
+
+
+| tipo | item | motivo declarado |
+|---|---|---|
+| campo | `DatabaseInstance.databaseVersion` | Lido pelo CloudPilot (engine); o estado nao diz o motor/versao da instancia. |
+| campo | `DatabaseInstance.settings` | settings.tier e lido pelo CloudPilot; o SKU do estado (gcp-sql-db-n1-2) nao e um tier publicado e mapeá-lo seria invencao. |
+| campo | `DatabaseInstance.selfLink` | O estado nao emite URL de recurso do Google; o consumidor cai em name quando ausente. |
+| tema | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime e os demais nao tem fonte no estado. |

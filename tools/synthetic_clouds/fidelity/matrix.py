@@ -181,6 +181,18 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
     ),
     # --- GCP -----------------------------------------------------------------
     SurfaceCoverage(
+        "gcp/compute-disks-aggregated-list",
+        STATUS_IMPLEMENTED,
+        "gcp_compute_disks_aggregated_list",
+        "Resposta da API, 2 conjuntos: o envelope DiskAggregatedList (kind, items, nextPageToken) e o Disk (kind, name, type, status, labels), um documento por projeto, a partir dos persistent_disk do estado. sizeGb, users, selfLink, id, zone e creationTimestamp ficam em unverified: o estado nao carrega capacidade nem anexo disco-instancia. FEAT-003.",
+    ),
+    SurfaceCoverage(
+        "gcp/sqladmin-instances-list",
+        STATUS_IMPLEMENTED,
+        "gcp_sqladmin_instances_list",
+        "Resposta da API, 2 conjuntos: InstancesListResponse (kind, items) e DatabaseInstance (kind, name, project, region, state), um documento por projeto, a partir dos cloud_sql do estado. databaseVersion, settings.tier e selfLink ficam em unverified: o estado nao diz motor nem tier. FEAT-003.",
+    ),
+    SurfaceCoverage(
         "gcp/billing-export-standard",
         STATUS_IMPLEMENTED,
         "gcp_bigquery_topology",

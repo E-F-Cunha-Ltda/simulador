@@ -40,6 +40,7 @@ from gcp_sim.routers import (
     recommender,
     scc,
     servicehealth,
+    sqladmin,
     storage,
 )
 
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(catalog.router)
     app.include_router(cloudresourcemanager.router)
     app.include_router(compute.router)
+    app.include_router(sqladmin.router)
     app.include_router(container.router)
     app.include_router(functions.router)
     app.include_router(servicehealth.router)

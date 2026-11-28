@@ -30,6 +30,7 @@ from azure_sim.api import (
     deployment_stacks,
     eventhubs,
     graph,
+    health,
     loganalytics,
     logicapps,
     monitor,
@@ -157,6 +158,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(compute.router)
     app.include_router(containerservice.router)
     app.include_router(network.router)
+    app.include_router(health.router)
     app.include_router(sql.router)
     app.include_router(storage.router)
     app.include_router(web.router)
