@@ -406,6 +406,12 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
     ),
     # --- Azure ---------------------------------------------------------------
     SurfaceCoverage(
+        "azure/cost-management-query-usage",
+        STATUS_IMPLEMENTED,
+        "azure_cost_management_query_usage",
+        "Resposta da API, 3 conjuntos: o envelope QueryResult (properties), properties (columns, rows, nextLink) e QueryColumn (name, type). Mesma funcao do estado que a rota do azure-sim (render/_azure_cost_query.py). UsageDate e coluna Number com celula YYYYMMDD; nextLink fica em properties; so os tipos Number/String da pagina sao emitidos. name/id/type/eTag/location/sku/tags de QueryResult ficam em unverified. FEAT-003.",
+    ),
+    SurfaceCoverage(
         "azure/cost-management-export-focus12",
         STATUS_IMPLEMENTED,
         "focus_azure",

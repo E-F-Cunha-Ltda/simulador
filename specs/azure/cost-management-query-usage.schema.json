@@ -1,0 +1,172 @@
+{
+  "surface": "azure/cost-management-query-usage",
+  "provider": "azure",
+  "reference": {
+    "title": "Query - Usage (Azure Cost Management REST API, api-version 2025-03-01) - QueryResult / QueryColumn",
+    "url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+    "consulted_at": "2026-11-28",
+    "version": "2025-03-01",
+    "secondary_references": [
+      {
+        "title": "Mesma pagina, visao 2026-06-01 (default da pagina): lista as versoes suportadas usadas em _QUERY_API_VERSIONS do azure-sim",
+        "url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2026-06-01",
+        "consulted_at": "2026-11-28",
+        "why": "A pagina 'Other Supported Versions' enumera 2022-10-01, 2023-11-01, 2024-08-01, 2025-03-01 e 2026-06-01; o azure-sim aceita exatamente essas."
+      }
+    ]
+  },
+  "chosen_surface": {
+    "specified": "Query - Usage (POST {scope}/providers/Microsoft.CostManagement/query)",
+    "why": "E a leitura de custo do conector Azure do CloudPilot (azure_ingestion/reader.py: query.usage com agregacao CostInBillingCurrency e agrupamento diario). A resposta e um QueryResult tabular; nao existe export duravel desta resposta."
+  },
+  "delivery": {
+    "kind": "arm-rest-api",
+    "format": "json",
+    "compression": "",
+    "file_name": "query-usage-response.json",
+    "root": "properties",
+    "cadence": "",
+    "partitioning": "",
+    "path_template": "query-usage-response.json",
+    "endpoint": "POST https://management.azure.com/{scope}/providers/Microsoft.CostManagement/query?api-version=2025-03-01",
+    "api_version": "2025-03-01",
+    "responses": {
+      "200": "QueryResult",
+      "204": "sem conteudo",
+      "other": "ErrorResponse"
+    },
+    "note": "E o corpo de resposta de um POST do plano de controle ARM, NAO um export: a pagina publica o endpoint e o envelope QueryResult e nada mais. O artefacto e uma pagina unica com o resultado inteiro (nextLink nulo): o tamanho de pagina do servico nao e publicado. O corpo do pedido que produziu a resposta fica no _provenance.json."
+  },
+  "armadilhas": {
+    "nextlink_em_properties": "nextLink e membro de properties (tabela QueryResult: 'properties.nextLink'), nao do nivel de topo. O emulador emitia a chave no topo ate o FEAT-003.",
+    "usagedate_numero": "UsageDate e coluna do tipo Number e a celula e o inteiro YYYYMMDD (exemplos da pagina: 20180331), nao uma string ISO.",
+    "tipos_de_coluna": "A pagina so mostra os tipos 'Number' e 'String' nos exemplos. Nenhum tipo 'DateTime' e publicado para coluna de Query."
+  },
+  "sets": [
+    {
+      "name": "query-result",
+      "description": "O envelope QueryResult no nivel de topo. So 'properties' carrega valor do estado; os demais membros do recurso estao em unverified.",
+      "columns": [
+        {
+          "name": "properties",
+          "type": "object",
+          "required": true,
+          "description": "properties.columns / properties.rows / properties.nextLink (tabela QueryResult).",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-result"
+        }
+      ]
+    },
+    {
+      "name": "query-result-properties",
+      "description": "Os membros de properties: colunas, linhas e o link da proxima pagina.",
+      "columns": [
+        {
+          "name": "columns",
+          "type": "array",
+          "required": true,
+          "description": "properties.columns - QueryColumn[] ('Array of columns').",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-result-properties"
+        },
+        {
+          "name": "rows",
+          "type": "array",
+          "required": true,
+          "description": "properties.rows - 'Array of rows': cada linha e um array posicional alinhado a columns.",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-result-properties"
+        },
+        {
+          "name": "nextLink",
+          "type": "string",
+          "required": false,
+          "description": "properties.nextLink - 'The link (url) to the next page of results.' Nulo na ultima pagina.",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-result-properties"
+        }
+      ]
+    },
+    {
+      "name": "query-column",
+      "description": "O tipo QueryColumn, em properties.columns[].",
+      "columns": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "QueryColumn.name - 'The name of column.'",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-column"
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": true,
+          "description": "QueryColumn.type - 'The type of column.' Os exemplos publicam 'Number' e 'String'.",
+          "source_url": "https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01",
+          "status": "verified",
+          "scope": "query-column",
+          "type_note": "A pagina descreve o membro como string livre e mostra so Number/String; o renderer emite apenas esses dois."
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "QueryResult.name",
+      "reason": "QueryResult.name e o id (GUID) da consulta; o estado nao tem identidade de consulta e inventa-la seria plausibilidade.",
+      "reason_en": "QueryResult.name is the query GUID; the estate has no query identity and minting one would be plausibility."
+    },
+    {
+      "field": "QueryResult.id",
+      "reason": "QueryResult.id e o resource id da consulta (…/Query/<guid>); depende de name, que o estado nao tem.",
+      "reason_en": "QueryResult.id is the query resource id (…/Query/<guid>); it depends on name, which the estate lacks."
+    },
+    {
+      "field": "QueryResult.type",
+      "reason": "QueryResult.type: o exemplo mostra 'microsoft.costmanagement/Query', mas a tabela descreve so 'Resource type.'; o literal vem de um exemplo e nao de um contrato do campo.",
+      "reason_en": "QueryResult.type: the example shows 'microsoft.costmanagement/Query' but the table only says 'Resource type.'; the literal comes from an example, not a field contract."
+    },
+    {
+      "field": "QueryResult.eTag",
+      "reason": "QueryResult.eTag: sem valor no estado e nenhum exemplo da pagina o preenche.",
+      "reason_en": "QueryResult.eTag: no value in the estate and no example on the page fills it."
+    },
+    {
+      "field": "QueryResult.location",
+      "reason": "QueryResult.location: sem valor no estado e nenhum exemplo da pagina o preenche.",
+      "reason_en": "QueryResult.location: no value in the estate and no example on the page fills it."
+    },
+    {
+      "field": "QueryResult.sku",
+      "reason": "QueryResult.sku: sem valor no estado e nenhum exemplo da pagina o preenche.",
+      "reason_en": "QueryResult.sku: no value in the estate and no example on the page fills it."
+    },
+    {
+      "field": "QueryResult.tags",
+      "reason": "QueryResult.tags: sem valor no estado e nenhum exemplo da pagina o preenche.",
+      "reason_en": "QueryResult.tags: no value in the estate and no example on the page fills it."
+    },
+    {
+      "topic": "type das colunas BillingPeriodStartDate/BillingPeriodEndDate",
+      "reason": "A pagina nao publica o type de nenhuma dimensao alem de 'String' (ResourceGroup, ResourceType); o renderer emite 'String' e a celula e a data ISO do estado. Um 'DateTime' seria invencao.",
+      "reason_en": "The page publishes no dimension type other than 'String' (ResourceGroup, ResourceType); the renderer emits 'String' with the estate's ISO date as the cell. A 'DateTime' would be invention."
+    },
+    {
+      "topic": "UsageDate em granularidade mensal",
+      "reason": "Os exemplos da pagina so mostram UsageDate em consulta diaria (YYYYMMDD). Em consulta mensal o simulador emite o inteiro YYYYMMDD do primeiro dia do periodo; o formato nao e publicado.",
+      "reason_en": "The page's examples show UsageDate only for daily queries (YYYYMMDD). For monthly queries the simulator emits the YYYYMMDD integer of the period's first day; that format is not published."
+    },
+    {
+      "topic": "nomes de dimensao alem de ResourceGroup e ResourceType",
+      "reason": "A pagina exemplifica apenas ResourceGroup e ResourceType como colunas de agrupamento; as demais dimensoes que o CloudPilot pede (ChargeType, MeterCategory, SubscriptionId, ...) sao ecoadas do pedido e o simulador deixa vazia a que o estado nao modela.",
+      "reason_en": "The page exemplifies only ResourceGroup and ResourceType as grouping columns; the other dimensions CloudPilot requests (ChargeType, MeterCategory, SubscriptionId, ...) are echoed from the request and the simulator leaves empty the ones the estate does not model."
+    }
+  ]
+}

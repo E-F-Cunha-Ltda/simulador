@@ -6,12 +6,12 @@ Registro **derivado das especificações** — a fonte normativa deste repositó
 
 **Nada aqui é novo.** Cada linha é um `unverified` que já estava escrito na spec, com o motivo que o autor registrou. O que este documento acrescenta é a **consolidação** e a **contagem** — e é por isso que ele é gerado, e não escrito à mão: uma segunda lista manteria duas verdades sobre o mesmo assunto.
 
-**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 351 itens em **55** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
+**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 361 itens em **56** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
 
 ## Números (na revisão em que foi gerado)
 
-* **351 itens não comprovados** em **55 de 55 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
-* Por provedor: **aws** 147, **azure** 87, **gcp** 117.
+* **361 itens não comprovados** em **56 de 56 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
+* Por provedor: **aws** 147, **azure** 97, **gcp** 117.
 * Por tipo: **campo** = o nome não pertence ao contrato; **tema** = o nome existe e a prova de que o valor é canônico falta.
 
 **Como ler cada item.** Uma spec declara dois tipos de não comprovado, e a diferença importa:
@@ -898,3 +898,22 @@ Spec: [`specs/aws/savingsplans-describe-savings-plans.schema.json`]](../specs/aw
 | campo | `upfrontPaymentAmount` | O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte. |
 | campo | `start` | O tipo e String sem formato publicado, e o periodo do modelo e a janela simulada, nao um prazo contratado. |
 | campo | `end` | O tipo e String sem formato publicado, e o periodo do modelo e a janela simulada, nao um prazo contratado. |
+
+## `azure/cost-management-query-usage` — 10 item(ns)
+
+
+Spec: [`specs/azure/cost-management-query-usage.schema.json`]](../specs/azure/cost-management-query-usage.schema.json)
+
+
+| tipo | item | motivo declarado |
+|---|---|---|
+| campo | `QueryResult.name` | QueryResult.name e o id (GUID) da consulta; o estado nao tem identidade de consulta e inventa-la seria plausibilidade. |
+| campo | `QueryResult.id` | QueryResult.id e o resource id da consulta (…/Query/<guid>); depende de name, que o estado nao tem. |
+| campo | `QueryResult.type` | QueryResult.type: o exemplo mostra 'microsoft.costmanagement/Query', mas a tabela descreve so 'Resource type.'; o literal vem de um exemplo e nao de um contrato do campo. |
+| campo | `QueryResult.eTag` | QueryResult.eTag: sem valor no estado e nenhum exemplo da pagina o preenche. |
+| campo | `QueryResult.location` | QueryResult.location: sem valor no estado e nenhum exemplo da pagina o preenche. |
+| campo | `QueryResult.sku` | QueryResult.sku: sem valor no estado e nenhum exemplo da pagina o preenche. |
+| campo | `QueryResult.tags` | QueryResult.tags: sem valor no estado e nenhum exemplo da pagina o preenche. |
+| tema | `type das colunas BillingPeriodStartDate/BillingPeriodEndDate` | A pagina nao publica o type de nenhuma dimensao alem de 'String' (ResourceGroup, ResourceType); o renderer emite 'String' e a celula e a data ISO do estado. Um 'DateTime' seria invencao. |
+| tema | `UsageDate em granularidade mensal` | Os exemplos da pagina so mostram UsageDate em consulta diaria (YYYYMMDD). Em consulta mensal o simulador emite o inteiro YYYYMMDD do primeiro dia do periodo; o formato nao e publicado. |
+| tema | `nomes de dimensao alem de ResourceGroup e ResourceType` | A pagina exemplifica apenas ResourceGroup e ResourceType como colunas de agrupamento; as demais dimensoes que o CloudPilot pede (ChargeType, MeterCategory, SubscriptionId, ...) sao ecoadas do pedido e o simulador deixa vazia a que o estado nao modela. |

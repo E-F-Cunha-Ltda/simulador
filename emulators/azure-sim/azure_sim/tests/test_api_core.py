@@ -80,7 +80,7 @@ def test_query_paging_terminates_and_covers_rows(api_client) -> None:
         assert resp.status_code == 200
         body = resp.json()
         all_rows.extend(body["properties"]["rows"])
-        url = body["nextLink"]
+        url = body["properties"]["nextLink"]
         pages += 1
         assert pages < 100000
     assert pages > 1  # the small estate paginates at page_size=5

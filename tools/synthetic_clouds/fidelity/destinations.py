@@ -185,6 +185,11 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     ),
     "azure/deployment-stacks-what-if": ("azure-sim", "Microsoft.Resources/deploymentStacks whatIf", ""),
     "azure/security-assessments-list": ("azure-sim", "GET /providers/Microsoft.Security/assessments", ""),
+    "azure/cost-management-query-usage": (
+        "azure-sim",
+        "POST /{scope}/providers/Microsoft.CostManagement/query (+ GET nextLink)",
+        "",
+    ),
     "azure/defender-for-cloud-continuous-export": (
         "azure-sim",
         "GET /{scope}/providers/Microsoft.OperationalInsights/workspaces "
@@ -653,6 +658,14 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "(export_run.json, com os 12 campos do ExportRun). A decisao (a) -- "
         "descobrir por export_run.json -- esta pendente do lado de la: enquanto "
         "isso, o discover() devolve lista vazia.",
+    ),
+    "azure/cost-management-query-usage": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md (linhas cost-azure-query*; consumidor: azure_ingestion/reader.py query.usage, _QUERY_DIMENSIONS, _fetch_page)",
+        "o leitor de custo Azure chama query.usage(scope=/subscriptions/<id>) com agregacao "
+        "CostInBillingCurrency e agrupamento diario, le UsageDate (YYYYMMDD) e segue nextLink "
+        "por GET. A pagina oficial publica nextLink em properties.nextLink; o _next_link/_fetch_page "
+        "do CloudPilot le a chave no topo da pagina de continuacao (recomendacao do lado deles).",
     ),
     "azure/defender-for-cloud-continuous-export": Consumer(
         CONSUMER_NONE,

@@ -2,13 +2,15 @@
 
 Every response is projected from the shared gated estate (native inputs only) and
 list endpoints page via ``nextLink`` through ``api.paging``. The Query endpoint
-returns the ``{properties:{columns,rows}, nextLink}`` envelope matching DISCOVERY
-§2.3's ActualCost shape. ``Exports .../run`` executes a real export run into
-Azurite via the FEAT-001 runner (an injected writer in tests).
+returns the ``QueryResult`` envelope the official page publishes: ``properties.columns``,
+``properties.rows`` and ``properties.nextLink`` (FEAT-003, consulted 2026-11-28:
+https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage?view=rest-cost-management-2025-03-01).
+``Exports .../run`` executes a real export run into Azurite via the FEAT-001 runner (an
+injected writer in tests).
 
-TODO-verificar §11.6/§11.7: the exact ``api-version`` strings, the Query column
-metadata, and the Budgets/Price Sheet/Reservations envelope keys are NOT offline-
-verifiable; they default to the latest known shape and are flagged.
+TODO-verificar §11.7: the Budgets/Price Sheet/Reservations envelope keys and api-version
+strings are NOT verified against their pages; they default to the latest known shape and are
+flagged. The Query ones are closed (see ``_QUERY_API_VERSIONS``).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from azure_sim.api.common import (
 from azure_sim.api.paging import page_rows_and_link
 from azure_sim.exporter.blob_writer import AzuriteBlobWriter, BlobWriter
 from azure_sim.exporter.runner import run_export
-from azure_sim.projections.cost_query import project_cost_query
+from azure_sim.projections.cost_query import project_cost_query, query_result
 from azure_sim.projections.prices import project_price_sheet
 
 router = APIRouter()
@@ -41,10 +43,12 @@ router = APIRouter()
 # default the Track2 SDK in this stack sends (azure-mgmt-costmanagement 5.0.0
 # pins it in ``CostManagementClientConfiguration``); the older GA versions stay
 # accepted because a real deployment can call them.
-# TODO-verificar §11.6/§11.7: the exact api-version strings.
+# Query: every version below is listed by the official "Query - Usage" page ("Other Supported
+# Versions" plus the 2025-03-01 view), consulted 2026-11-28 -- the §11.6 TODO is closed.
 _QUERY_API_VERSIONS: frozenset[str] = frozenset(
-    {"2022-10-01", "2023-11-01", "2024-08-01", "2025-03-01"}
+    {"2022-10-01", "2023-11-01", "2024-08-01", "2025-03-01", "2026-06-01"}
 )
+# TODO-verificar §11.7: the Exports/Budgets/PriceSheet/Reservations api-version strings.
 _EXPORTS_API_VERSIONS: frozenset[str] = frozenset({"2023-07-01-preview", "2023-08-01"})
 _BUDGETS_API_VERSIONS: frozenset[str] = frozenset({"2023-11-01", "2024-08-01"})
 _PRICESHEET_API_VERSIONS: frozenset[str] = frozenset({"2023-11-01", "2024-08-01"})
@@ -161,13 +165,24 @@ def _time_window(body: dict[str, Any]) -> tuple[date | None, date | None]:
     return _iso_day(raw.get("from")), _iso_day(raw.get("to"))
 
 
+def _usage_day(cell: object) -> date | None:
+    """Parse a ``UsageDate`` cell: the integer ``YYYYMMDD`` (or an ISO string)."""
+    if isinstance(cell, int) and not isinstance(cell, bool):
+        text = f"{cell:08d}"
+        try:
+            return date(int(text[:4]), int(text[4:6]), int(text[6:8]))
+        except ValueError:
+            return None
+    return _iso_day(cell)
+
+
 def _in_window(row: object, start: date | None, end: date | None, date_index: int) -> bool:
     """Whether a projected row's UsageDate falls in ``[start, end)``."""
     if start is None and end is None:
         return True
     if not isinstance(row, list) or len(row) <= date_index:
         return False
-    day = _iso_day(row[date_index])
+    day = _usage_day(row[date_index])
     if day is None:
         return False
     if start is not None and day < start:
@@ -239,16 +254,13 @@ def _query_response(request: Request, body: dict[str, Any]) -> dict[str, Any]:
     page_rows, next_link = page_rows_and_link(
         rows, page_size=settings.api_page_size, request_url=base_url, token_field=_TOKEN_FIELD
     )
-    return {
-        "properties": {"columns": projected["columns"], "rows": page_rows},
-        "nextLink": next_link,
-    }
+    return query_result(projected["columns"], page_rows, next_link)
 
 
 @router.post("/providers/Microsoft.CostManagement/query")
 @router.post("/{scope:path}/providers/Microsoft.CostManagement/query")
 async def cost_query(request: Request, scope: str = "") -> dict[str, Any]:
-    """Return the ``{properties:{columns,rows}, nextLink}`` ActualCost envelope (§5.1)."""
+    """Return the ``QueryResult`` envelope: ``properties.{columns,rows,nextLink}`` (§5.1)."""
     require_api_version(request, _QUERY_API_VERSIONS)
     body = await _json_body(request)
     return _query_response(request, body)
