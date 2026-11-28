@@ -9,11 +9,10 @@ The estate carries no NIC, no OS image, no admin login and no data disk
 are emitted: an empty ``networkProfile`` would assert a VM attached to nothing, which is a
 claim about the VM rather than about the estate.
 
-``properties.diskState`` and ``managedBy`` are NOT emitted: the estate cannot say which VM a
-managed disk is attached to. It places each resource type in ONE region per subscription
-(disks in ``westeurope``, VMs in ``eastus``) and a disk attaches only to a VM in its own
-region, so any ``Attached`` would be an attachment Azure does not allow and every
-``Unattached`` would assert idleness the estate never measured (``model/attachment.py``).
+``properties.diskState`` and ``managedBy`` come from the estate's ``DiskProfile``
+(``model/attachment.py``): the estate places a managed disk in the region of the VMs of its
+subscription, so a disk is ``Attached`` to one of them (``managedBy`` = the VM's ARM id) or,
+for a profile with no VM, ``Unattached``.
 
 ``disks`` has no consumer yet; it is served because ``managed_disk`` resources exist in the
 estate (28 VMs to 27 disks in the small profile) and a subscription-scoped
@@ -96,22 +95,48 @@ def project_virtual_machines(estate: CanonicalEstate, *, status_only: bool = Fal
     return rows
 
 
-def _disk_row(estate: CanonicalEstate, resource: Resource) -> dict[str, object]:
-    """One ``disks`` row for an estate managed disk."""
+#: ``DiskState`` values of the disks REST reference (``Attached`` / ``Unattached``).
+DISK_ATTACHED = "Attached"
+DISK_UNATTACHED = "Unattached"
+
+
+def _disk_row(
+    estate: CanonicalEstate, resource: Resource, vm_ids: dict[str, str], attached_to: dict[str, str | None]
+) -> dict[str, object]:
+    """One ``disks`` row for an estate managed disk.
+
+    ``properties.diskState`` and the top-level ``managedBy`` (the ARM id of the owning VM) come
+    from the estate's ``DiskProfile``: ``Attached`` + ``managedBy`` for a disk bound to a VM of
+    its own subscription and region, ``Unattached`` (no ``managedBy``) for a profile with no VM.
+    A disk with no profile states neither.
+    """
     sku_name, tier, size_gb = DISK_SKUS[resource.sku_id]
-    return arm.arm_row(
-        estate,
-        resource,
-        arm_type=arm.DISK_TYPE,
-        properties={
-            "diskSizeGB": size_gb,
-            "provisioningState": arm.PROVISIONING_SUCCEEDED,
-        },
-        top_level={"sku": {"name": sku_name, "tier": tier}},
-    )
+    properties: dict[str, object] = {
+        "diskSizeGB": size_gb,
+        "provisioningState": arm.PROVISIONING_SUCCEEDED,
+    }
+    top_level: dict[str, object] = {"sku": {"name": sku_name, "tier": tier}}
+    uuid = resource.identity.uuid
+    if uuid in attached_to:
+        vm_uuid = attached_to[uuid]
+        if vm_uuid is None:
+            properties["diskState"] = DISK_UNATTACHED
+        else:
+            properties["diskState"] = DISK_ATTACHED
+            top_level["managedBy"] = vm_ids[vm_uuid]
+    return arm.arm_row(estate, resource, arm_type=arm.DISK_TYPE, properties=properties, top_level=top_level)
 
 
 def project_disks(estate: CanonicalEstate) -> list[dict[str, object]]:
     """Return ``disks`` rows: this provider's managed disks, ordered by name."""
-    return [_disk_row(estate, resource) for resource in scope.of_type(estate, MANAGED_DISK)]
+    attached_to = {
+        profile.resource_uuid: profile.instance_uuid
+        for profile in estate.disk_profiles
+        if profile.provider == "azure"
+    }
+    vm_ids = {
+        vm.identity.uuid: arm.resource_id(estate, vm, arm_type=arm.VIRTUAL_MACHINE_TYPE)
+        for vm in scope.of_type(estate, VIRTUAL_MACHINE)
+    }
+    return [_disk_row(estate, resource, vm_ids, attached_to) for resource in scope.of_type(estate, MANAGED_DISK)]
 

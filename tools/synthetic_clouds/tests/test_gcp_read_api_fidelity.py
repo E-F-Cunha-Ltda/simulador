@@ -134,12 +134,32 @@ def test_members_the_estate_lacks_are_absent(delivered: Path) -> None:
             assert not {"selfLink", "id", "zone", "creationTimestamp"} & set(disk)
     for document in _documents(delivered, mod.GcpSqladminInstancesListRenderer).values():
         for inst in _items("sqladmin-instances-list", document):
-            assert not {"databaseVersion", "settings", "selfLink"} & set(inst)
+            assert "selfLink" not in inst
+
+
+def test_cloud_sql_engine_and_tier_come_from_the_estate_profile(delivered: Path, estate: CanonicalEstate) -> None:
+    profiles = {p.resource_uuid: p for p in estate.sql_profiles}
+    names = {
+        (r.parent_scope_id, r.resource_name): profiles[r.identity.uuid]
+        for r in estate.resources
+        if r.resource_type == api.CLOUD_SQL
+    }
+    assert names
+    seen = set()
+    for project, document in _documents(delivered, mod.GcpSqladminInstancesListRenderer).items():
+        for inst in _items("sqladmin-instances-list", document):
+            profile = names[(project, inst["name"])]
+            assert inst["databaseVersion"] == profile.database_version
+            assert inst["settings"] == {"tier": profile.tier}
+            seen.add(inst["databaseVersion"])
+    assert seen <= {"MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4"} and len(seen) >= 2, "documented enum values, more than one"
 
 
 def test_a_member_outside_the_spec_fails_closed() -> None:
     spec = load_spec(_SPECS / "sqladmin-instances-list.schema.json")
     with pytest.raises(RenderError):
+        mod._require_projection(spec, "database-instance", {"name": "x", "selfLink": "u"}, frozenset({"name"}), "t")
+    with pytest.raises(RenderError, match="sem fonte"):
         mod._require_projection(spec, "database-instance", {"name": "x", "databaseVersion": "MYSQL_8_0"}, frozenset({"name"}), "t")
     with pytest.raises(RenderError):
         mod._require_projection(spec, "database-instance", {"name": "x", "region": "r"}, frozenset({"name"}), "t")

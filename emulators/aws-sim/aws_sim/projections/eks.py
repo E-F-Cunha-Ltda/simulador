@@ -71,12 +71,14 @@ from typing import Any
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
+from tools.synthetic_clouds.render import _aws_read_api as read_api
+
 from aws_sim import arns, ids, scope
 
 RESOURCE_TYPE = "eks_cluster"
 
 STATUS_ACTIVE = "ACTIVE"
-KUBERNETES_VERSION = "1.30"
+KUBERNETES_VERSION = read_api.EKS_KUBERNETES_VERSION
 
 #: The managed add-ons AWS installs on every cluster.
 DEFAULT_ADDONS: tuple[str, ...] = ("vpc-cni", "kube-proxy", "coredns")

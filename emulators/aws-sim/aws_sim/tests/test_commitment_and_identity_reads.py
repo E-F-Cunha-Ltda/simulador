@@ -144,7 +144,21 @@ def test_describe_nodegroup_matches_the_listed_node_group(api_client) -> None:
     assert group["nodegroupName"] == listed[0]
     assert group["clusterName"] == cluster.resource_name
     assert group["status"] == "ACTIVE"
-    assert "nodeRole" not in group and "scalingConfig" not in group  # unverified: no source
+    profile = read_api.nodegroup_profiles(app.state.estate)[cluster.identity.uuid]
+    assert group["instanceTypes"] == list(profile.instance_types) and profile.instance_types
+    assert group["scalingConfig"] == {"minSize": profile.size, "maxSize": profile.size, "desiredSize": profile.size}
+    assert profile.size > 0
+    assert group["capacityType"] == "ON_DEMAND"
+    assert group["nodeRole"].startswith(f"arn:aws:iam::{account}:role/") and group["nodeRole"].endswith("-node-role")
+    assert "diskSize" not in group and "amiType" not in group  # unverified: no source
+    # The size is the count of EC2 instances of the cluster's own account and region.
+    instances = [
+        r
+        for r in app.state.estate.resources
+        if r.resource_type == "ec2_instance"
+        and (r.parent_scope_id, r.region_id) == (cluster.parent_scope_id, cluster.region_id)
+    ]
+    assert len(instances) == profile.size
 
 
 def test_describe_addon_for_each_listed_addon(api_client) -> None:
@@ -155,7 +169,13 @@ def test_describe_addon_for_each_listed_addon(api_client) -> None:
     assert listed
     for name in listed:
         addon = _eks_get(client, account, f"/clusters/{cluster.resource_name}/addons/{name}", "DescribeAddon")["addon"]
-        assert addon == {"addonName": name, "clusterName": cluster.resource_name, "status": "ACTIVE"}
+        assert addon == {
+            "addonName": name,
+            "clusterName": cluster.resource_name,
+            "status": "ACTIVE",
+            "addonVersion": read_api.EKS_ADDON_VERSIONS[name],
+        }
+        assert "serviceAccountRoleArn" not in addon  # the estate binds no role
 
 
 def test_describe_children_of_unknown_names_are_resource_not_found(api_client) -> None:

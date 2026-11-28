@@ -82,13 +82,17 @@ def test_cloud_sql_instances_list_serves_the_estates_instances(client: TestClien
     body = resp.json()
     assert body["kind"] == "sql#instancesList"
     by_name = {r.resource_name: r for r in scope.resources_of_type(estate, "cloud_sql", project_id=project)}
+    profiles = {p.resource_uuid: p for p in estate.sql_profiles}
     assert sorted(i["name"] for i in body["items"]) == sorted(by_name)
     for item in body["items"]:
         assert item["kind"] == "sql#instance"
         assert item["project"] == project
         assert item["region"] == by_name[item["name"]].region_id
         assert item["state"] == "RUNNABLE"
-        assert not {"databaseVersion", "settings", "selfLink"} & set(item)
+        profile = profiles[by_name[item["name"]].identity.uuid]
+        assert item["databaseVersion"] == profile.database_version
+        assert item["settings"] == {"tier": profile.tier}
+        assert "selfLink" not in item
 
 
 @pytest.mark.parametrize(

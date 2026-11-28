@@ -161,9 +161,10 @@ class EksDescribeNodegroupRenderer:
 
     def render(self, estate: CanonicalEstate, out_dir: Path) -> list[Path]:
         segments = api.segments_by_resource(estate)
+        profiles = api.nodegroup_profiles(estate)
         rows: list[Row] = [
             (
-                api.nodegroup_record(c, segments.get(c.identity.uuid)),
+                api.nodegroup_record(c, segments.get(c.identity.uuid), profiles.get(c.identity.uuid)),
                 {"account": c.parent_scope_id, "region": c.region_id, "cluster": c.resource_name},
             )
             for c in api.eks_clusters(estate)
@@ -171,11 +172,18 @@ class EksDescribeNodegroupRenderer:
         return _render(
             slug="eks-describe-nodegroup", renderer=self.name, action="eks:DescribeNodegroup",
             response_file="describe-nodegroup-response.json",
-            projected=frozenset({"clusterName", "nodegroupName", "status", "subnets"}), rows=rows,
+            projected=frozenset(
+                {"clusterName", "nodegroupName", "status", "subnets", "instanceTypes", "scalingConfig", "capacityType", "nodeRole"}
+            ),
+            rows=rows,
             attribution_key="response_order",
             derivations=[
                 {"field": "status", "reason": "ACTIVE porque o cluster do mesmo estate e ACTIVE; o modelo nao tem estado de node group."},
                 {"field": "subnets", "reason": "a sub-rede do segmento de rede da interface do proprio cluster (NetworkInterface.segment_uuid -> NetworkSegment.subnet_id): o node group derivado pendura no cluster e roda onde a interface dele esta."},
+                {"field": "instanceTypes", "reason": "os tipos distintos das instancias EC2 da mesma conta e regiao do cluster (EksNodegroupProfile)."},
+                {"field": "scalingConfig", "reason": "minSize = maxSize = desiredSize = o numero dessas instancias: o estado nao modela autoscaling, o grupo tem tamanho fixo."},
+                {"field": "capacityType", "reason": "ON_DEMAND, valor do enum documentado: o estado nao modela precos Spot."},
+                {"field": "nodeRole", "reason": "ARN de role IAM derivado do id do cluster, da mesma forma que o roleArn do cluster publicado pelo aws-sim."},
             ],
             out_dir=out_dir,
         )
@@ -195,9 +203,12 @@ class EksDescribeAddonRenderer:
         return _render(
             slug="eks-describe-addon", renderer=self.name, action="eks:DescribeAddon",
             response_file="describe-addon-response.json",
-            projected=frozenset({"addonName", "clusterName", "status"}), rows=rows,
+            projected=frozenset({"addonName", "clusterName", "status", "addonVersion"}), rows=rows,
             attribution_key="response_order",
-            derivations=[{"field": "addonName", "reason": "os tres add-ons gerenciados que a AWS instala em todo cluster (vpc-cni, kube-proxy, coredns)."}],
+            derivations=[
+                {"field": "addonName", "reason": "os tres add-ons gerenciados que a AWS instala em todo cluster (vpc-cni, kube-proxy, coredns)."},
+                {"field": "addonVersion", "reason": "a versao mais recente que a pagina de cada add-on publica para a versao do Kubernetes do cluster (1.31); mapa fechado EKS_ADDON_VERSIONS."},
+            ],
             out_dir=out_dir,
         )
 

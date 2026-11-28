@@ -33,7 +33,7 @@ from tools.synthetic_clouds.generate.realism import (
     make_null_resource_line,
     off_standard_name,
 )
-from tools.synthetic_clouds.model.attachment import DiskProfile
+from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
 from tools.synthetic_clouds.model.audit import (
     AwsAuditPosture,
     AwsCloudTrail,
@@ -52,7 +52,7 @@ from tools.synthetic_clouds.model.billing import (
     ListPrice,
 )
 from tools.synthetic_clouds.model.capacity import CapacityReservation
-from tools.synthetic_clouds.model.commitments import Commitment, Credit, Tax
+from tools.synthetic_clouds.model.commitments import AzureReservation, Commitment, Credit, Tax
 from tools.synthetic_clouds.model.compute import STATE_RUNNING, STATE_STOPPED, InstanceProfile
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.hierarchy import (
@@ -112,6 +112,7 @@ from tools.synthetic_clouds.model.network import (
     SecurityRule,
 )
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
 from tools.synthetic_clouds.model.storage import (
     AwsAclOwner,
     AwsBucketGrant,
@@ -506,10 +507,30 @@ DISK_INSTANCE_TYPE_BY_PROVIDER: dict[str, str] = {
 #: ``Commitment.plan_type`` of the AWS Savings Plan: ``Compute``, the plan the estate models (see
 #: ``model/commitments.py``).
 AWS_SAVINGS_PLAN_TYPE = "Compute"
+#: The type each dependent type is placed WITH (same account, same region): a disk attaches only
+#: inside the zone of its instance, and a public IP binds to the interface of a VM of its own
+#: region. The catalog rotation (``n % len(regions)``) pins every type of a provider whose
+#: service count divides by the region count (AWS 15/3, Azure 9/3) to ONE region, so without
+#: this the two types never share one.
+REGION_ALIGNED_WITH: dict[tuple[str, str], str] = {
+    ("aws", "ebs_volume"): "ec2_instance",
+    ("azure", "managed_disk"): "virtual_machine",
+    ("azure", "public_ip"): "virtual_machine",
+}
 #: Um disco a cada ``DISK_UNATTACHED_ONE_IN`` (por hash do uuid) fica sem instancia.
 DISK_UNATTACHED_ONE_IN = 5
 #: Capacidades de disco (GiB) do catalogo da AWS e da GCP; na Azure o SKU fixa a faixa.
 DISK_SIZES_GB: tuple[int, ...] = (20, 100, 500)
+#: ``SqlDatabaseVersion`` values the Cloud SQL Admin reference lists (page consulted 2026-11-28:
+#: https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/SqlDatabaseVersion) and the
+#: ``settings.tier`` example the ``instances`` page gives (``db-custom-1-3840``). Closed sets: the
+#: estate picks among them by the hash of the instance uuid, and never mints a value.
+SQL_DATABASE_VERSIONS: tuple[str, ...] = ("MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4")
+SQL_TIERS: tuple[str, ...] = ("db-custom-1-3840",)
+#: Reservation terms in years (the ``P1Y|P3Y`` the ARM reference documents for ``term``).
+AZURE_RESERVATION_TERMS: tuple[int, ...] = (1, 3)
+#: Um IP publico da Azure a cada ``PUBLIC_IP_UNATTACHED_ONE_IN`` (por hash do uuid) fica sem VM.
+PUBLIC_IP_UNATTACHED_ONE_IN = 4
 #: Cobertura de fluxo: as ultimas ``FLOW_WINDOWS`` janelas de
 #: ``FLOW_WINDOW_MINUTES`` do ultimo dia. A AWS publica a cada 5 minutos, o que
 #: daria 288 janelas por dia; uma hora e o bastante para os renderers exercitarem
@@ -1600,6 +1621,20 @@ def _finding_text(category: str, resource_name: str) -> tuple[str, str]:
     return titulo.format(recurso=resource_name), descricao.format(recurso=resource_name)
 
 
+def _region_index(provider: str, services: Sequence[Sequence[Any]], n: int, region_count: int) -> int:
+    """Index of the region of the ``n``-th resource of a scope.
+
+    The catalog rotation (``n % region_count``), except for the types in ``REGION_ALIGNED_WITH``:
+    they take the region of their partner type in the same cycle, so the two share one.
+    """
+    names = [service[0] for service in services]
+    own = names[n % len(names)]
+    partner = REGION_ALIGNED_WITH.get((provider, own))
+    if partner is None:
+        return n % region_count
+    return (n - names.index(own) + names.index(partner)) % region_count
+
+
 def _resources_per_scope(profile: str) -> int:
     """Return the per-scope resource count that targets each profile's row band.
 
@@ -1798,7 +1833,7 @@ class EstateBuilder:
             regions = const.PROVIDER_REGIONS[provider]
             for n in range(per_scope):
                 resource_type, service_name, service_category, sku_id, unit, list_price = services[n % len(services)]
-                region_id, region_name = regions[n % len(regions)]
+                region_id, region_name = regions[_region_index(provider, services, n, len(regions))]
                 res_name = off_standard_name(f"{resource_type}-{n:04d}", name_rng)
                 ident = self._path(f"{provider}/{scope_id}/{resource_type}/{n:04d}", provider)
                 tags = tuple((k, f"{k}-{scope_id}") for k in const.STANDARD_TAG_KEYS)
@@ -2611,6 +2646,136 @@ class EstateBuilder:
             )
         return discos
 
+    def _build_azure_reservations(self, scoped: list[_ScopedResource]) -> list[AzureReservation]:
+        """One ``Microsoft.Capacity`` reservation per Azure subscription and VM SKU.
+
+        It reserves the subscription's virtual machines of that SKU (``quantity`` is their
+        count) from the first day of the window, for a term picked from the documented
+        ``P1Y|P3Y|P5Y`` by the hash of the reservation id (``model/commitments.py``).
+        """
+        vms: dict[tuple[str, str], int] = {}
+        for sr in scoped:
+            if sr.provider == SCOPE_PROVIDER_AZURE and sr.resource.resource_type == "virtual_machine":
+                key = (sr.resource.parent_scope_id, sr.resource.sku_id)
+                vms[key] = vms.get(key, 0) + 1
+        start = self.clock.sim_start
+        reservations: list[AzureReservation] = []
+        for (scope_id, sku_id), quantity in sorted(vms.items()):
+            order_uuid = self.identity.uuid_for(f"azure-reservation-order/{scope_id}/{sku_id}")
+            reservation_uuid = self.identity.uuid_for(f"azure-reservation/{scope_id}/{sku_id}")
+            years = AZURE_RESERVATION_TERMS[hashlib.sha256(reservation_uuid.encode()).digest()[0] % len(AZURE_RESERVATION_TERMS)]
+            term = f"P{years}Y"
+            try:
+                expiry = start.replace(year=start.year + years)
+            except ValueError:  # Feb 29 -> Feb 28
+                expiry = start.replace(year=start.year + years, day=28)
+            reservations.append(
+                AzureReservation(
+                    order_uuid=order_uuid,
+                    reservation_uuid=reservation_uuid,
+                    scope_id=scope_id,
+                    sku_id=sku_id,
+                    term=term,
+                    quantity=quantity,
+                    effective_date=start,
+                    expiry_date=expiry,
+                )
+            )
+        return reservations
+
+    def _build_eks_nodegroup_profiles(
+        self, scoped: list[_ScopedResource], profiles: list[InstanceProfile]
+    ) -> list[EksNodegroupProfile]:
+        """O node group de cada cluster EKS: as instancias EC2 da mesma conta e regiao.
+
+        Sem instancia na conta/regiao nao ha perfil (o estado nao afirma node group).
+        """
+        tipos: dict[tuple[str, str], list[str]] = {}
+        por_recurso = {perfil.resource_uuid: perfil for perfil in profiles}
+        for sr in scoped:
+            perfil = por_recurso.get(sr.resource.identity.uuid)
+            if sr.provider == "aws" and sr.resource.resource_type == "ec2_instance" and perfil is not None:
+                tipos.setdefault((sr.resource.parent_scope_id, sr.resource.region_id), []).append(
+                    perfil.instance_type or ""
+                )
+        grupos: list[EksNodegroupProfile] = []
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            if sr.provider != "aws" or sr.resource.resource_type != "eks_cluster":
+                continue
+            membros = tipos.get((sr.resource.parent_scope_id, sr.resource.region_id), [])
+            distintos = tuple(sorted({tipo for tipo in membros if tipo}))
+            if not distintos:
+                continue
+            grupos.append(
+                EksNodegroupProfile(
+                    resource_uuid=sr.resource.identity.uuid, instance_types=distintos, size=len(membros)
+                )
+            )
+        return grupos
+
+    def _build_sql_profiles(self, scoped: list[_ScopedResource]) -> list[SqlInstanceProfile]:
+        """Motor/versao e tier de cada ``cloud_sql`` (``model/service_config.py``)."""
+        perfis: list[SqlInstanceProfile] = []
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            if sr.provider != SCOPE_PROVIDER_GCP or sr.resource.resource_type != "cloud_sql":
+                continue
+            digest = hashlib.sha256(f"sql-profile:{sr.resource.identity.uuid}".encode()).digest()
+            perfis.append(
+                SqlInstanceProfile(
+                    resource_uuid=sr.resource.identity.uuid,
+                    provider=sr.provider,
+                    database_version=SQL_DATABASE_VERSIONS[digest[0] % len(SQL_DATABASE_VERSIONS)],
+                    tier=SQL_TIERS[digest[1] % len(SQL_TIERS)],
+                )
+            )
+        return perfis
+
+    def _build_public_ip_profiles(
+        self, scoped: list[_ScopedResource], profiles: list[InstanceProfile]
+    ) -> list[PublicIpProfile]:
+        """O endereco de cada ``public_ip`` da Azure e a VM a que esta ligado.
+
+        Mesma derivacao do disco: so VMs da MESMA assinatura e regiao sao candidatas (o IP
+        publico se liga a interface de uma VM da propria regiao), a escolha sai do hash do uuid
+        do IP, e um IP em cada ``PUBLIC_IP_UNATTACHED_ONE_IN`` fica sem ligacao. O endereco e
+        derivado do mesmo hash dentro de 198.18.0.0/15, o bloco de teste de benchmark (RFC 2544)
+        que nunca e roteado, e por isso nao colide com um endereco real.
+        """
+        perfil_por_recurso = {perfil.resource_uuid for perfil in profiles}
+        vms: dict[tuple[str, str], list[str]] = {}
+        for sr in scoped:
+            if (
+                sr.provider == SCOPE_PROVIDER_AZURE
+                and sr.resource.resource_type == "virtual_machine"
+                and sr.resource.identity.uuid in perfil_por_recurso
+            ):
+                vms.setdefault((sr.resource.parent_scope_id, sr.resource.region_id), []).append(
+                    sr.resource.identity.uuid
+                )
+        ips: list[PublicIpProfile] = []
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            if sr.provider != SCOPE_PROVIDER_AZURE or sr.resource.resource_type != "public_ip":
+                continue
+            uuid = sr.resource.identity.uuid
+            candidatas = sorted(vms.get((sr.resource.parent_scope_id, sr.resource.region_id), []))
+            if not candidatas:
+                continue
+            digest = hashlib.sha256(f"public-ip:{uuid}".encode()).digest()
+            host = int.from_bytes(digest[0:3], "big") % (2**17 - 2) + 1  # 198.18.0.0/15: 2**17 hosts
+            ips.append(
+                PublicIpProfile(
+                    resource_uuid=uuid,
+                    provider=sr.provider,
+                    address=f"198.{18 + (host >> 8 >> 8)}.{(host >> 8) & 255}.{host & 255}",
+                    instance_uuid=(
+                        candidatas[int.from_bytes(digest[4:8], "big") % len(candidatas)]
+                        if digest[3] % PUBLIC_IP_UNATTACHED_ONE_IN != 0
+                        else None
+                    ),
+                )
+            )
+        return ips
+
     def _arm_prefix(self, segment: NetworkSegment) -> str:
         """Prefixo ARM com o GUID da assinatura -- nunca o rotulo do escopo.
 
@@ -2802,6 +2967,10 @@ class EstateBuilder:
         network_segments, network_interfaces, network_flows = self._build_network(scoped)
         instance_profiles = self._build_instance_profiles(scoped, network_interfaces, network_segments)
         disk_profiles = self._build_disk_profiles(scoped, instance_profiles)
+        public_ip_profiles = self._build_public_ip_profiles(scoped, instance_profiles)
+        sql_profiles = self._build_sql_profiles(scoped)
+        eks_nodegroup_profiles = self._build_eks_nodegroup_profiles(scoped, instance_profiles)
+        azure_reservations = self._build_azure_reservations(scoped)
         aws_security_groups = _aws_security_groups(
             [item.resource for item in scoped], network_segments
         )
@@ -2870,6 +3039,10 @@ class EstateBuilder:
             azure_defender_assessments=azure_defender_assessments,
             azure_policy_assignments=azure_policy_assignments,
             disk_profiles=tuple(disk_profiles),
+            public_ip_profiles=tuple(public_ip_profiles),
+            sql_profiles=tuple(sql_profiles),
+            eks_nodegroup_profiles=tuple(eks_nodegroup_profiles),
+            azure_reservations=tuple(azure_reservations),
         )
 
 

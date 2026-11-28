@@ -36,6 +36,7 @@ from azure_sim.exporter.blob_writer import AzuriteBlobWriter, BlobWriter
 from azure_sim.exporter.runner import run_export
 from azure_sim.projections.cost_query import project_cost_query, query_result
 from azure_sim.projections.prices import project_price_sheet
+from azure_sim.projections.reservations import project_reservations
 
 router = APIRouter()
 
@@ -52,7 +53,9 @@ _QUERY_API_VERSIONS: frozenset[str] = frozenset(
 _EXPORTS_API_VERSIONS: frozenset[str] = frozenset({"2023-07-01-preview", "2023-08-01"})
 _BUDGETS_API_VERSIONS: frozenset[str] = frozenset({"2023-11-01", "2024-08-01"})
 _PRICESHEET_API_VERSIONS: frozenset[str] = frozenset({"2023-11-01", "2024-08-01"})
-_RESERVATIONS_API_VERSIONS: frozenset[str] = frozenset({"2023-03-01", "2024-08-01"})
+# 2022-11-01 is the api-version the consumer pins (``providers/azure/commitments.py``), the stable
+# version of the ``Microsoft.Capacity`` reservations reference.
+_RESERVATIONS_API_VERSIONS: frozenset[str] = frozenset({"2022-11-01", "2023-03-01", "2024-08-01"})
 
 # Cost Management continuation uses the $skipToken field name (§5.2).
 _TOKEN_FIELD = "$skipToken"  # noqa: S105 - a paging field name, not a credential
@@ -403,30 +406,18 @@ async def price_sheet(request: Request, scope: str = "") -> dict[str, Any]:
 # --- Reservations summaries/details -------------------------------------------
 
 
-def _reservation_rows(estate: Any) -> list[dict[str, Any]]:
-    """Project commitments into reservation summary rows (Used/Unused, C05/C16)."""
-    rows: list[dict[str, Any]] = []
-    for commitment in estate.commitments:
-        rows.append(
-            {
-                "reservationId": commitment.identity.uuid,
-                "kind": commitment.kind,
-                "scopeId": commitment.scope_id,
-                # Native CommitmentDiscountStatus (Used|Unused) — a native input.
-                "usageStatus": commitment.status,
-                "committedAmount": float(commitment.committed_amount),
-            }
-        )
-    return sorted(rows, key=lambda row: str(row["reservationId"]))
-
-
 @router.get("/providers/Microsoft.Capacity/reservations")
 async def list_reservations(request: Request) -> dict[str, Any]:
-    """Return reservation summaries from estate commitments (native Used/Unused)."""
+    """Return the ARM ``ReservationsListResult`` of the estate's Azure reservations.
+
+    The rows are ``ReservationResponse`` (``projections/reservations.py``), the shape the
+    consumer's commitment mapper reads. The estate's Savings Plan ``Commitment`` (Used/Unused) is
+    a different instrument and is NOT served here as a reservation.
+    """
     require_api_version(request, _RESERVATIONS_API_VERSIONS)
     estate = get_estate(request)
     settings = get_settings(request)
-    rows: list[object] = list(_reservation_rows(estate))
+    rows: list[object] = list(project_reservations(estate))
     page_rows, next_link = page_rows_and_link(
         rows, page_size=settings.api_page_size, request_url=str(request.url), token_field=_TOKEN_FIELD
     )

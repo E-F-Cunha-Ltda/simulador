@@ -140,6 +140,11 @@ def _check_attachment_integrity(estate: CanonicalEstate, ids: frozenset[str]) ->
         if resource is None:
             raise IntegrityError(f"orphan disk profile -> {disk.resource_uuid!r}")
         _check_attachment_target(by_uuid, profile_uuids, resource, disk.instance_uuid, "disk profile")
+    for ip in estate.public_ip_profiles:
+        resource = by_uuid.get(ip.resource_uuid)
+        if resource is None:
+            raise IntegrityError(f"orphan public ip profile -> {ip.resource_uuid!r}")
+        _check_attachment_target(by_uuid, profile_uuids, resource, ip.instance_uuid, "public ip profile")
 
 
 def _check_attachment_target(

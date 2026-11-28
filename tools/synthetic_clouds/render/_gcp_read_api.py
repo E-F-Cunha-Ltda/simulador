@@ -9,9 +9,10 @@ estate's ``DiskProfile`` (``model/attachment.py``): the capacity, and the instan
 attached to -- which also fixes the disk's zone, because a disk attaches only inside its own zone.
 A disk with no profile gets neither, and an absent ``users`` is the estate's silence, not a claim
 that the disk is unattached; a profile with no instance gets ``sizeGb`` and no ``users``, which is
-how the API itself lists a disk nobody uses. What the consumer reads and the estate lacks
-(``DatabaseInstance.databaseVersion``, ``settings.tier``) is ``unverified`` in the spec and absent
-here.
+how the API itself lists a disk nobody uses. ``DatabaseInstance.databaseVersion`` and
+``settings.tier`` come from the estate's ``SqlInstanceProfile`` (closed sets of documented values,
+chosen by the hash of the instance uuid); the other ``settings`` members are ``unverified`` in the
+spec and absent here.
 
 Official pages consulted 2026-11-28 (documentation, not the discovery endpoints):
 https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList,
@@ -26,6 +27,7 @@ from typing import Any
 from tools.synthetic_clouds.model.attachment import DiskProfile
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.service_config import SqlInstanceProfile
 
 PROVIDER = "gcp"
 DISK = "persistent_disk"
@@ -126,20 +128,31 @@ def aggregated_disks(estate: CanonicalEstate, project_id: str) -> dict[str, Any]
     }
 
 
-def sql_instance_row(resource: Resource) -> dict[str, Any]:
-    """One ``DatabaseInstance`` of an estate ``cloud_sql``."""
-    return {
+def sql_instance_row(resource: Resource, profile: SqlInstanceProfile | None = None) -> dict[str, Any]:
+    """One ``DatabaseInstance`` of an estate ``cloud_sql``.
+
+    ``databaseVersion`` and ``settings.tier`` come from the estate's ``SqlInstanceProfile``
+    (``model/service_config.py``); an instance with no profile states neither.
+    """
+    row: dict[str, Any] = {
         "kind": SQL_INSTANCE_KIND,
         "name": resource.resource_name,
         "project": resource.parent_scope_id,
         "region": resource.region_id,
         "state": SQL_STATE_RUNNABLE,
     }
+    if profile is not None:
+        row["databaseVersion"] = profile.database_version
+        row["settings"] = {"tier": profile.tier}
+    return row
 
 
 def sql_instances_list(estate: CanonicalEstate, project_id: str) -> dict[str, Any]:
     """``instances.list`` of one project (``InstancesListResponse``)."""
+    profiles = {profile.resource_uuid: profile for profile in estate.sql_profiles}
     return {
         "kind": SQL_INSTANCES_LIST_KIND,
-        "items": [sql_instance_row(r) for r in resources_of(estate, CLOUD_SQL, project_id)],
+        "items": [
+            sql_instance_row(r, profiles.get(r.identity.uuid)) for r in resources_of(estate, CLOUD_SQL, project_id)
+        ],
     }

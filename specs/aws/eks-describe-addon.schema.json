@@ -73,6 +73,15 @@
           "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Addon.html",
           "status": "verified",
           "scope": "addon"
+        },
+        {
+          "name": "addonVersion",
+          "type": "string",
+          "required": false,
+          "description": "A versao do add-on (major.minor.patch-eksbuild.N). O artefato carrega a versao mais recente que a pagina de cada add-on publica para a versao do Kubernetes do cluster.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Addon.html",
+          "status": "verified",
+          "scope": "addon"
         }
       ]
     }
@@ -80,68 +89,63 @@
   "unverified": [
     {
       "field": "addonArn",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
-    },
-    {
-      "field": "addonVersion",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "configurationValues",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "createdAt",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "health",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "marketplaceInformation",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "modifiedAt",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "namespaceConfig",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "owner",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "podIdentityAssociations",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "publisher",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     },
     {
       "field": "serviceAccountRoleArn",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O estado nao liga nenhuma role IAM a um service account de add-on (nao ha IRSA nem Pod Identity no modelo): ausente e a afirmacao documentada de 'nenhuma role vinculada', e o default vazio do consumidor coincide com ela. Nao e emitido um ARN que nenhuma role do estado sustenta.",
+      "reason_en": "The estate binds no IAM role to an add-on service account (the model has no IRSA or Pod Identity): absent is the documented statement of 'no role bound', and the consumer's empty default agrees with it. No ARN is emitted that no estate role backs."
     },
     {
       "field": "tags",
-      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338).",
-      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338)."
+      "reason": "O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338).",
+      "reason_en": "The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338)."
     }
   ]
 }

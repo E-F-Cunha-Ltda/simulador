@@ -28,11 +28,27 @@ from tools.synthetic_clouds.model.iam import AwsIamUser
 from tools.synthetic_clouds.model.identity import aws_resource_id
 from tools.synthetic_clouds.model.network import NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.service_config import EksNodegroupProfile
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
 
 PROVIDER = "aws"
 EKS_CLUSTER_TYPE = "eks_cluster"
 EKS_STATUS_ACTIVE = "ACTIVE"
+#: The Kubernetes version every estate cluster runs. 1.31 is the oldest version the three managed
+#: add-on pages still list, which is what makes an add-on version publishable for it.
+EKS_KUBERNETES_VERSION = "1.31"
+#: Latest add-on version each add-on page publishes for ``EKS_KUBERNETES_VERSION`` (pages consulted
+#: 2026-11-28, "latest version of the Amazon EKS add-on type for each Kubernetes version"):
+#: https://docs.aws.amazon.com/eks/latest/userguide/managing-vpc-cni.html,
+#: https://docs.aws.amazon.com/eks/latest/userguide/managing-kube-proxy.html and
+#: https://docs.aws.amazon.com/eks/latest/userguide/managing-coredns.html
+EKS_ADDON_VERSIONS: dict[str, str] = {
+    "vpc-cni": "v1.23.2-eksbuild.12",
+    "kube-proxy": "v1.31.14-eksbuild.76",
+    "coredns": "v1.11.4-eksbuild.104",
+}
+#: ``capacityType`` of a node group the estate prices on demand (no Spot pricing is modelled).
+EKS_CAPACITY_TYPE = "ON_DEMAND"
 #: The managed add-ons AWS installs on every EKS cluster (same fact as the emulator's list).
 EKS_DEFAULT_ADDONS: tuple[str, ...] = ("vpc-cni", "kube-proxy", "coredns")
 NODE_GROUP_SUFFIX = "ng"
@@ -116,12 +132,23 @@ def segments_by_resource(estate: CanonicalEstate) -> dict[str, NetworkSegment]:
     }
 
 
-def nodegroup_record(cluster: Resource, segment: NetworkSegment | None = None) -> dict[str, Any]:
+def nodegroup_record(
+    cluster: Resource,
+    segment: NetworkSegment | None = None,
+    profile: EksNodegroupProfile | None = None,
+) -> dict[str, Any]:
     """The ``Nodegroup`` members ``DescribeNodegroup`` returns for the cluster's node group.
 
     ``subnets`` is the subnet of the cluster's own network segment: the node group the emulator
     derives hangs off that cluster, so it runs where the cluster's interface sits. Without a
     segment the member is absent.
+
+    With an ``EksNodegroupProfile`` (the EC2 instances of the cluster's account and region):
+    ``instanceTypes`` are their distinct types, ``scalingConfig`` is the fixed size they make
+    (``minSize = maxSize = desiredSize``: the estate models no autoscaling), ``capacityType`` is
+    ``ON_DEMAND`` (the estate models no Spot pricing) and ``nodeRole`` is the IAM role ARN derived
+    from the cluster id the same way the cluster's ``roleArn`` is. ``diskSize`` and ``amiType``
+    stay out (see the spec's ``unverified``).
     """
     record: dict[str, Any] = {
         "clusterName": cluster.resource_name,
@@ -130,12 +157,35 @@ def nodegroup_record(cluster: Resource, segment: NetworkSegment | None = None) -
     }
     if segment is not None:
         record["subnets"] = [segment.subnet_id]
+    if profile is not None:
+        record["instanceTypes"] = list(profile.instance_types)
+        record["scalingConfig"] = {"minSize": profile.size, "maxSize": profile.size, "desiredSize": profile.size}
+        record["capacityType"] = EKS_CAPACITY_TYPE
+        record["nodeRole"] = (
+            f"arn:aws:iam::{cluster.parent_scope_id}:role/"
+            f"{aws_resource_id(cluster.resource_type, cluster.identity.uuid)}-node-role"
+        )
     return record
 
 
+def nodegroup_profiles(estate: CanonicalEstate) -> dict[str, EksNodegroupProfile]:
+    """Map the cluster ``resource_uuid`` -> its node group profile."""
+    return {profile.resource_uuid: profile for profile in estate.eks_nodegroup_profiles}
+
+
 def addon_record(cluster: Resource, addon: str) -> dict[str, Any]:
-    """The ``Addon`` members ``DescribeAddon`` returns for one managed add-on."""
-    return {"addonName": addon, "clusterName": cluster.resource_name, "status": EKS_STATUS_ACTIVE}
+    """The ``Addon`` members ``DescribeAddon`` returns for one managed add-on.
+
+    ``addonVersion`` is the latest version the add-on's own documentation page lists for the
+    cluster's Kubernetes version (``EKS_ADDON_VERSIONS``). ``serviceAccountRoleArn`` is absent:
+    the estate binds no role to an add-on service account.
+    """
+    return {
+        "addonName": addon,
+        "clusterName": cluster.resource_name,
+        "status": EKS_STATUS_ACTIVE,
+        "addonVersion": EKS_ADDON_VERSIONS[addon],
+    }
 
 
 # --- Savings Plans -----------------------------------------------------------

@@ -36,7 +36,7 @@ topology, no attachment and no rule. So:
   identity: a random or clock-derived choice would make two calls about the same resource
   disagree, and FinOps correlates those answers across a scan.
 * A field that asserts a **relation to a resource the estate does not link** is omitted:
-  ``Attachments`` on a volume, ``AllocationId``/``PublicIp`` of a NAT gateway address,
+  ``AllocationId``/``PublicIp`` of a NAT gateway address,
   ``AssociationId`` and ``InstanceId`` on an address. Each would be an invented attachment.
 * A relation the estate DOES carry is emitted, from the relation and not from a hash:
   ``VpcId``/``SubnetId`` on an instance and a NAT gateway come from the network segment of
@@ -70,11 +70,10 @@ Three consequences of the model, stated because a reader will meet them:
   account would have produced, even though one endpoint serves every account. The ARN
   remains the value that carries the account as well, and :mod:`aws_sim.arns` builds it from
   that same id.
-* Every volume reports ``State: available`` and no ``Attachments``. The estate cannot link a
-  volume to an instance: it places each resource type in ONE region per account (volumes in
-  ``us-west-2``, instances in ``us-east-1``), and EBS only attaches inside an Availability
-  Zone, so any attachment would be one AWS does not allow. The absence is the estate's
-  silence (``model/attachment.py``), not a claim that the volume is idle.
+* A volume carries ``Attachments`` from the estate's ``DiskProfile`` (``model/attachment.py``): the
+  instance of the SAME account and region (the estate places volumes WITH instances, since EBS
+  only attaches inside an Availability Zone). Attached = ``in-use`` + one attachment; a profile
+  with no instance = ``available``, which IS the claim that the volume is idle.
 * ``DescribeRouteTables`` answers nothing at all: the estate has no route-table resource,
   and a route table invented to point at a NAT gateway would hand
   ``_collect_nat_gateway`` a fabricated dependency graph to report as fact.
@@ -86,6 +85,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
+from tools.synthetic_clouds.model.attachment import DiskProfile
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.network import AwsSecurityGroup, NetworkInterface, NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
@@ -119,6 +119,10 @@ CONNECTIVITY_TYPES: tuple[str, ...] = ("public", "private")
 #: EC2's own state vocabulary. The estate is a running baseline, so these are the "live"
 #: members of each set: a resource the estate bills for exists, and that is all it says.
 VOLUME_STATE = "available"
+#: ``VolumeState`` of a volume with an attachment, and ``VolumeAttachmentState`` of that attachment
+#: (the enums of the DescribeVolumes reference).
+VOLUME_IN_USE_STATE = "in-use"
+VOLUME_ATTACHMENT_STATE = "attached"
 VPC_STATE = "available"
 NAT_GATEWAY_STATE = "available"
 INSTANCE_TENANCY = "default"
@@ -273,17 +277,43 @@ def _reservation(resource: Resource, instance: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def _volume(resource: Resource, created: datetime | None) -> dict[str, Any]:
-    """One ``Volumes`` entry for an estate EBS volume."""
+def _volume(
+    resource: Resource,
+    created: datetime | None,
+    profile: DiskProfile | None = None,
+    instance: Resource | None = None,
+) -> dict[str, Any]:
+    """One ``Volumes`` entry for an estate EBS volume.
+
+    With a ``DiskProfile`` the size is the estate's and the attachment is its relation: an
+    attached volume is ``in-use`` and carries ``Attachments[]`` (``InstanceId``, ``State``,
+    ``VolumeId``, the members the API reference documents), an unattached one is ``available``
+    with no attachment. Without a profile the volume keeps the catalog size and ``available``
+    and says nothing about attachment. ``Device`` and ``AttachTime`` stay out: the estate has
+    neither.
+    """
+    volume_id = ids.resource_id(resource)
+    size = VOLUME_SIZES_GB[_bucket(f"{resource.identity.uuid}:size", len(VOLUME_SIZES_GB))]
+    if profile is not None and profile.size_gb is not None:
+        size = profile.size_gb
     row: dict[str, Any] = {
-        "VolumeId": ids.resource_id(resource),
+        "VolumeId": volume_id,
         "VolumeType": VOLUME_TYPES_BY_SKU[resource.sku_id],
-        "Size": VOLUME_SIZES_GB[_bucket(f"{resource.identity.uuid}:size", len(VOLUME_SIZES_GB))],
+        "Size": size,
         "State": VOLUME_STATE,
         "AvailabilityZone": _availability_zone(resource),
         "Encrypted": True,
         "Tags": _tag_set(resource),
     }
+    if instance is not None:
+        row["State"] = VOLUME_IN_USE_STATE
+        row["Attachments"] = [
+            {
+                "InstanceId": ids.resource_id(instance),
+                "State": VOLUME_ATTACHMENT_STATE,
+                "VolumeId": volume_id,
+            }
+        ]
     if created is not None:
         row["CreateTime"] = created
     return row
@@ -414,9 +444,21 @@ def volumes(
 ) -> tuple[dict[str, Any], ...]:
     """Every EBS volume the estate carries, ordered by volume id."""
     created = scope.first_charge(estate)
+    profiles = {profile.resource_uuid: profile for profile in estate.disk_profiles}
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
     selection = _selection(volume_ids)
+
+    def _instance_of(resource: Resource) -> Resource | None:
+        profile = profiles.get(resource.identity.uuid)
+        return None if profile is None or profile.instance_uuid is None else by_uuid[profile.instance_uuid]
+
     return tuple(
-        _volume(resource, created.get(resource.identity.uuid))
+        _volume(
+            resource,
+            created.get(resource.identity.uuid),
+            profiles.get(resource.identity.uuid),
+            _instance_of(resource),
+        )
         for resource in _of_type(estate, VOLUME)
         if _kept(selection, ids.resource_id(resource))
     )

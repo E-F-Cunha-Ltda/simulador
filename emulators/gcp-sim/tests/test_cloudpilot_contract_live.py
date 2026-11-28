@@ -56,13 +56,19 @@ def _logging(client: Any) -> dict[str, Any]:
     return client.post("/v2/entries:list", headers=_AUTH, json={"resourceNames": [f"projects/{_project(client)}"]}).json()  # type: ignore[no-any-return]
 
 
+def _attached_disks(client: Any) -> dict[str, Any]:
+    """The aggregated disk list narrowed to disks the estate attaches (the consumer reads ``users``)."""
+    disks = _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")(client)["value"]
+    return {"value": [disk for disk in disks if disk.get("users")]}
+
+
 _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
-    (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb"), pins=("size_gb", "users")), _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")),
+    (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb", "users"), pins=("size_gb", "users")), _attached_disks),
     (Contract("gcp-compute-addresses", "value", empty=True, pins=("aggregated_list",)), _aggregated("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
     (Contract("gcp-compute-global-addresses", "items", empty=True, pins=("GlobalAddresses",)), _get("/compute/v1/projects/{p}/global/addresses")),
-    (Contract("gcp-sqladmin", "items", ("name", "state", "region"), absent=("databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
+    (Contract("gcp-sqladmin", "items", ("name", "state", "region", "databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
     (Contract("gcp-storage-buckets", "items", ("name", "location", "storageClass", "labels"), pins=("location", "storage_class")), _get("/storage/v1/b?project={p}")),
     (Contract("gcp-functions", "functions", ("name", "status", "labels"), pins=("functions",)), _get("/v1/projects/{p}/locations/-/functions")),
     (Contract("gcp-firewalls", "items", ("name", "direction", "allowed", "sourceRanges", "disabled", "priority"), pins=("source_ranges", "allowed", "direction")), _get("/compute/v1/projects/{p}/global/firewalls")),

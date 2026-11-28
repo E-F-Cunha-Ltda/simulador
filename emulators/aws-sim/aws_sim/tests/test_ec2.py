@@ -217,13 +217,26 @@ def test_describe_volumes_addresses_and_nat_gateways_derive_from_the_estate(api_
     volumes = _parse(client, "DescribeVolumes")["Volumes"]
     expected_volumes = _estate(app, "ebs_volume")
     assert [row["VolumeId"] for row in volumes] == [ids.resource_id(r) for r in expected_volumes]
-    for row in volumes:
+    profiles = {p.resource_uuid: p for p in app.state.estate.disk_profiles}
+    states = set()
+    for row, resource in zip(volumes, expected_volumes, strict=True):
         assert row["VolumeType"] == "gp3", "read out of the SKU"
-        assert row["Size"] > 0
-        assert row["State"] == "available"
+        assert row["Size"] == profiles[resource.identity.uuid].size_gb
         assert row["Encrypted"] is True
-        assert "Attachments" not in row, "the estate links a volume to nothing"
         assert isinstance(row["CreateTime"], datetime)
+        instance_uuid = profiles[resource.identity.uuid].instance_uuid
+        if instance_uuid is None:
+            assert row["State"] == "available"
+            assert "Attachments" not in row, "a profile with no instance IS the idle claim"
+        else:
+            instance = next(r for r in _estate(app, "ec2_instance") if r.identity.uuid == instance_uuid)
+            assert row["State"] == "in-use"
+            assert row["Attachments"] == [
+                {"InstanceId": ids.resource_id(instance), "State": "attached", "VolumeId": row["VolumeId"]}
+            ]
+            assert (instance.parent_scope_id, instance.region_id) == (resource.parent_scope_id, resource.region_id)
+        states.add(row["State"])
+    assert states == {"available", "in-use"}, "both states are exercised"
 
     # ``DescribeVolumes`` with ``VolumeIds`` is how the waste executor asks about one volume.
     named = ids.resource_id(expected_volumes[0])

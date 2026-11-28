@@ -86,6 +86,12 @@ def ctx(api_client: Any) -> Ctx:
 # --- request builders (one per row; the first useful answer the estate serves) ---------------
 
 
+def _attached_volumes(c: Ctx) -> dict[str, Any]:
+    """DescribeVolumes narrowed to the volumes the estate attaches (the consumer reads ``Attachments``)."""
+    volumes = c.call("ec2", "DescribeVolumes")["Volumes"]
+    return {"Volumes": [volume for volume in volumes if volume.get("Attachments")]}
+
+
 def _vpc_attribute(c: Ctx) -> dict[str, Any]:
     vpc = c.call("ec2", "DescribeVpcs")["Vpcs"][0]["VpcId"]
     return c.call("ec2", "DescribeVpcAttribute", VpcId=vpc, Attribute="enableDnsSupport")
@@ -274,7 +280,7 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-vpc-attribute", "", ("VpcId", "EnableDnsSupport")), _vpc_attribute),
     (Contract("aws-ec2-security-groups", "SecurityGroups", ("GroupId", "GroupName", "Description", "VpcId")), lambda c: c.call("ec2", "DescribeSecurityGroups")),
     (Contract("aws-ec2-addresses", "Addresses", ("AllocationId", "PublicIp", "Domain")), lambda c: c.call("ec2", "DescribeAddresses")),
-    (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted"), absent=("Attachments",)), lambda c: c.call("ec2", "DescribeVolumes")),
+    (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted", "Attachments")), _attached_volumes),
     (Contract("aws-ec2-nat-gateways", "NatGateways", ("NatGatewayId", "State", "VpcId", "SubnetId", "NatGatewayAddresses"), absent=("NatGatewayAddresses.AllocationId", "NatGatewayAddresses.PublicIp"), pins=("VpcId", "SubnetId", "NatGatewayAddresses", "AllocationId", "PublicIp", "PrivateIp")), lambda c: c.call("ec2", "DescribeNatGateways")),
     (Contract("aws-ec2-route-tables", "RouteTables", empty=True), lambda c: c.call("ec2", "DescribeRouteTables")),
     (Contract("aws-ec2-instance-status", "InstanceStatuses", ("InstanceId",)), lambda c: c.call("ec2", "DescribeInstanceStatus")),
@@ -290,8 +296,8 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-elbv2-load-balancers", "LoadBalancers", ("LoadBalancerArn", "LoadBalancerName", "Type", "Scheme", "DNSName", "State", "AvailabilityZones", "VpcId")), lambda c: c.call("elbv2", "DescribeLoadBalancers")),
     (Contract("aws-elbv2-tags", "TagDescriptions", ("ResourceArn", "Tags")), _elb_tags),
     (Contract("aws-eks-clusters", "cluster", ("name", "arn", "endpoint", "version", "status")), _eks_cluster),
-    (Contract("aws-eks-nodegroup", "nodegroup", ("nodegroupName", "clusterName", "status", "subnets"), absent=("scalingConfig", "nodeRole", "instanceTypes", "capacityType", "diskSize", "amiType")), _eks_nodegroup),
-    (Contract("aws-eks-addon", "addon", ("addonName", "clusterName", "status"), absent=("addonVersion", "serviceAccountRoleArn")), _eks_addon),
+    (Contract("aws-eks-nodegroup", "nodegroup", ("nodegroupName", "clusterName", "status", "subnets", "scalingConfig", "nodeRole", "instanceTypes", "capacityType"), absent=("diskSize", "amiType")), _eks_nodegroup),
+    (Contract("aws-eks-addon", "addon", ("addonName", "clusterName", "status", "addonVersion"), pins=("addonVersion", "serviceAccountRoleArn")), _eks_addon),
     (Contract("aws-iam-credential-report", "", ("Content",)), _credential_report),
     (Contract("aws-iam-list-users", "Users", ("UserName", "Arn")), lambda c: c.call("iam", "ListUsers", _iam_account(c))),
     (Contract("aws-iam-login-profile", "LoginProfile", ("UserName",)), _login_profile),

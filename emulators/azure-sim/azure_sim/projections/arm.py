@@ -56,6 +56,9 @@ PROVISIONING_SUCCEEDED = "Succeeded"
 #: all built from these strings, so a caller holding one can resolve the others.
 VIRTUAL_MACHINE_TYPE = "Microsoft.Compute/virtualMachines"
 DISK_TYPE = "Microsoft.Compute/disks"
+#: Not in ``ARM_TYPES``: ``resource_id_for`` keeps answering ``None`` for a public IP (no other
+#: projection, inventory or metric, names it), and only the ``publicIPAddresses`` list builds it.
+PUBLIC_IP_TYPE = "Microsoft.Network/publicIPAddresses"
 MANAGED_CLUSTER_TYPE = "Microsoft.ContainerService/managedClusters"
 SQL_SERVER_TYPE = "Microsoft.Sql/servers"
 SQL_DATABASE_TYPE = "Microsoft.Sql/servers/databases"

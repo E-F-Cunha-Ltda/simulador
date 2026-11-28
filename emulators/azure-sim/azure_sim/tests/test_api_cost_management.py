@@ -6,6 +6,8 @@ Price Sheet / Reservations shapes, unknown api-version -> 400 Azure envelope.
 
 from __future__ import annotations
 
+import pytest
+
 _QUERY_VERSION = "2024-08-01"
 _EXPORTS_VERSION = "2023-08-01"
 _BUDGETS_VERSION = "2024-08-01"
@@ -89,14 +91,30 @@ def test_pricesheet_shape(api_client) -> None:
     assert "pricesheets" in resp.json()["properties"]
 
 
-def test_reservations_shape_and_native_status(api_client) -> None:
-    client, _ = api_client
-    resp = client.get(
-        f"/providers/Microsoft.Capacity/reservations?api-version={_RESERVATIONS_VERSION}"
-    )
+@pytest.mark.parametrize("version", ["2022-11-01", _RESERVATIONS_VERSION])
+def test_reservations_are_arm_reservation_responses(api_client, version: str) -> None:
+    client, app = api_client
+    resp = client.get(f"/providers/Microsoft.Capacity/reservations?api-version={version}")
     assert resp.status_code == 200
-    body = resp.json()
-    assert "value" in body
-    for row in body["value"]:
-        # Native CommitmentDiscountStatus is Used|Unused (never a computed verdict).
-        assert row["usageStatus"] in {"Used", "Unused"}
+    rows = resp.json()["value"]
+    estate = app.state.estate
+    assert rows and len(rows) == len(estate.azure_reservations)
+    by_order = {r.order_uuid: r for r in estate.azure_reservations}
+    for row in rows:
+        order, _, reservation = row["name"].partition("/")
+        record = by_order[order]
+        assert reservation == record.reservation_uuid
+        assert row["id"] == f"/providers/Microsoft.Capacity/reservationOrders/{order}/reservations/{reservation}"
+        assert row["type"] == "Microsoft.Capacity/reservationOrders/reservations"
+        assert row["kind"] == "Microsoft.Compute"
+        assert row["sku"] == {"name": "Standard_D2s_v5"}
+        props = row["properties"]
+        assert props["reservedResourceType"] == "VirtualMachines"
+        assert props["appliedScopeType"] == "Single"
+        assert props["appliedScopeProperties"]["subscriptionId"].startswith("/subscriptions/")
+        assert props["quantity"] == record.quantity > 0
+        assert props["term"] == record.term and props["term"] in {"P1Y", "P3Y", "P5Y"}
+        assert props["effectiveDateTime"] < props["expiryDateTime"]
+        assert props["provisioningState"] == "Succeeded"
+        # What the estate does not back stays absent rather than defaulted.
+        assert not {"instanceFlexibility", "utilization", "usageStatus"} & (set(props) | set(row))

@@ -43,7 +43,7 @@
     "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list"
   },
   "armadilhas": {
-    "campos_lidos_sem_fonte": "O consumidor le databaseVersion e settings.tier; o estado nao os carrega e eles ficam em unverified (o consumidor aplica default vazio)."
+    "campos_lidos_sem_fonte": "O consumidor le databaseVersion e settings.tier; ambos vem do SqlInstanceProfile do estado (versao e tier escolhidos de valores documentados pelo hash do uuid da instancia), e ficam fora so os demais membros de settings."
   },
   "sets": [
     {
@@ -118,20 +118,38 @@
           "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
           "status": "verified",
           "scope": "database-instance"
+        },
+        {
+          "name": "databaseVersion",
+          "type": "string",
+          "required": false,
+          "description": "Motor e versao do banco (enum SqlDatabaseVersion, ex.: MYSQL_8_0). Nao muda depois da criacao.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
+        },
+        {
+          "name": "settings",
+          "type": "object",
+          "required": false,
+          "description": "Settings da instancia. O artefato carrega apenas settings.tier (o tier/tipo de maquina, ex.: db-custom-1-3840); os demais membros ficam em unverified.",
+          "source_url": "https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances",
+          "status": "verified",
+          "scope": "database-instance"
         }
       ]
     }
   ],
   "unverified": [
     {
-      "field": "DatabaseInstance.databaseVersion",
-      "reason": "Lido pelo CloudPilot (engine); o estado nao diz o motor/versao da instancia.",
-      "reason_en": "Read by CloudPilot (engine); the estate does not say the instance engine/version."
+      "field": "DatabaseInstance.settings (membros alem de tier)",
+      "reason": "Somente settings.tier tem fonte (SqlInstanceProfile); activationPolicy, availabilityType, dataDiskSizeGb, ipConfiguration, backupConfiguration e os demais membros de Settings nao tem fonte no estado.",
+      "reason_en": "Only settings.tier has a source (SqlInstanceProfile); activationPolicy, availabilityType, dataDiskSizeGb, ipConfiguration, backupConfiguration and the other Settings members have no source in the estate."
     },
     {
-      "field": "DatabaseInstance.settings",
-      "reason": "settings.tier e lido pelo CloudPilot; o SKU do estado (gcp-sql-db-n1-2) nao e um tier publicado e mapeá-lo seria invencao.",
-      "reason_en": "settings.tier is read by CloudPilot; the estate SKU (gcp-sql-db-n1-2) is not a published tier and mapping it would be invention."
+      "field": "DatabaseInstance.databaseVersion (conjunto de valores)",
+      "reason": "O estado escolhe entre MYSQL_5_7, MYSQL_8_0 e MYSQL_8_4, valores do enum SqlDatabaseVersion lidos na pagina em 2026-11-28; a pagina nao diz qual versao cada instancia real roda, e as demais versoes do enum (PostgreSQL, SQL Server) nao foram transcritas.",
+      "reason_en": "The estate picks among MYSQL_5_7, MYSQL_8_0 and MYSQL_8_4, SqlDatabaseVersion enum values read from the page on 2026-11-28; the page does not say which version a real instance runs, and the other enum values (PostgreSQL, SQL Server) were not transcribed."
     },
     {
       "field": "DatabaseInstance.selfLink",

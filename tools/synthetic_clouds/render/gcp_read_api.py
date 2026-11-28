@@ -138,10 +138,12 @@ class GcpSqladminInstancesListRenderer(_ProjectDocumentRenderer):
     top_scope = "instances-list"
     item_scope = "database-instance"
     top_projected = frozenset({"kind", "items"})
-    item_projected = frozenset({"kind", "name", "project", "region", "state"})
+    item_projected = frozenset({"kind", "name", "project", "region", "state", "databaseVersion", "settings"})
     endpoint = "GET https://sqladmin.googleapis.com/sql/v1beta4/projects/{project}/instances"
     derivations = [
         {"field": "state", "reason": "o estado so fatura instancia que existe; RUNNABLE e a leitura do enum documentado para instancia faturada."},
+        {"field": "databaseVersion", "reason": "o SqlInstanceProfile do estado: um valor do enum SqlDatabaseVersion (MYSQL_5_7, MYSQL_8_0, MYSQL_8_4) escolhido pelo hash do uuid da instancia."},
+        {"field": "settings", "reason": "apenas settings.tier, do SqlInstanceProfile (exemplo db-custom-1-3840 da pagina de instances); os demais membros de Settings ficam em unverified."},
     ]
 
     def _document(self, estate: CanonicalEstate, project: str) -> dict[str, Any]:

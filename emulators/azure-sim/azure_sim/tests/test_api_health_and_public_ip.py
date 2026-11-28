@@ -1,8 +1,8 @@
-"""Resource Health, Alerts Management and Public IP reads: the documented envelope, no invented rows.
+"""Resource Health and Alerts Management reads (documented envelope, no invented rows) and the Public IP read.
 
-FEAT-003. The estate carries no health state, no service-health event, no fired alert, and the
-address/attachment of a public IP, so each read answers the published envelope with an empty
-``value`` (see ``api/health.py`` and ``api/network.py`` for the reasoning).
+FEAT-003. The estate carries no health state, no service-health event and no fired alert, so
+those reads answer the published envelope with an empty ``value`` (see ``api/health.py``). The
+public IP read serves the estate's ``PublicIpProfile`` rows (Phase 2 / Block 2).
 """
 from __future__ import annotations
 
@@ -14,9 +14,8 @@ _CASES = (
     (f"{_SUB}/providers/Microsoft.ResourceHealth/availabilityStatuses", "2022-10-01"),
     (f"{_SUB}/providers/Microsoft.ResourceHealth/events", "2022-10-01"),
     (f"{_SUB}/providers/Microsoft.AlertsManagement/alerts", "2019-03-01"),
-    (f"{_SUB}/providers/Microsoft.Network/publicIPAddresses", "2026-03-01"),
-    (f"{_SUB}/providers/Microsoft.Network/publicIPAddresses", "2025-05-01"),
 )
+_PUBLIC_IP = f"{_SUB}/providers/Microsoft.Network/publicIPAddresses"
 
 
 @pytest.mark.parametrize(("path", "version"), _CASES)
@@ -30,7 +29,36 @@ def test_envelope_is_served_with_no_invented_rows(api_client, path: str, version
     assert not body.get("nextLink")
 
 
-@pytest.mark.parametrize("path", sorted({case[0] for case in _CASES}))
+@pytest.mark.parametrize("version", ["2026-03-01", "2025-05-01"])
+def test_public_ips_serve_the_estate_profiles(api_client, version: str) -> None:
+    client, app = api_client
+    resp = client.get(f"{_PUBLIC_IP}?api-version={version}")
+    assert resp.status_code == 200, resp.text
+    rows = resp.json()["value"]
+    estate = app.state.estate
+    profiles = {p.resource_uuid: p for p in estate.public_ip_profiles}
+    nics = {i.resource_uuid: i.interface_id for i in estate.network_interfaces}
+    assert profiles and len(rows) == len(profiles)
+    by_name = {}
+    for resource in estate.resources:
+        if resource.identity.uuid in profiles:
+            by_name.setdefault(resource.resource_name, []).append(resource)
+    bound = unbound = 0
+    for row in rows:
+        assert row["type"] == "Microsoft.Network/publicIPAddresses"
+        props = row["properties"]
+        assert props["ipAddress"].startswith(("198.18.", "198.19."))
+        if "ipConfiguration" in props:
+            bound += 1
+            assert props["ipConfiguration"]["id"].endswith("/ipConfigurations/ipconfig1")
+            assert props["ipConfiguration"]["id"].rsplit("/ipConfigurations/", 1)[0] in set(nics.values())
+        else:
+            unbound += 1
+    assert bound and unbound, "both states are exercised"
+    assert len({row["properties"]["ipAddress"] for row in rows}) == len(rows), "addresses are unique"
+
+
+@pytest.mark.parametrize("path", sorted({case[0] for case in _CASES} | {_PUBLIC_IP}))
 def test_unknown_api_version_is_an_azure_error_envelope(api_client, path: str) -> None:
     client, _app = api_client
     resp = client.get(f"{path}?api-version=1999-01-01")

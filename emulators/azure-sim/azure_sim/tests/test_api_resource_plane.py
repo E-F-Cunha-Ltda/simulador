@@ -180,15 +180,22 @@ def test_compute_disks_serve_the_sku_beside_properties(api_client) -> None:
     rows = resp.json()["value"]
     _assert_azure_rows_of_type(app, rows, "managed_disk")
 
+    vm_ids = {row["id"] for row in client.get(f"{_VM_PATH}?api-version={_VM_VERSION}").json()["value"]}
+    states = set()
     for row in rows:
         assert row["type"] == "Microsoft.Compute/disks"
         assert row["sku"] == {"name": "Premium_LRS", "tier": "Premium"}
         # P10 is the 128 GiB band of Azure's Premium SSD catalogue, read off the SKU.
         assert row["properties"]["diskSizeGB"] == 128
-        # The estate cannot say which VM a disk is on (disks and VMs sit in different regions of
-        # every subscription), so neither the state nor the owner is asserted.
-        assert "diskState" not in row["properties"]
+        # diskState / managedBy are the estate's DiskProfile relation (managedBy is top level).
+        state = row["properties"]["diskState"]
+        states.add(state)
+        if state == "Attached":
+            assert row["managedBy"] in vm_ids
+        else:
+            assert state == "Unattached" and "managedBy" not in row
         assert "managedBy" not in row["properties"]
+    assert states == {"Attached", "Unattached"}, "both states are exercised"
 
 
 def test_compute_matches_the_estate_row_for_row(api_client) -> None:
