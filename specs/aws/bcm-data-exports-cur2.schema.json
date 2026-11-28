@@ -23,9 +23,9 @@
     "file_name_template_parquet": "<export-name>-<chunk-number>.snappy.parquet",
     "file_name_template_csv": "<export-name>-<chunk-number>.csv.gz",
     "chunk_number_format": "5 digits, enumerated from 00001",
-    "timestamp_convention": "UTC",
-    "timestamp_format": "YYYY-MM-DDTHH:mm:ssZ",
-    "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/dataexports-export-delivery.md"
+    "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/dataexports-export-delivery.md",
+    "compression_scope": "codec do ARQUIVO Parquet, deduzido do sufixo .snappy.parquet. NAO e o valor da API S3OutputConfigurations.Compression, que a propria pagina restringe a GZIP | PARQUET | ZIP (ver allowed_api_values.Compression).",
+    "compression_api_value": "PARQUET"
   },
   "allowed_api_values": {
     "Compression": [
@@ -1784,6 +1784,12 @@
       "item": "Second 'Capacity Reservation' column group",
       "reason": "The column-group list names both 'Capacity reservation' and 'Capacity Reservation'. No own page could be retrieved for the second (HTTP 404 on candidate URLs); it cannot be confirmed whether a separate set of columns exists.",
       "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/table-dictionary-cur2.md#cur2-column-groups"
+    },
+    {
+      "item": "convencao e formato do timestamp do path de entrega",
+      "reason": "a pagina de entrega do CUR 2.0 diz apenas que o timestamp e a data e hora da execucao do export; nao declara UTC nem um formato literal",
+      "reason_en": "The CUR 2.0 delivery page only says that the timestamp is the date and time of the export execution; it declares neither UTC nor a literal format.",
+      "source_url": "https://docs.aws.amazon.com/cur/latest/userguide/dataexports-export-delivery.md"
     }
   ]
 }

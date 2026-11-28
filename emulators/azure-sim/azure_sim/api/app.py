@@ -28,7 +28,10 @@ from azure_sim.api import (
     cost_management,
     defender,
     deployment_stacks,
+    eventhubs,
     graph,
+    loganalytics,
+    logicapps,
     monitor,
     network,
     policy_insights,
@@ -139,6 +142,14 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(graph.router)
     app.include_router(retail_prices.router)
     app.include_router(monitor.router)
+    # The three destinations of the Defender for Cloud continuous export: a Log Analytics
+    # workspace (with the exported tables and the Logs query), an Event Hubs namespace and
+    # a Logic App workflow. Registered with the control plane, BEFORE the resource-plane
+    # routers below, so that the ``{scope:path}/providers/...`` shapes they carry cannot be
+    # shadowed by a resource route.
+    app.include_router(loganalytics.router)
+    app.include_router(eventhubs.router)
+    app.include_router(logicapps.router)
     # Resource-plane (ARM) routers: the Microsoft.* resource managers FinOps own
     # Azure path calls. Registered after the control plane so no two-segment control-plane
     # path (``/users``, ``/api/retail/prices``) can be shadowed by a resource route.

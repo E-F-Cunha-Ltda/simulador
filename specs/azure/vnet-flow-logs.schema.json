@@ -17,7 +17,7 @@
     "format": "json",
     "compression": "",
     "file_name": "PT1H.json",
-    "partitioning": "flowLogResourceID=/{subscriptionID}_NETWORKWATCHERRG/{NetworkWatcherName}/{FlowLogName}/ then y=/m=/d=/h= then literal m=00 (minute component is fixed) then macAddress={macAddress}",
+    "partitioning": "flowLogResourceID=/{subscriptionID}_NETWORKWATCHERRG/NETWORKWATCHER_{Region}_{ResourceName}-{ResourceGroupName}-FLOWLOGS/ then y=/m=/d=/h= then literal m=00 (minute component is fixed) then macAddress={macAddress}",
     "cadence": "PT1H (one blob per hour per MAC); ingested by appending blocks at one-minute intervals",
     "root": "records[]",
     "additional_target": {

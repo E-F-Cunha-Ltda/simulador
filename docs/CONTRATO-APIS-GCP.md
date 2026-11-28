@@ -114,6 +114,20 @@ hostnames, e esta é a lista fechada:
 | `container.googleapis.com` | `gcp-sim:8085` | Kubernetes Engine v1 |
 | `securitycenter.googleapis.com` | `gcp-sim:8088` (gRPC sobre HTTP/2) | SCC `ListFindings` |
 
+### O que o `gcp-sim` serve ao vivo — a actualização de 2026-11-27
+
+A medição de 2026-10-29 acima **não foi reescrita**: ela é a evidência daquela data (14 routers,
+sete hostnames). O que mudou depois:
+
+* **O Cloud Logging passou a ser servido** (`routers/logging.py`, **15 routers**): o destino
+  **nativo** dos VPC flow logs da GCP. O `gcp/vpc-flow-logs-bigquery` declarava esse destino, e a
+  peça que faltava era **o serviço inteiro**, não a publicação — o que é diferente de uma lacuna
+  de entrega, e por isso contava à parte.
+* **O front TLS passou a publicar um oitavo hostname**, `logging.googleapis.com` →
+  `gcp-sim:8085`, para `POST /v2/entries:list` e `GET /v2/{parent}/logs`. A fonte da rota é a
+  documentação oficial do Cloud Logging (https://docs.cloud.google.com/logging/docs/api/v2/rest),
+  lida em 2026-11-27.
+
 As famílias servidas **fora** do front (CAI, Recommender, Monitoring, Catalog, Budgets, Storage,
 Functions, Service Health) respondem no plano REST do `gcp-sim` em `:8085`, alcançável dentro da
 rede do compose. O front **não** publica `sts.*`: essa é uma decisão de **2026-10-28**, e o motivo

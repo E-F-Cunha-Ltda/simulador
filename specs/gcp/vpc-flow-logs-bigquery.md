@@ -1,46 +1,58 @@
 # `vpc-flow-logs-bigquery` — VPC Flow Logs entregues ao BigQuery via Log Analytics
 
-> **Achado principal (ver secção 1.1):** o Google **não** documenta uma entrega
-> direta de VPC Flow Logs ao BigQuery. O destino oficial do VPC Flow Logs é o
-> **Cloud Logging**. O caminho documentado até ao BigQuery é *consultar* os logs
-> a partir do BigQuery através de um **linked dataset** ligado a um log bucket
-> com Observability Analytics (Log Analytics) — em que o BigQuery lê os dados
-> **sem os exportar**. Esta spec documenta o formato do registro de flow log
-> (a parte com campos verificados) e registra a lacuna do schema do linked
-> dataset.
+> **Achado principal (ver secção 1.1):** o destino **oficial e nativo** do VPC
+> Flow Logs é o **Cloud Logging**. O BigQuery é alcançável por **dois**
+> mecanismos, ambos documentados e **distintos**:
+>
+> 1. por um **sink** de Cloud Logging para um dataset do BigQuery **com escrita
+>    habilitada** — o BigQuery está na lista de destinos de sink da documentação
+>    de export, e a página de dataset vinculado diz explicitamente que um
+>    dataset vinculado **não** pode ser destino de sink (é read-only);
+> 2. por um **linked dataset** ligado a um log bucket com Observability
+>    Analytics (Log Analytics), onde o BigQuery lê os logs **sem duplicar os
+>    dados**.
+>
+> O que o Google **não** publica é um export **direto** de VPC Flow Logs para
+> uma tabela do BigQuery com schema próprio — e é por isso que esta spec não
+> afirma nenhum nome de coluna nem tipo do BigQuery. Esta spec documenta o
+> formato do registro de flow log (a parte com campos verificados) e registra a
+> lacuna do schema.
 
 ## 1. Identificação
 
 - **Nome oficial da superfície:** VPC Flow Logs (registro de flow log);
-  entrega ao BigQuery por *linked BigQuery dataset* (Observability Analytics /
-  Log Analytics).
+  alcance no BigQuery por *sink* de Cloud Logging ou por *linked BigQuery
+  dataset* (Observability Analytics / Log Analytics).
 - **Documentos oficiais e datas de consulta (2026-10-14):**
 
 | Documento | URL | Consultado em |
 |---|---|---|
-| "VPC Flow Logs" (visão geral; destino = Cloud Logging) | <https://cloud.google.com/vpc/docs/flow-logs> | 2026-10-14 |
-| "About VPC Flow Logs records" (formato do registro — **fonte dos campos**) | <https://cloud.google.com/vpc/docs/about-flow-logs-records> | 2026-10-14 |
-| "Analyze logs using Logs Explorer and Observability Analytics" | <https://cloud.google.com/logging/docs/analyze> | 2026-10-14 |
-| "Create a linked BigQuery dataset on a log bucket" | <https://cloud.google.com/logging/docs/analyze/query-linked-dataset> | 2026-10-14 |
+| "VPC Flow Logs" (visão geral; destino = Cloud Logging) | <https://docs.cloud.google.com/vpc/docs/flow-logs> | 2026-10-14 |
+| "About VPC Flow Logs records" (formato do registro — **fonte dos campos**) | <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records> | 2026-10-14 |
+| "Route log entries to sinks" (destinos de sink — inclui o dataset do BigQuery) | <https://docs.cloud.google.com/logging/docs/export> | 2026-11-27 |
+| "Create a linked BigQuery dataset on a log bucket" | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset> | 2026-10-14 |
 
 - **Versão/schema de referência:** o registro de VPC Flow Logs é publicado na
   API `compute.googleapis.com` (logs de sub-rede); o documento não publica um
   número de versão do formato. O linked dataset do Logging mapeia **log views**
-  para *virtual views* do BigQuery, sendo `_AllLogs` o nome da view citado nos
-  exemplos oficiais.
+  para *virtual views* do BigQuery; `_AllLogs` é o nome usado no **exemplo**
+  da documentação, e a documentação **não** afirma que os flow logs ocupem
+  aquela view — ver secção 4.
 
 ### 1.1 Mecanismo e entrega — o que é comprovado
 
 | Item | O que a documentação afirma | Fonte |
 |---|---|---|
-| Destino do flow log | "This data is then sent to **Logging** in the Google Cloud project of the VPC network that reported the flow." | <https://cloud.google.com/vpc/docs/flow-logs#logs_collection> |
-| Retenção | "Logs are stored in Logging for 30 days by default. If you want to keep logs longer than that, you can either set a custom retention period or **export them to a supported destination**." | <https://cloud.google.com/vpc/docs/flow-logs#logs_collection> |
-| Export suportado (genérico) | "You can view flow logs in Cloud Logging, and you can export logs to any destination that Cloud Logging export supports." | <https://cloud.google.com/vpc/docs/flow-logs> |
-| Caminho BigQuery documentado | "Cloud Logging also lets you query your log data from BigQuery, **without exporting that data to BigQuery**. After you upgrade your log bucket to use Observability Analytics, create a linked BigQuery dataset." | <https://cloud.google.com/logging/docs/analyze> |
-| Objeto BigQuery resultante | "a new dataset becomes available to BigQuery. [...] Any log views within the log bucket are automatically mapped to **virtual views** in the dataset. The name of a virtual view is the same as the corresponding log view." Exemplo oficial: bucket `example` + view `_AllLogs` → dataset `my_dataset` com a virtual view `_AllLogs`. | <https://cloud.google.com/logging/docs/analyze/query-linked-dataset#how_log_buckets_and_log_views_map_to_bigquery_objects> |
-| Cardinalidade do link | "A log bucket can be linked to **at most one** BigQuery dataset." | <https://cloud.google.com/logging/docs/analyze/query-linked-dataset> |
-| Leitura é read-only | "A linked BigQuery dataset is a **read-only pointer** to your log bucket." | <https://cloud.google.com/logging/docs/analyze/query-linked-dataset> |
-| Criação | UI (Logs Storage → Edit bucket → "Create a new BigQuery dataset that links to this bucket") ou `gcloud logging links create LINK_ID --bucket=BUCKET_ID --location=LOCATION` | <https://cloud.google.com/logging/docs/analyze/query-linked-dataset> |
+| Destino do flow log | "This data is then sent to **Logging** in the Google Cloud project of the VPC network that reported the flow." | <https://docs.cloud.google.com/vpc/docs/flow-logs#logs_collection> |
+| Retenção | "Logs are stored in Logging for 30 days by default. If you want to keep logs longer than that, you can either set a custom retention period or **export them to a supported destination**." | <https://docs.cloud.google.com/vpc/docs/flow-logs#logs_collection> |
+| Export suportado (genérico) | "You can view flow logs in Cloud Logging, and you can export logs to any destination that Cloud Logging export supports." | <https://docs.cloud.google.com/vpc/docs/flow-logs> |
+| BigQuery como destino de sink | A página de destinos de sink lista, entre outros, o **BigQuery dataset**, e declara: *"O dataset que você especificar precisa ter a gravação ativada. Não defina o destino do receptor como um BigQuery dataset vinculado. Os datasets vinculados são datasets somente leitura."* | <https://docs.cloud.google.com/logging/docs/export> |
+| Limite do destino BigQuery | "Se você rotear entradas de log para um BigQuery dataset, o BigQuery dataset precisa ter a gravação ativada. Você não pode rotear entradas de log para um dataset vinculado, porque esses datasets são datasets somente leitura." | <https://docs.cloud.google.com/logging/docs/export> |
+| Leitura pelo linked dataset | "Because a linked BigQuery dataset is a **read-only pointer** to your log bucket, you can join log data with other datasets and create SQL-based alerting policies **without duplicating data or paying for separate BigQuery storage**." | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset> |
+| Objeto BigQuery resultante | "a new dataset becomes available to BigQuery. [...] Any log views within the log bucket are automatically mapped to **virtual views** in the dataset. The name of a virtual view is the same as the corresponding log view." Exemplo oficial: bucket `example` + view `_AllLogs` → dataset `my_dataset` com a virtual view `_AllLogs`. | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset#how_log_buckets_and_log_views_map_to_bigquery_objects> |
+| Cardinalidade do link | "A log bucket can be linked to **at most one** BigQuery dataset." | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset> |
+| Leitura é read-only | "A linked BigQuery dataset is a **read-only pointer** to your log bucket." | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset> |
+| Criação | UI (Logs Storage → Edit bucket → "Create a new BigQuery dataset that links to this bucket") ou `gcloud logging links create LINK_ID --bucket=BUCKET_ID --location=LOCATION` | <https://docs.cloud.google.com/logging/docs/analyze/query-linked-dataset> |
 | Formato de arquivo (Parquet/CSV/NDJSON), compressão, delimitador, cabeçalho | **Não documentado** para este caminho — não há arquivo intermediário. Ver secção 4. | — |
 | Nome de partição / caminho `gs://` | **Não documentado** para este caminho. Ver secção 4. | — |
 | Schema do virtual view `_AllLogs` (nomes de coluna BigQuery) | **Não documentado** na página do linked dataset. Ver secção 4. | — |
@@ -99,7 +111,7 @@ etc.).
 
 ### 2.2 Valores documentados de `drop_reason`
 
-Fonte: <https://cloud.google.com/vpc/docs/about-flow-logs-records#packet_drop_reasons>
+Fonte: <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records#packet_drop_reasons>
 
 - Reportados por `SRC` ou `SRC_GATEWAY`: `FIREWALL_DENY`, `NO_MATCHING_ROUTE`,
   `QUEUE_OVERFLOW`, `SPOOFED_SOURCE`, `TOO_MANY_CONNECTIONS`.
@@ -227,23 +239,23 @@ Fonte base: `https://cloud.google.com/vpc/docs/about-flow-logs-records#<campo>`.
 - **Sobre a estimativa:** "Estimated total based on sampled packets. For best
   accuracy, aggregate logs across longer time periods or multiple resources."
   (nota de rodapé 1 da tabela de formato do registro) —
-  <https://cloud.google.com/vpc/docs/about-flow-logs-records#record_format>
+  <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records#record_format>
 - **Rodapé 2 (Falcon):** para tráfego Falcon o valor de bytes enviados é
   calculado de forma diferente conforme o reporter seja a VM de origem ou de
-  destino — <https://cloud.google.com/vpc/docs/about-flow-logs-records#record_format>
+  destino — <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records#record_format>
 - **Anotações de metadados configuráveis:** "If you select all metadata, all
   metadata fields in the VPC Flow Logs record format are included [...] If you
   select no metadata, this omits all metadata fields." —
-  <https://cloud.google.com/vpc/docs/about-flow-logs-records#metadata_annotations>
+  <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records#metadata_annotations>
 - **Anotações cross-project:** habilitadas por padrão quando o VPC Flow Logs é
   configurado no nível de organização —
-  <https://cloud.google.com/vpc/docs/about-flow-logs-records#cross-project_annotations>
+  <https://docs.cloud.google.com/vpc/docs/about-flow-logs-records#cross-project_annotations>
 
 ## 4. Campos não comprovados
 
 | Item | Estado | Motivo |
 |---|---|---|
-| Existência de um export **direto** de VPC Flow Logs para BigQuery | UNVERIFIED / **não existe na documentação** | A página oficial de VPC Flow Logs afirma que os dados são enviados ao **Cloud Logging** e que se pode "export them to a supported destination" (genérico). Nenhuma página oficial descreve um sink/export específico VPC Flow Logs → BigQuery com schema próprio. |
+| Export **direto** de VPC Flow Logs para uma tabela do BigQuery, com schema próprio | UNVERIFIED / **não existe na documentação** | O destino nativo é o **Cloud Logging**, e a página de VPC Flow Logs oferece "export them to a supported destination" (genérico). O BigQuery é um destino de sink **documentado**, mas a documentação **não** publica um schema de tabela do BigQuery para os flow logs, nem um mecanismo de entrega direta próprio. |
 | Schema (nomes de coluna) do virtual view `_AllLogs` no linked BigQuery dataset | UNVERIFIED | A página "Create a linked BigQuery dataset on a log bucket" descreve o mapeamento view→virtual view e o nome `_AllLogs`, mas **não** publica a lista de colunas nem os tipos. O mapeamento do registro de flow log para `jsonPayload`/colunas do BigQuery não é documentado nessa página. |
 | Formato de arquivo, compressão, encoding, delimitador, cabeçalho | UNVERIFIED | Não há arquivo intermediário documentado neste caminho; o linked dataset é "read-only pointer". |
 | Caminho/particionamento (`gs://…`, prefixos, shards) | UNVERIFIED | Não documentado para este caminho. |
@@ -254,7 +266,11 @@ Fonte base: `https://cloud.google.com/vpc/docs/about-flow-logs-records#<campo>`.
 ## 5. Divergências conhecidas
 
 - O nome da superfície pedido no escopo é "VPC Flow Logs → BigQuery". A
-  documentação oficial descreve (a) destino **Cloud Logging** e (b) leitura a
-  partir do BigQuery via **linked dataset**, explicitamente "without exporting
-  that data to BigQuery". As duas descrições não são equivalentes a um export
-  com entrega em tabela; registradas ambas, sem escolha unilateral.
+  documentação oficial descreve (a) destino nativo **Cloud Logging**, (b) um
+  **sink** para um dataset do BigQuery com escrita habilitada, e (c) leitura
+  pelo **linked dataset**, que é um ponteiro *read-only* para o log bucket.
+  Nenhuma das três é equivalente a um export direto com entrega em tabela e
+  schema próprio; registradas todas, sem escolha unilateral.
+- A afirmação de que o BigQuery "não recebe" os flow logs seria **excessiva**:
+  ele é um destino de sink documentado. O que falta é o **schema** — e é o
+  schema que esta spec não afirma.

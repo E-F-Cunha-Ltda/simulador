@@ -39,6 +39,11 @@ from tools.synthetic_clouds.model.audit import (
     AwsSecurityHubEnrollment,
     AwsVpcFlowLog,
 )
+from tools.synthetic_clouds.model.azure import (
+    POLICY_EFFECT_DISABLED,
+    AzurePolicyAssignment,
+    assessment_of_posture,
+)
 from tools.synthetic_clouds.model.billing import (
     BillingLine,
     ContractedPrice,
@@ -588,6 +593,7 @@ def _security_rules() -> tuple[SecurityRule, ...]:
                     destination_address_prefix=prefixo_destino,
                     source_port_range=faixa_porta_origem,
                     destination_port_range=faixa_porta_destino,
+                    destination_port_ranges=faixas_porta_destino,
                 )
                 for (
                     nome,
@@ -599,6 +605,7 @@ def _security_rules() -> tuple[SecurityRule, ...]:
                     prefixo_destino,
                     faixa_porta_origem,
                     faixa_porta_destino,
+                    faixas_porta_destino,
                 ) in const.NSG_SECURITY_RULES
             ),
             key=lambda rule: rule.priority,
@@ -906,6 +913,98 @@ def _azure_defender_assessments(
                     )
                 )
     return tuple(assessments)
+
+
+def _azure_policy_assignments(
+    segments: Sequence[NetworkSegment],
+    seed: int,
+    identity: IdentityFactory,
+) -> tuple[AzurePolicyAssignment, ...]:
+    """As ATRIBUICOES DE POLITICA da Azure que desligam o calculo de uma avaliacao.
+
+    O QUE ESTE MODELO NAO TINHA, E POR QUE ISSO IMPORTAVA
+    ---------------------------------------------------
+    O estado canonico nao modelava Azure Policy. O membro ``properties.status.cause`` da
+    resposta de assessments saia VAZIO em todos os assessments -- e a coluna vazia era a
+    resposta CORRETA enquanto o estado nao a justificava: a pagina de "Assessments - List"
+    exemplifica ``"cause": "OffByPolicy"`` no assessment ``NotApplicable``, cuja descricao
+    diz "The effective policy for the assessment was evaluated to off - use
+    Microsoft.Authorization/policyAssignments to turn this assessment on". A SITUACAO que
+    publica a causa e uma ATRIBUICAO de politica -- e era isso que o estado nao tinha.
+
+    A LIGACAO E PELO ``policyDefinitionId``, E NAO POR NOME
+    -------------------------------------------------------
+    A avaliacao e a politica ligam-se pelo id ARM da DEFINICAO de politica -- o mesmo que o
+    CATALOGO oficial de assessments publica para a avaliacao
+    (``properties.metadata.policyDefinitionId``). Nenhum nome e inventado dos dois lados:
+    o ``policyDefinitionId`` que o catalogo publica e o ``policyDefinitionId`` que a
+    atribuicao aponta.
+
+    A LIGACAO "postura-do-estate -> avaliacao-oficial" E DECLARACAO DO SIMULADOR
+    --------------------------------------------------------------------------------
+    A chave da postura ("network-exposure", "endpoint-protection") e vocabulario do
+    simulador e nao existe em nenhuma pagina oficial. Que a postura ``endpoint-protection``
+    corresponda a avaliacao ``21300918-...`` (cuja definicao de politica e a
+    ``26a828e1-...``) e uma DECLARACAO, e ela esta escrita em
+    :data:`const.AZURE_POLICY_ASSIGNMENT_SPECS` e no relatorio de proveniencia do renderer
+    -- com a URL e a data da fonte que sustenta o resto.
+
+    DETERMINISMO
+    -----------
+    O ``name`` da atribuicao e um GUID deterministico (o mesmo esquema UUIDv5 do resto do
+    estado, com um caminho logico proprio). Nao ha ``random`` sem semente e nao ha
+    ``datetime.now()``: o estate tem de ser reproduzivel byte a byte com a mesma semente.
+    O ``displayName`` fica VAZIO -- nenhuma pagina consultada publica um valor para a
+    atribuicao que desliga o calculo desta avaliacao (a unica atribuicao do Security Center
+    cuja ``displayName`` a documentacao publica aponta para a INICIATIVA
+    ``policySetDefinitions/1f3afdf9-...``, nao para esta definicao). Um rotulo inventado
+    seria um nome de policy que a Azure nao publica.
+    """
+    # O escopo e a UNIDADE que a designacao declara. Para o grupo de recursos, a unidade e o
+    # par (assinatura, grupo): o ``scope`` de uma atribuicao e o id ARM do recurso onde ela
+    # vive, e duas atribuicoes do mesmo grupo sao a MESMA atribuicao. O par evita depender de
+    # uma propriedade do estate que nao e do provedor -- que haja um grupo so por assinatura.
+    por_escopo: dict[tuple[str, str], list[NetworkSegment]] = {}
+    for segmento in segments:
+        if segmento.provider != SCOPE_PROVIDER_AZURE:
+            continue
+        assinatura = azure_subscription_guid(seed, segmento.scope_id)
+        grupo = segmento.resource_group or ""
+        por_escopo.setdefault((assinatura, grupo), []).append(segmento)
+
+    atribuicoes: list[AzurePolicyAssignment] = []
+    for postura, efeito, designacao in const.AZURE_POLICY_ASSIGNMENT_SPECS:
+        catalogo = assessment_of_posture(postura)
+        if catalogo is None or not catalogo.policy_definition_id:
+            # Sem avaliacao oficial declarada, nao ha definicao de politica para apontar.
+            # Atribuir uma seria inventar o elo que a causa depende.
+            continue
+        for (assinatura, grupo) in sorted(por_escopo):
+            if designacao == const.AZURE_POLICY_SCOPE_SUBSCRIPTION:
+                # O escopo da ATRIBUICAO e a assinatura: abrange todos os recursos dela.
+                escopo = f"/subscriptions/{assinatura}"
+            else:
+                # O escopo da ATRIBUICAO e o grupo de recursos -- e a HERANCA que a pagina de
+                # atribuicoes publica ("Policy assignments are inherited by child resources.
+                # For example, when you assign a policy to a resource group that policy applies
+                # to all resources in the group") que a faz abranger a VNet avaliada, que
+                # esta dentro do grupo.
+                if not grupo:
+                    continue
+                escopo = f"/subscriptions/{assinatura}/resourceGroups/{grupo}"
+            atribuicoes.append(
+                AzurePolicyAssignment(
+                    assignment_id=identity.uuid_for(f"azure-policy-assignment/{postura}/{escopo}"),
+                    scope_id=escopo,
+                    policy_definition_id=catalogo.policy_definition_id,
+                    effect=efeito or POLICY_EFFECT_DISABLED,
+                    # ``displayName`` VAZIO: nenhuma pagina consultada publica um valor
+                    # para esta atribuicao, e um rotulo inventado seria um nome de policy
+                    # que a Azure nao publica.
+                    display_name="",
+                )
+            )
+    return tuple(atribuicoes)
 
 
 def _aws_bucket_grants(
@@ -2644,6 +2743,9 @@ class EstateBuilder:
         azure_defender_assessments = _azure_defender_assessments(
             network_segments, self.seed, self.identity, self.clock.sim_start
         )
+        azure_policy_assignments = _azure_policy_assignments(
+            network_segments, self.seed, self.identity
+        )
         commitments, credits_, taxes = self._build_commitments_credits_taxes(
             scopes, commitment_rows, covered_quantity
         )
@@ -2687,6 +2789,7 @@ class EstateBuilder:
             aws_vpc_flow_logs=aws_vpc_flow_logs,
             gcp_firewall_rules=gcp_firewall_rules,
             azure_defender_assessments=azure_defender_assessments,
+            azure_policy_assignments=azure_policy_assignments,
         )
 
 

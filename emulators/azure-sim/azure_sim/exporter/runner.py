@@ -7,6 +7,20 @@ Drives three schedule modes over the frozen, gated estate:
   * ``monthly``  — the prior full month, written once.
   * ``one-time`` — every simulated period window present in the estate (backfill).
 
+TWO DATASETS PER WINDOW
+-----------------------
+One Cost Management export carries more than one dataset, and this driver
+writes both of them for every planned window:
+
+  * the **FOCUS 1.2** export (``focus-cost``), one run per requested format;
+  * the **classic cost and usage details** file (``cost-details``), one run in
+    CSV -- the format its renderer produces, and the format the provider's own
+    artifact fixes.
+
+They are TWO FOLDERS OF THE SAME RUN: the window and the ``runId`` are the
+plan's, so a consumer that reads the container sees one run with two datasets,
+not two unrelated runs.
+
 Determinism (§4.3): the ``runId`` folder name derives from
 ``(seed, profile, currency, schedule, period, run_index)`` and the manifest
 ``export_time`` derives from the slice —
@@ -31,6 +45,15 @@ from tools.synthetic_clouds.model.estate import CanonicalEstate
 
 from azure_sim.config import Settings
 from azure_sim.exporter.blob_writer import BlobWriter
+from azure_sim.exporter.cost_details_export import (
+    COST_DETAILS_AGREEMENT,
+    COST_DETAILS_COLUMNS,
+    COST_DETAILS_DATASET_VERSION,
+    COST_DETAILS_EXPORT_NAME,
+    COST_DETAILS_EXPORT_TYPE,
+    cost_details_part_refs,
+    lay_out_cost_details_parts,
+)
 from azure_sim.exporter.focus_export import (
     FOCUS_COLUMNS,
     FOCUS_DATASET_VERSION,
@@ -144,12 +167,64 @@ def _manifest_export_time(plan: RunPlan, latency_hours: int) -> datetime:
     return datetime(end.year, end.month, end.day)
 
 
-def run_export(estate: CanonicalEstate, settings: Settings, writer: BlobWriter) -> list[str]:
-    """Execute all planned FOCUS runs, writing each via ``writer``.
+def _run_cost_details(
+    *,
+    slice_estate: CanonicalEstate,
+    settings: Settings,
+    plan: RunPlan,
+    export_time: datetime,
+    writer: BlobWriter,
+) -> str:
+    """Write the cost details dataset of one plan; return its run prefix.
 
-    Returns the list of run prefixes written (one per (plan, format)). An empty
-    slice still writes a manifest with ``blobs: []`` so Phase 4 sees a completed,
-    empty window (§4.4/§4.7).
+    The window and the ``runId`` are the PLAN's: the two datasets of one Cost
+    Management export are two folders of the same run, not two runs.
+
+    The dataset is written in CSV -- the format its renderer produces, and the
+    format the provider's own artifact fixes. The classic dataset has no
+    parquet variant rendered, and rendering one would be inventing it.
+    """
+    run_prefix = build_run_prefix(
+        root_directory=settings.root_directory,
+        export_name=COST_DETAILS_EXPORT_NAME,
+        agreement=COST_DETAILS_AGREEMENT,
+        period=plan.period,
+        run_id=plan.run_id,
+    )
+    # An empty slice writes NO data file and a manifest with ``blobs: []`` --
+    # the same empty-slice rule the FOCUS export follows (§4.4/§4.7).
+    parts = lay_out_cost_details_parts(slice_estate) if plan.lines else []
+    manifest = build_manifest(
+        export_name=COST_DETAILS_EXPORT_NAME,
+        export_type=COST_DETAILS_EXPORT_TYPE,
+        export_format="csv",
+        agreement=COST_DETAILS_AGREEMENT,
+        period=plan.period,
+        columns=COST_DETAILS_COLUMNS,
+        parts=cost_details_part_refs(parts),
+        run_id=plan.run_id,
+        export_time=export_time,
+        dataset_version=COST_DETAILS_DATASET_VERSION,
+        seed=settings.seed,
+        profile=settings.profile,
+        currency=settings.currency,
+    )
+    writer.write_run(
+        container=settings.blob_container,
+        run_prefix=run_prefix,
+        parts=parts,
+        manifest=manifest,
+    )
+    return run_prefix
+
+
+def run_export(estate: CanonicalEstate, settings: Settings, writer: BlobWriter) -> list[str]:
+    """Execute all planned export runs, writing each via ``writer``.
+
+    Returns the list of run prefixes written (one per (plan, format) of the
+    FOCUS export, plus one per plan for the cost details dataset). An empty
+    slice still writes a manifest with ``blobs: []`` so Phase 4 sees a
+    completed, empty window (§4.4/§4.7).
     """
     written: list[str] = []
     for plan in plan_runs(estate, settings):
@@ -195,4 +270,13 @@ def run_export(estate: CanonicalEstate, settings: Settings, writer: BlobWriter) 
                 manifest=manifest,
             )
             written.append(run_prefix)
+        written.append(
+            _run_cost_details(
+                slice_estate=slice_estate,
+                settings=settings,
+                plan=plan,
+                export_time=export_time,
+                writer=writer,
+            )
+        )
     return written

@@ -167,6 +167,12 @@ class UnverifiedField:
     name: str
     reason: str | None = None
     kind: str = "field"
+    #: O mesmo motivo, **em ingles**. O ``reason`` e' a razao normativa (a spec e' a fonte
+    #: da verdade e fala portugues); a gemea EN do registo das lacunas fala ingles, e o
+    #: tradutor nao existe no codigo -- o motivo EN vive aqui, escrito a mao ao lado do
+    #: PT. Ausente = "ainda nao traduzido", e o gerador nao substitui o motivo EN que o
+    #: documento ja tem por um PT: perder-se-ia uma traducao feita a mao.
+    reason_en: str | None = None
 
 
 UNVERIFIED_FIELD = "field"
@@ -399,18 +405,30 @@ def _parse_unverified(raw: Any, where: str) -> UnverifiedField:
     if isinstance(raw, dict):
         reason = raw.get("reason") or raw.get("note") or raw.get("detail")
         reason_text = str(reason) if reason else None
+        reason_en = raw.get("reason_en")
+        reason_en_text = str(reason_en) if reason_en else None
 
         for key in _FIELD_KEYS:
             value = raw.get(key)
             if isinstance(value, str) and value.strip():
-                return UnverifiedField(name=value.strip(), reason=reason_text, kind=UNVERIFIED_FIELD)
+                return UnverifiedField(
+                    name=value.strip(),
+                    reason=reason_text,
+                    kind=UNVERIFIED_FIELD,
+                    reason_en=reason_en_text,
+                )
 
         for key in _TOPIC_KEYS:
             value = raw.get(key)
             if isinstance(value, str) and value.strip():
                 alvo = raw.get("target")
                 detalhe = f"{value.strip()} [{alvo}]" if isinstance(alvo, str) and alvo else value.strip()
-                return UnverifiedField(name=detalhe, reason=reason_text, kind=UNVERIFIED_TOPIC)
+                return UnverifiedField(
+                    name=detalhe,
+                    reason=reason_text,
+                    kind=UNVERIFIED_TOPIC,
+                    reason_en=reason_en_text,
+                )
 
         raise SpecError(
             f"{where}: entrada de 'unverified' sem nome de campo "

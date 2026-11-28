@@ -341,16 +341,14 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
     ),
     SurfaceCoverage(
         "gcp/container-clusters",
-        STATUS_BLOCKED,
-        None,
-        "ListClustersResponse do Kubernetes Engine v1 (projects.locations.clusters.list): o envelope "
-        "(clusters[]/missingZones[]) e 4 dos 87 membros publicados de Cluster. BLOQUEADA por "
-        "falta de artefato duravel, e nao pela documentacao: a documentacao sustenta a FORMA "
-        "(esta e a unica razao pela qual as 4 colunas sao nao geraveis na spec), mas a superficie "
-        "e uma RESPOSTA de API servida ao vivo pelo gcp-sim em container.googleapis.com "
-        "(emulators/gcp-sim/gcp_sim/routers/container.py) e nao um arquivo de export -- nao ha "
-        "renderer que produza um artefato conferivel contra a spec, e sem renderer 'implemented' "
-        "seria mentira. A forma publicada e a citacao oficial estao em specs/gcp/container-clusters.md.",
+        STATUS_IMPLEMENTED,
+        "gcp_container_clusters",
+        "ListClustersResponse do Kubernetes Engine v1 (projects.locations.clusters.list): o renderer "
+        "gcp_container_clusters entrega os 4 artefactos (resposta, cluster, masterAuth, pedido) contra "
+        "os 9 membros verificados da spec. A documentacao sustenta a FORMA (e' a razao pela qual os 16 "
+        "campos sem artefacto ficam nao geraveis), e a superficie continua a ser servida ao vivo pelo "
+        "gcp-sim em container.googleapis.com. A forma publicada e a citacao oficial estao em "
+        "specs/gcp/container-clusters.md.",
     ),
     SurfaceCoverage(
         "aws/iam-get-credential-report",
@@ -381,10 +379,14 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
     ),
     SurfaceCoverage(
         "azure/cost-management-export-cost-details",
-        STATUS_BLOCKED,
-        None,
-        "A Microsoft publica nomes, sem tipos, e nenhum dos 132 nomes aparece nos cinco "
-        "contratos ao mesmo tempo. Gerar exigiria inventar tipo e escolher contrato.",
+        STATUS_IMPLEMENTED,
+        "azure_cost_management_cost_details",
+        "Dataset classico de cost details, contrato Enterprise Agreement, versao 2023-12-01-preview: "
+        "55 colunas, o cabecalho que a amostra oficial da propria Microsoft reproduz byte a byte. A "
+        "Microsoft nao publica tabela de tipos, mas publica um ARTEFACTO (finops-toolkit v15, "
+        "dataset-examples.zip) cujas linhas fixam a forma de cada coluna -- e' isso que autoriza o "
+        "type_source format-observed. Os outros quatro contratos (MCA/MPA/CSP/MOSA) ficam name-only, "
+        "fora do artefacto, por nao terem artefacto oficial.",
     ),
     SurfaceCoverage(
         "azure/azure-resource-graph-virtual-machines",

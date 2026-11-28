@@ -416,7 +416,7 @@
           "source_url": "https://learn.microsoft.com/en-us/rest/api/defenderforcloud-composite/assessments/list?view=rest-defenderforcloud-composite-stable",
           "status": "verified",
           "evidence": "declared",
-          "type_note": "AssessmentStatusResponse: 'cause | string | Programmatic code for the cause of the assessment status'. O tipo e a descricao estao publicados, mas nao ha dominio fechado: o unico valor que a pagina EXEMPLIFICA e 'OffByPolicy', no exemplo do assessment NotApplicable. Um exemplo de payload nao autoriza publicar um vocabulario, entao o campo sai vazio. Ver 'unverified'.",
+          "type_note": "AssessmentStatusResponse: 'cause | string | Programmatic code for the cause of the assessment status'. O tipo e a descricao estao publicados, mas nao ha dominio fechado: o unico valor que a pagina EXEMPLIFICA e 'OffByPolicy', no exemplo do assessment NotApplicable. O valor so e publicado quando o ESTADO o justifica -- uma atribuicao de politica com efeito 'disabled' sobre a definicao que o catalogo oficial publica para a avaliacao, num escopo que abrange o recurso avaliado, E com o assessment em 'NotApplicable' (o unico estado que o exemplo mostra ao lado da causa). Ver 'unverified'.",
           "type_source": "documented"
         },
         {
@@ -491,7 +491,7 @@
   "unverified": [
     {
       "topic": "valor de 'properties.status.cause' (ex.: 'OffByPolicy')",
-      "reason": "A pagina publica o TIPO ('string') e a descricao ('Programmatic code for the cause of the assessment status'), mas nao publica dominio fechado. O unico valor observavel e o do exemplo de resposta ('\"cause\": \"OffByPolicy\"', no assessment NotApplicable). Um exemplo de payload fixa a FORMA do campo, nao o seu vocabulario: o membro e emitido VAZIO."
+      "reason": "A pagina publica o TIPO ('string') e a descricao ('Programmatic code for the cause of the assessment status'), mas nao publica dominio fechado. O unico valor observavel e o do exemplo de resposta ('\"cause\": \"OffByPolicy\"', no assessment NotApplicable). O simulador publica ESSE literal, e so quando o estado o justifica (atribuicao de politica com efeito 'disabled' sobre a definicao que o catalogo publica para a avaliacao, num escopo que abrange o recurso avaliado, com o assessment em 'NotApplicable'); nenhum outro valor e publicado. A LIGACAO 'postura-do-estate -> avaliacao-oficial' que decide qual definicao e a alvo e uma DECLARACAO do simulador, registrada no relatorio de proveniencia do renderer com a sua URL e a sua data."
     },
     {
       "topic": "membros de 'properties.additionalData'",

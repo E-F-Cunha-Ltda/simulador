@@ -19,7 +19,9 @@
     "manifest": null,
     "notification": "sns",
     "timezone": "UTC",
-    "source_url": "https://docs.aws.amazon.com/config/latest/developerguide/example-configuration-snapshot-notification.html"
+    "source_url": "https://docs.aws.amazon.com/config/latest/developerguide/example-configuration-snapshot-notification.html",
+    "path_template_history_source_url": "https://docs.aws.amazon.com/config/latest/developerguide/example-configuration-history-notification.html",
+    "path_template_history_note": "o caminho de ConfigHistory vem do exemplo de notificacao de historico; o de ConfigSnapshot vem do exemplo de notificacao de snapshot. Os dois sao EXEMPLOS publicados, nao um template formal da AWS."
   },
   "structure": {
     "file": "3.1 Envelope do arquivo de snapshot",

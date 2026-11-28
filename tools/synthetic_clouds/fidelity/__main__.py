@@ -11,6 +11,8 @@ Uso:
     python -m tools.synthetic_clouds.fidelity --golden   # o que falta provar
     python -m tools.synthetic_clouds.fidelity --audit    # renderiza e mede tudo
     python -m tools.synthetic_clouds.fidelity --ready    # aceitacao: specs + golden + entrega
+    python -m tools.synthetic_clouds.fidelity --destinations  # onde cada superficie CHEGA
+    python -m tools.synthetic_clouds.fidelity --consumers    # o que o CONSUMIDOR le
     python -m tools.synthetic_clouds.fidelity --state IAM # retrospectivo das regras de IAM
 """
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from tools.synthetic_clouds.fidelity import matrix, report
 from tools.synthetic_clouds.fidelity.audit_renderers import audit, render_report
@@ -226,6 +229,172 @@ def _run_ready(argv: list[str]) -> int:
     return 0
 
 
+def _acrescenta_indice(caminho: Path, placar: Any) -> Path | None:
+    """Acrescenta a medicao publicada ao ``manifest.jsonl`` do directorio.
+
+    O indice fica ao lado do ``scores.json.gz``: e um log append-only, uma
+    linha por medicao, e a ultima linha e a medicao mais recente. Sem o
+    indice, o consumidor teria de adivinhar o nome do ficheiro -- e o
+    simulador produz uma nota por dia, ao contrario do AWS Emulator, que
+    publica uma por release e usa o proprio release como indice.
+    """
+    from tools.synthetic_clouds.fidelity import manifest
+    from tools.synthetic_clouds.fidelity import scores as scores_mod
+
+    try:
+        documento = scores_mod.read_scores(caminho)
+    except (OSError, ValueError):
+        return None
+
+    try:
+        superficies = len({u.services[0].split("#")[-1] for u in placar.units})
+    except (AttributeError, IndexError):
+        superficies = 0
+
+    entrada = manifest.entry_for(caminho, score_document=documento, surfaces=superficies)
+    return manifest.append_entry(caminho.parent / manifest.MANIFEST_NAME, entrada)
+
+
+def _run_scores(argv: list[str]) -> int:
+    """Mede o placar de fidelidade e publica o ``scores.json.gz``.
+
+    O placar e uma MEDICAO, nao um portao: ele sai com 0 mesmo quando ha
+    falhas, porque o placar existe para public-las. O ``--strict`` e quem
+    transforma a medicao em portao -- e ele falha quando alguma unidade falha.
+
+    O padrao do AWS Emulator e o mesmo: o release traz o placar e a lista do
+    que ainda nao funciona, lado a lado.
+    """
+    import tempfile
+
+    from tools.synthetic_clouds.fidelity import scores
+
+    estrito = "--strict" in argv
+    destino: Path | None = None
+    destino_texto: str | None = None
+    for indice, item in enumerate(argv):
+        if item == "--out" and indice + 1 < len(argv):
+            destino_texto = argv[indice + 1]
+            destino = Path(destino_texto)
+
+    # Os prefixos de superficie sao os argumentos que nao sao opcao. O valor de
+    # `--out` e o caminho de saida, nao um prefixo -- e a comparacao precisa
+    # ser entre as DUAS Strings, porque `Path` nunca e igual a `str`.
+    prefixos = [
+        item
+        for item in argv
+        if not item.startswith("-") and item != destino_texto and item != "--out"
+    ]
+
+    with tempfile.TemporaryDirectory(prefix="fidelity-scores-") as pasta:
+        placar = scores.compute_scores(
+            work_dir=Path(pasta),
+            only=prefixos or None,
+        )
+
+    for linha in scores.scoreboard(placar):
+        print(linha)
+
+    if destino is not None:
+        caminho = scores.write_scores(placar, destino)
+        print(f"\nplacar gravado em {caminho}")
+        caminho_indice = _acrescenta_indice(caminho, placar)
+        if caminho_indice is not None:
+            print(f"índice acrescentado em {caminho_indice}")
+
+    falhas = placar.failures()
+    if falhas:
+        print(f"\nunidades que falharam ({len(falhas)}):")
+        for unit in falhas:
+            print(f"  ! {unit.unit_id}: {unit.detail.get('mismatch', '?')}")
+    _print_revision()
+    return 1 if estrito and falhas else 0
+
+
+def _run_destinations(argv: list[str]) -> int:
+    """Mostra onde cada superficie chega ao consumidor -- e onde nao chega."""
+    from tools.synthetic_clouds.fidelity import destinations
+
+    destinos = destinations.load_destinations()
+    for linha in destinations.report(destinos):
+        print(linha)
+
+    lacunas = destinations.gaps(destinos)
+    fora = destinations.out_of_stack(destinos)
+    problemas = destinations.undeclared(destinos)
+
+    print(
+        f"\nsuperficies={len(destinos)}  publicadas={sum(1 for d in destinos if d.published)}  "
+        f"rotas_ao_viva={sum(1 for d in destinos if d.path == destinations.PATH_LIVE_API)}  "
+        f"lacunas_de_entrega={len(lacunas)}  fora_da_pilha={len(fora)}"
+    )
+
+    if lacunas:
+        print(f"\nLACUNAS DE ENTREGA ({len(lacunas)}) -- o destino e uma loja que a pilha tem,")
+        print("e nenhum entregador publica nela:")
+        for item in lacunas:
+            extra = (
+                f"  [alternativa ao viva: {item.alternative_live}]"
+                if item.alternative_live
+                else ""
+            )
+            print(f"  - {item.surface} -> {item.store}{extra}")
+
+    if fora:
+        print(f"\nFORA DA PILHA ({len(fora)}) -- o destino nativo e um servico que o simulador")
+        print("nao emula; nao e lacuna de entrega, e limite declarado:")
+        for item in fora:
+            print(f"  - {item.surface} -> {item.kind}")
+
+    if problemas:
+        print(f"\nDESTINOS NAO DECLARADOS ({len(problemas)}):")
+        for saida in problemas:
+            print(f"  ! {saida}")
+        _print_revision()
+        return 1
+
+    _print_revision()
+    return 0
+
+
+def _run_consumers(argv: list[str]) -> int:
+    """A COLUNA DO CONSUMIDOR: o que o CloudPilot/FinOps le de cada superficie.
+
+    O ``--destinations`` responde "onde a **pilha** entrega"; este responde "o
+    **consumidor** le?". Sao duas perguntas com fontes diferentes -- o mapa vem
+    do codigo (specs, entregadores, emuladores), o veredito do consumidor vem
+    de documentos deste repositorio -- e por isso sao dois comandos, com a
+    coluna do consumidor a aparecer **ao lado** do mapa no ``--destinations``.
+
+    E uma MEDICAO, nao um portao: sai com 0 mesmo com furos, porque o que
+    interessa e publicar o furo. Uma superficie que ninguem le e uma
+    informacao -- e nao um fracasso.
+    """
+    from tools.synthetic_clouds.fidelity import destinations
+
+    destinos = destinations.load_destinations()
+    for linha in destinations.consumers_report(destinos):
+        print(linha)
+
+    contagem = destinations.consumer_counts(destinos)
+    print(
+        f"\nsuperficies={len(destinos)}  "
+        f"live_api={contagem[destinations.CONSUMER_LIVE_API]}  "
+        f"artifact={contagem[destinations.CONSUMER_ARTIFACT]}  "
+        f"sem_leitura={contagem[destinations.CONSUMER_NONE]}  "
+        f"ainda_nao_emulado={contagem[destinations.CONSUMER_NOT_EMULATED]}"
+    )
+
+    furos = destinations.undeclared_consumers(destinos)
+    if furos:
+        print(f"\nSUPERFICIES SEM VEREDITO DECLARADO ({len(furos)}):")
+        for saida in furos:
+            print(f"  ! {saida}")
+
+    _print_revision()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--state" in argv:
@@ -240,6 +409,12 @@ def main(argv: list[str] | None = None) -> int:
         _report_golden_coverage()
         _print_revision()
         return 0
+    if "--scores" in argv:
+        return _run_scores([item for item in argv if item != "--scores"])
+    if "--destinations" in argv:
+        return _run_destinations([item for item in argv if item != "--destinations"])
+    if "--consumers" in argv:
+        return _run_consumers([item for item in argv if item != "--consumers"])
     if "--ready" in argv:
         return _run_ready([item for item in argv if item != "--ready"])
     if "--audit" in argv:

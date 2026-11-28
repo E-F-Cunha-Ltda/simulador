@@ -136,6 +136,7 @@ _SCC_FILLED = frozenset(
         "finding_id",
         "event_time",
         "bulk_export_id",
+        "finding",
         "finding.name",
         "finding.parent",
         "finding.resourceName",
@@ -147,13 +148,17 @@ _SCC_FILLED = frozenset(
 )
 
 #: As colunas de envelope da tabela ``findings`` que a pagina de export lista e cujo TIPO
-#: BigQuery ela nao publica, mas que o artefato EMITE: ele e um registro, nao um DDL.
-_SCC_ENVELOPE_EMITTED = ("source_id", "finding_id", "event_time", "bulk_export_id", "resource")
+#: BigQuery ela nao publica, mas que o artefato EMITE: ele e um registro, nao um DDL. Sao as
+#: SEIS colunas da tabela (as cinco de envelope + o record ``finding``).
+_SCC_ENVELOPE_EMITTED = _SCC_TABLE_COLUMNS
 
 #: As colunas ``required`` da spec que o artefato NAO preenche, com o motivo declarado -- o
 #: mesmo invariante que o auditor mede em ``obrig.vazias``. O teste falha se a spec ganhar
 #: uma obrigatoria vazia que nao esteja aqui.
-_SCC_REQUIRED_EMPTY_DECLARED = frozenset({"finding"})
+#:
+#: O record ``finding`` NAO esta aqui: ele PREENCHE (os 68 campos documentados vivem dentro
+#: dele), entao nao e uma obrigatoria vazia.
+_SCC_REQUIRED_EMPTY_DECLARED = frozenset[str]()
 
 #: O mesmo invariante para a superficie de rede, medida com ``populated_paths`` (o leitor do
 #: nucleo): o container ``connection`` e os campos que o modelo de rede nao carrega.
@@ -365,16 +370,25 @@ def test_artifact_carries_exactly_the_documented_fields(
     path = _artifact_path(surface_dirs, key, filename)
     assert path.is_file(), f"{key}: artefato ausente: {filename}"
     observed = set(columns_of(path))
-    # O SCC tambem emite as colunas de ENVELOPE da tabela (sem tipo publicado, mas exigidas
-    # pela pagina de export); nas outras superficies o conjunto e o que pertence ao formato.
-    esperado = _emittable_names(spec, scope) | (set(_SCC_ENVELOPE_EMITTED) if key == "scc" else set())
+    if key == "scc":
+        # O SCC entrega o record `finding` (os 68 campos documentados vivem dentro dele):
+        # as seis colunas da tabela e nada mais no topo.
+        esperado = set(_SCC_ENVELOPE_EMITTED)
+    elif key == "cai" and scope == "resource_schema":
+        # O schema RESOURCE e' o que a entrega publica, e a coluna `resource` e' um STRUCT:
+        # no topo ficam as colunas sem caminho, e o record com os filhos dentro.
+        documentados = _emittable_names(spec, scope)
+        esperado = {name for name in documentados if "." not in name}
+    else:
+        # Nas outras superficies o conjunto e o que pertence ao formato.
+        esperado = _emittable_names(spec, scope)
     assert observed == esperado, (
         f"{key}/{scope}: missing={sorted(esperado - observed)} extra={sorted(observed - esperado)}"
     )
     findings = check_artifact(spec, path, scope=scope)
     if key == "scc":
-        # As duas divergencias DECLARADAS da superficie: as 5 colunas de envelope que a
-        # documentacao exige e nao tipa, e o container `finding` representado pelos filhos.
+        # A divergencia DECLARADA da superficie: as SEIS colunas da tabela, que a pagina
+        # de export publica e NAO tipa (o nucleo exige tipo para gerar).
         assert {finding.column for finding in findings} == set(_SCC_ENVELOPE_EMITTED) | set(
             _SCC_REQUIRED_EMPTY_DECLARED
         ), findings
@@ -421,7 +435,10 @@ def test_wire_naming_is_the_specs_own_repeated_fields(surface_dirs: Mapping[str,
         return  # a superficie tem um mapa por conjunto; conferido abaixo
     provenance = _provenance(surface_dirs, key)
     names = [column.name for column in spec.columns if column.belongs_to_schema]
-    expected = {name: name[:-2] for name in names if name.endswith("[]")}
+    # Os campos repetidos do SCC vivem DENTRO do record `finding`: o mapa e por NOME DE
+    # CAMPO (o que o record carrega), nao pelo caminho pontuado da spec.
+    leaf = {name.rpartition(".")[2] for name in names if name.endswith("[]")}
+    expected = {name: name[:-2] for name in leaf}
     assert provenance["naming"]["wire_names"] == expected
     assert len(set(expected.values())) == len(expected)
 
@@ -445,17 +462,35 @@ def test_cai_wire_naming_is_per_set(surface_dirs: Mapping[str, Path]) -> None:
 
 
 def test_scc_rows_carry_the_documented_paths_and_the_envelope(scc_dir: Path) -> None:
-    """A linha traz os 68 caminhos de ``finding.*`` E o envelope da tabela documentada."""
+    """A linha traz o record ``finding`` (com os 68 campos dentro) E o envelope da tabela.
+
+    **A representacao e' a do record, e nao a de um conjunto de chaves achatadas.** A
+    coluna do BigQuery e' ``finding STRUCT<...>`` e uma coluna nao pode ter ponto: uma
+    linha com as chaves ``finding.name`` / ``finding.description`` seria aceita pelo
+    ``insertAll`` e o record ficaria NULL, com as chaves descartadas em silencio (medido
+    contra o emulador BigQuery vivo em 2026-11-27). Os 68 campos documentados do objeto
+    Finding vivem dentro do record, sob o nome que a API reference da.
+    """
     spec = _spec("scc")
     rows = _records(scc_dir / "findings_rows.json")
     assert rows, "no SCC rows emitted"
     observed = set(columns_of(scc_dir / "findings_rows.json"))
-    assert observed == _emittable_names(spec) | set(_SCC_ENVELOPE_EMITTED)
-    assert len(observed) == 68 + len(_SCC_ENVELOPE_EMITTED) == 73
+    assert observed == set(_SCC_ENVELOPE_EMITTED)
+    assert len(observed) == len(_SCC_ENVELOPE_EMITTED) == 6
     for row in rows:
         assert set(row) == observed
-    # O container exigido nao e emitido como chave: ele e representado pelos filhos.
-    assert "finding" not in observed
+    # O record exigido ESTA na linha -- e traz os 68 campos documentados dentro dele.
+    documented_children = {
+        name.rpartition(".")[2]
+        for name in spec.names
+        if name.startswith("finding.") and name in spec.emittable_names
+    }
+    assert len(documented_children) == 68
+    for row in rows:
+        assert set(row["finding"]) == documented_children
+    # E nenhum caminho achatado sobreviveu na linha: um `finding.name` no topo seria a
+    # forma que a coluna NAO aceita.
+    assert not [key for key in observed if key.startswith("finding.")]
 
 
 def test_scc_envelope_columns_carry_the_documented_values(scc_dir: Path) -> None:
@@ -469,7 +504,7 @@ def test_scc_envelope_columns_carry_the_documented_values(scc_dir: Path) -> None
     for row in rows:
         # O id da fonte e o ultimo segmento do nome de fonte documentado, e o nome do achado
         # e composto com ele -- a consistencia e conferida entre os dois, nao contra um literal.
-        parent = row["finding.parent"]
+        parent = row["finding"]["parent"]
         assert parent.startswith("organizations/") and "/sources/" in parent
         assert row["source_id"] == parent.rsplit("/", 1)[-1]
         assert row["finding_id"] and row["finding_id"].isalnum() and len(row["finding_id"]) <= 32
@@ -477,11 +512,11 @@ def test_scc_envelope_columns_carry_the_documented_values(scc_dir: Path) -> None
         # (``2019-09-26 12:48:00.985000 UTC`` -- a spec registra que NAO e RFC 3339); o campo
         # do objeto Finding segue RFC 3339, a forma que a declaracao de tipo DELE enuncia.
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6} UTC", row["event_time"])
-        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", row["finding.eventTime"])
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", row["finding"]["eventTime"])
         assert row["bulk_export_id"]
         assert row["resource"] == {}
     # Um achado, um id: o nome, a coluna e a chave de linha usam o MESMO valor.
-    nomes = {row["finding.name"].rsplit("/", 1)[-1] for row in rows}
+    nomes = {row["finding"]["name"].rsplit("/", 1)[-1] for row in rows}
     assert nomes == {row["finding_id"] for row in rows}
 
 
@@ -496,9 +531,9 @@ def test_scc_table_columns_and_the_required_empty_invariant(scc_dir: Path) -> No
     assert provenance["mechanism"]["ddl_emitted"] is False
     assert provenance["columns"] == {
         "documented": 74,
-        "emitted": 73,
+        "emitted": 6,
         "without_published_type": 6,
-        "container_not_emitted": 1,
+        "nested_fields": 68,
     }
     # As seis colunas sem tipo publicado da tabela `findings` estao todas explicadas.
     assert {entry["column"] for entry in provenance["table_columns"]} == set(_SCC_TABLE_COLUMNS)
@@ -510,28 +545,30 @@ def test_scc_table_columns_and_the_required_empty_invariant(scc_dir: Path) -> No
     assert {entry["column"] for entry in declared} == _SCC_REQUIRED_EMPTY_DECLARED
     for entry in declared:
         assert "SEM MOTIVO" not in entry["reason"], f"{entry['column']}: obrigatoria vazia sem motivo"
-    # O container nao emitido esta declarado e diz quem o representa.
+    # O container esta DECLARADO e diz quem ele representa: os 68 campos documentados
+    # do objeto Finding que vivem dentro dele.
     container = provenance["container_representation"]
     assert container["column"] == "finding"
     assert set(container["represents"]) == {name for name in populated if name.startswith("finding.")}
-    assert container["represents"], "o container tem de apontar para os filhos que o representam"
+    assert container["represents"], "o container tem de apontar para os filhos que ele representa"
 
 
 def test_scc_check_artifact_reports_exactly_the_declared_divergences(scc_dir: Path) -> None:
     """O que o nucleo acusa e EXATAMENTE o que a superficie declara -- nem mais, nem menos.
 
-    Depois do envelope, o check nao tem mais ``missing`` (as 4 obrigatorias estao emitidas ou
-    representadas) e acusa as 5 colunas de envelope como ``unverified_emitted``: sao colunas
-    que a pagina de export publica e cujo TIPO ela nao publica, e o nucleo exige tipo para
-    gerar. As duas listas sao derivadas da spec, e o teste falha se aparecer qualquer outra.
+    O check nao tem ``missing``: as 4 obrigatorias estao NA linha (as tres de envelope e o
+    record ``finding``, que e emitido com os 68 campos dentro). E acusa as SEIS colunas da
+    tabela como ``unverified_emitted``: sao colunas que a pagina de export publica e cujo
+    TIPO ela nao publica, e o nucleo exige tipo para gerar. As duas listas sao derivadas da
+    spec, e o teste falha se aparecer qualquer outra.
     """
     spec = _spec("scc")
     findings = check_artifact(spec, scc_dir / "findings_rows.json")
     nao_comprovadas = {finding.column for finding in findings if finding.kind == KIND_UNVERIFIED}
     ausentes = {finding.column for finding in findings if finding.kind == KIND_MISSING}
     assert nao_comprovadas == set(_SCC_ENVELOPE_EMITTED)
-    assert ausentes == _SCC_REQUIRED_EMPTY_DECLARED == {"finding"}
-    assert {finding.kind for finding in findings} == {KIND_UNVERIFIED, KIND_MISSING}
+    assert ausentes == _SCC_REQUIRED_EMPTY_DECLARED == set()
+    assert {finding.kind for finding in findings} == {KIND_UNVERIFIED}
     # A superficie continua NAO sendo "fiel" pela regra estrita do nucleo, e isso e o estado
     # declarado: emitir uma coluna que a documentacao exige e cujo tipo ela nao publica.
     assert not is_faithful(findings)
@@ -550,7 +587,7 @@ def test_scc_provenance_records_the_documented_row_identity(
     assert len(provenance["row_keys"]) == len(rows) == provenance["rows"]
     for entry in provenance["row_keys"]:
         assert set(entry) == {"source_id", "finding_id", "event_time", "resource_uuid"}
-    names = {row["finding.name"].rsplit("/", 1)[-1] for row in rows}
+    names = {row["finding"]["name"].rsplit("/", 1)[-1] for row in rows}
     assert {entry["finding_id"] for entry in provenance["row_keys"]} == names
     # O instante da chave de clustering e o MESMO que alimenta ``event_time`` (a forma da
     # coluna de linha, que segue o exemplo publicado e nao e RFC 3339).
@@ -570,15 +607,16 @@ def test_scc_text_and_instants_come_from_the_model(scc_dir: Path, estate: Canoni
     findings = _gcp_findings(estate)
     assert findings and len(rows) == len(findings)
     projected = Counter(
-        (row["finding.description"], row["finding.eventTime"], row["finding.createTime"]) for row in rows
+        (row["finding"]["description"], row["finding"]["eventTime"], row["finding"]["createTime"])
+        for row in rows
     )
     expected = Counter(
         (finding.description, _instant(finding.first_observed_at), _instant(finding.first_observed_at))
         for finding in findings
     )
     assert projected == expected
-    assert all(row["finding.description"] for row in rows), "descricao vazia: o modelo carrega uma"
-    assert all(row["finding.eventTime"].endswith("Z") for row in rows)
+    assert all(row["finding"]["description"] for row in rows), "descricao vazia: o modelo carrega uma"
+    assert all(row["finding"]["eventTime"].endswith("Z") for row in rows)
 
 
 def test_scc_resource_name_comes_from_the_profile_zone(scc_dir: Path, estate: CanonicalEstate) -> None:
@@ -602,7 +640,8 @@ def test_scc_resource_name_comes_from_the_profile_zone(scc_dir: Path, estate: Ca
         for finding in _gcp_findings(estate)
     }
     rows = {
-        row["finding_id"]: row["finding.resourceName"] for row in _records(scc_dir / "findings_rows.json")
+        row["finding_id"]: row["finding"]["resourceName"]
+        for row in _records(scc_dir / "findings_rows.json")
     }
     assert rows == esperados
     preenchidos = [value for value in rows.values() if value]
@@ -617,31 +656,36 @@ def test_scc_fields_without_a_model_equivalent_stay_empty(scc_dir: Path) -> None
     constantes de enum e ``sourceProperties`` a propria spec registra como nao comprovadas.
     """
     vazios = (
-        "finding.state",
-        "finding.severity",
-        "finding.mute",
-        "finding.findingClass",
-        "finding.sourceProperties",
-        "finding.moduleName",
-        "finding.canonicalName",
-        "finding.nextSteps",
-        "finding.externalUri",
-        "finding.externalSystems",
-        "finding.securityMarks",
-        "finding.mitreAttack",
-        "finding.vulnerability",
-        "finding.indicator",
-        "finding.access",
+        "state",
+        "severity",
+        "mute",
+        "findingClass",
+        "sourceProperties",
+        "moduleName",
+        "canonicalName",
+        "nextSteps",
+        "externalUri",
+        "externalSystems",
+        "securityMarks",
+        "mitreAttack",
+        "vulnerability",
+        "indicator",
+        "access",
     )
     for row in _records(scc_dir / "findings_rows.json"):
         for name in vazios:
-            assert row[name] in ({}, "", None, []), (name, row[name])
+            assert row["finding"][name] in ({}, "", None, []), (name, row["finding"][name])
 
 
 def test_scc_populated_paths_are_reported_and_match_the_core(scc_dir: Path) -> None:
-    """A superficie nao e "fiel e vazia": sete caminhos carregam valor, e a proveniencia os relata."""
+    """A superficie nao e "fiel e vazia": sete caminhos carregam valor, e a proveniencia os relata.
+
+    A leitura e' a do nucleo (``populated_paths``), que resolve o record: os caminhos
+    ``finding.*`` documentados na spec sao procurados DENTRO do record ``finding`` da
+    linha, que e onde eles vivem.
+    """
     path = scc_dir / "findings_rows.json"
-    populated = set(populated_of(path))
+    populated = set(populated_paths(path, _spec("scc").names))
     assert populated == _SCC_FILLED
     provenance = _load_json(scc_dir / _PROVENANCE_FILE)
     assert set(provenance["populated_paths"]) == populated
@@ -652,17 +696,28 @@ def test_scc_populated_paths_are_reported_and_match_the_core(scc_dir: Path) -> N
     assert provenance["open_questions"], "a duvida de vocabulario fica registrada, nao decidida em silencio"
 
 
-def test_scc_the_container_cannot_be_smuggled_in_as_an_empty_key(scc_dir: Path, tmp_path: Path) -> None:
-    """Anti-vacuidade: emitir o container ``finding`` como chave e denunciado pelo nucleo.
+def test_scc_the_record_carries_the_documented_fields_and_not_a_flat_key(
+    scc_dir: Path, tmp_path: Path
+) -> None:
+    """Anti-vacuidade: o record ``finding`` sai com os 68 campos, e nao como uma chave vazia.
 
-    O container e representado pelos filhos; uma chave ``finding`` vazia nao passa como se
-    fosse o container (o nucleo a acusa como coluna sem contrato suficiente), e e por isso
-    que a representacao por filhos e uma DECISAO declarada, nao um atalho.
+    O record e' a coluna que a tabela declara; uma chave ``finding`` vazia afirmaria um
+    record vazio (o defeito), e a forma achatada (``finding.name`` no topo) seria
+    descartada em silencio pelo ``insertAll`` (medido contra o emulador BigQuery vivo).
     """
+    rows = _records(scc_dir / "findings_rows.json")
+    assert rows
+    for row in rows:
+        assert row["finding"], "o record nao pode sair vazio: ele hospeda os 68 campos"
+        assert len(row["finding"]) == 68
+
     spec = _spec("scc")
     mutated = _mutate(tmp_path, scc_dir / "findings_rows.json", {"finding": {}})
     findings = check_artifact(spec, mutated)
+    # Esvaziar o record NAO e erro do nucleo (a coluna continua emitida): e o registro
+    # que diz que a linha nao entrega o que a tabela documenta.
     assert any(finding.kind == KIND_UNVERIFIED and finding.column == "finding" for finding in findings)
+    assert _records(mutated)[0]["finding"] == {}
 
 
 def test_scc_a_fabricated_field_is_denounced(scc_dir: Path, tmp_path: Path) -> None:
@@ -962,12 +1017,37 @@ def test_flow_logs_a_fabricated_field_is_denounced(flow_dir: Path, tmp_path: Pat
 
 
 def test_cai_every_set_is_projected(cai_dir: Path) -> None:
+    """Cada conjunto emite os campos documentados -- e o RESOURCE sai ANINHADO.
+
+    O schema RESOURCE e' o que a entrega publica no BigQuery, e a sua coluna ``resource``
+    e' um STRUCT: a linha entrega o record como objeto, com os filhos dentro dele. E o
+    mesmo criterio das tabelas de billing (``project`` = ``{"id": ...}`` contra
+    ``project STRUCT<id STRING, ...>``): o nome do conjunto na spec e' o CAMINHO
+    DOCUMENTADO, e a coluna fisica e' o STRUCT com o subcampo.
+
+    Os OUTROS conjuntos mantem a grafia plana: os filhos documentados de um record
+    REPETIDO (``iam_policy.bindings``, ``org_policy.list_policy``) vivem dentro dos
+    elementos da lista, e a lista esta vazia -- aninhar um record repetido apagaria da
+    linha os nomes documentados que ele contem.
+    """
     spec = _spec("cai")
     total = 0
     for scope in _CAI_SCOPES:
         names = columns_of(cai_dir / CAI_ARTIFACT_BY_SCOPE[scope])
-        assert set(names) == _emittable_names(spec, scope), scope
-        total += len(names)
+        documented = _emittable_names(spec, scope)
+        if scope == "resource_schema":
+            # O record e' aninhado: no topo ficam as colunas que NAO tem caminho, e o
+            # record, com os filhos dentro.
+            esperados = {name for name in documented if "." not in name}
+            assert set(names) == esperados, scope
+            record = {name for name in documented if name.startswith("resource.")}
+            assert len(record) == 7
+            for row in _records(cai_dir / CAI_ARTIFACT_BY_SCOPE[scope]):
+                assert set(row["resource"]) == {name.rpartition(".")[2] for name in record}
+            total += len(documented)
+            continue
+        assert set(names) == documented, scope
+        total += len(documented)
     # A soma e a contagem de COLUNAS da spec (o mesmo nome em conjuntos diferentes e uma
     # coluna de cada conjunto -- 'sets' existe exatamente para isso).
     assert total == spec.emittable_count == 89
@@ -1023,9 +1103,9 @@ def test_cai_resource_data_is_never_filled(cai_dir: Path, estate: CanonicalEstat
     # ``resource_schema.name`` corresponde a ``Asset.name`` (e a coluna ``resource.data``
     # continua vazia: ela e uma STRING com o JSON do recurso, cuja forma nao foi publicada).
     for row in _records(cai_dir / "resource_schema_rows.json"):
-        assert row["resource.data"] == ""
+        assert row["resource"]["data"] == ""
         assert row["name"] in nomes
-        assert row["resource.location"] in {p.zone for p in profiles.values()}
+        assert row["resource"]["location"] in {p.zone for p in profiles.values()}
 
 
 def test_cai_ancestors_come_from_the_estate_hierarchy(cai_dir: Path, estate: CanonicalEstate) -> None:

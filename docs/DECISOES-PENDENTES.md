@@ -9,7 +9,9 @@ escolha.
 
 **Procedência.** Os itens **D1–D8** vêm da §7 do <doc-de-ingestao>.md,
 levantados por leitura somente-leitura do repositório do FinOps. Os itens **E1–E3** vieram da
-análise desta sessão (<doc-de-cobertura>.md).
+análise desta sessão (<doc-de-cobertura>.md). Os itens **F1–F7** vieram da medição de
+**2026-11-27**, que separou **fidelidade** de **disponibilidade** e mediu as duas
+(`fidelity --destinations` e `fidelity --scores`).
 
 **Como ler.** Cada bloco traz a pergunta que estava aberta, a **decisão aprovada** e o
 **estado** dela. Onde o estado é *pendente*, o motivo está dito: em nenhum caso é falta de
@@ -362,10 +364,11 @@ muda a ordem:
   `GET /container/v1/projects/{project}/locations/{location}/clusters`
   (`projects.locations.clusters.list`), o front TLS publica `container.googleapis.com` desde
   **2026-10-26** (`deploy/synthetic-clouds/tls-front/nginx.conf`), e a superfície
-  **`gcp/container-clusters`** foi especificada em **2026-10-27** — ela está na matriz como
-  **BLOQUEADA**, e não como gerada, porque é uma **resposta de API servida ao vivo**, não um
-  arquivo de export: a documentação sustenta a forma (envelope `ListClustersResponse` e 4 dos 87
-  membros de `Cluster`), mas não há renderer que produza um artefato conferível contra a spec.
+  **`gcp/container-clusters`** foi especificada em **2026-10-27**.
+  **Actualização de 2026-11-27:** ela deixou de estar **BLOQUEADA** — passou a haver renderer
+  (`tools/synthetic_clouds/render/gcp_container_clusters.py`) que produz um artefacto conferível
+  contra a spec, e a matriz conta-a como **gerada**. Continua a ser uma **resposta de API servida
+  ao vivo**; o que mudou foi haver um artefacto além da rota.
   O que **continua** sem nada é a **API server do Kubernetes**: `kubernetes` e
   `/api/v1/namespaces` → 0 na árvore do `gcp-sim` — o emulador serve o contrato de descoberta do
   cluster, não o plano de dados dele. Portanto (c) deixou de ser "aberta do zero" do lado do
@@ -566,6 +569,434 @@ que **não** foi tocado: a retenção continua em 30 dias, e nenhum dia saiu do 
 
 ---
 
+## F1 — O que falta publicar: as 10 lacunas de entrega
+
+**A pergunta.** Das 49 superfícies especificadas, quais artefatos o gerador já
+produz com fidelidade provada e que **ninguém entrega** ao consumidor?
+
+**Por que travava.** A matriz (`--matrix`) mede **fidelidade de artefato**: existe
+renderer, existe teste golden, existe contrato citado. Um artefato fiel, provado contra a
+documentação, que morre no diretório de saída **não chega a ninguém** — e a medição que
+faltava separava as duas coisas. Sem ela, "47 superfícies prontas" lia-se como "47
+superfícies disponíveis", e não era.
+
+| Opção | O que acontecia | Custo |
+|---|---|---|
+| a) Publicar tudo o que o gerador produz, na loja que a pilha tem | as 10 lacunas fecham; exige decidir o **formato** de cada entrega e o **momento** da entrega diária | trabalho de entregador, não de gerador |
+| **b) Publicar por onda, começando pelas três de rede** (VPC flow logs da AWS, NSG e VNet flow logs da Azure) | o tráfego de rede é o que a postura de segurança mais precisa, e são 3 das 10 | três entregas; o resto fica declarado |
+| c) Não publicar nada e medir só a fidelidade | o simulador continua sendo fiel e inútil | nada — mas o produto continua sem dado |
+
+**DECISÃO: (b), por onda, começando pelas de rede.** A ordem não é estética: sem
+tráfego de rede não há o que a postura de segurança mais precisa, e o `s3mock` (F4) e o
+`aws-sim` (F7) dependem de saber que destino existe.
+
+**Estado: EXECUTADO em 2026-11-27. As 10 lacunas fecharam — 9 por entrega, 1 por reclassificação.**
+
+As 10 lacunas (medidas por `fidelity --destinations` em 2026-11-27, antes da execução):
+
+| Provedor | Superfícies |
+|---|---|
+| AWS (5) | `aws-config-snapshot-s3` · `bcm-data-exports-cur2` · `security-hub-asff` · `security-hub-ocsf-export` · `vpc-flow-logs-s3` |
+| Azure (2) | `nsg-flow-logs-v2` · `vnet-flow-logs` |
+| GCP (3) | `billing-export-pricing` · `cloud-asset-inventory-compute-instance` · `security-command-center-findings-bigquery` |
+
+### O que a execução entregou
+
+A tabela `deliver/surfaces.py` diz, para cada superfície, **onde vai** e **o que não vai**;
+`deliver/surfaces_delivery.py` faz a entrega. Nove das dez fecharam:
+
+| Superfície | Loja | O que se publica | O que fica de fora |
+|---|---|---|---|
+| `aws/bcm-data-exports-cur2` | S3 | `cur2-full/**` — o `data/BILLING_PERIOD=YYYY-MM/<exec>/` do render | `_provenance.json` |
+| `aws/vpc-flow-logs-s3` | S3 | `vpc-flow-logs/AWSLogs/**` — a chave que o renderer emite, com o `vpcflowlogs/<região>/<ano>/<mês>/<dia>/` do template oficial | `_provenance.json` |
+| `aws/aws-config-snapshot-s3` | S3 | `AWSLogs/**` — **sem prefixo**, porque o template de caminho da AWS começa em `AWSLogs/` | `notifications/`, `extracted/`, `shape/` |
+| `aws/security-hub-ocsf-export` | S3 | `security-hub-ocsf/**` — o prefixo **declarado**, porque a AWS publica só um `ObjectPrefix` | `_provenance.json` |
+| `azure/nsg-flow-logs-v2` | Blob Storage | o contentor `insights-logs-networksecuritygroupflowevent`, com o `resourceId=` no caminho | `field_projection/`, `_provenance.json` |
+| `azure/vnet-flow-logs` | Blob Storage | o contentor `insights-logs-flowlogflowevent` — o blob em si é o **documento vazio** que a Azure produz, e o que se publica é o *layout* | o mesmo |
+| `gcp/billing-export-pricing` | BigQuery | a tabela `cloud_pricing_export` — o dia é `pricing_as_of_time`, não `usage_start_time` | os ficheiros de conferência |
+| `gcp/cloud-asset-inventory-compute-instance` | BigQuery | a tabela `assets_compute_googleapis_com_Instance` — o serviço nomeia a tabela `<table>_<assetType>`, e as linhas são o **schema publicado** (`resource_schema`), não o envelope | os ficheiros de conferência |
+| `gcp/security-command-center-findings-bigquery` | BigQuery | a tabela `findings` — o dia é `event_time`, e a linha identifica-se por `finding_id` | os ficheiros de conferência |
+
+**Três decisões que a execução tomou, e que valem registo:**
+
+1. **A chave é a do render.** Nada reescreve o caminho: o renderer do flow log emite `AWSLogs/<conta>/vpcflowlogs/<região>/<ano>/<mês>/<dia>/` e o do Config emite `AWSLogs/<conta>/Config/<região>/…`. Reescrever o caminho seria inventar um namespace, e a entrega que publica sob um nome que ninguém lê é a entrega muda que o `test_deliver_namespace.py` existe para apanhar.
+2. **O `include` não trunca a chave.** O Config snapshot declara `include="AWSLogs"` porque é o que se publica — mas a chave publicada é `AWSLogs/<rest>`, e não `<rest>`. O primeiro ensaio da implementação publicava `1/Config/…` (sem o `AWSLogs`), e o teste de integração apanhou-o.
+3. **O `Content-Type` segue o corpo.** A entrega antiga fixava `application/json` para tudo, o que é mentira para um parquet (o export FOCUS) e para um gzip (os flow logs). Agora o tipo sai da extensão.
+
+**A reexecução não duplica, e o motivo não é o mesmo em cada loja.** No S3 e no Blob a chave é determinística e sobrescreve. No BigQuery o `insertAll` é *append-only*, e por isso as linhas que a entrega vai inserir são **apagadas antes**, **pela chave que as nomeia**.
+
+**A chave que nomeia a linha não é a coluna que carrega o dia — e a diferença custou uma duplicação silenciosa.** Medido contra um **BigQuery emulator vivo** (podman, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27): a primeira implementação apagava pela coluna do dia e inseria todas as linhas, e a **segunda execução duplicou a tabela** (10 → 20 linhas) sem que o `insertAll` reclamasse. A regra que fecha é a do próprio repo para as tabelas de billing (`deliver/core.py::deliver_gcp`): **selecionar as linhas do dia, apagar essas linhas, inseri-las**. E cada superfície tem de dizer as duas coisas:
+
+| Superfície | Coluna do dia | Chave que nomeia a linha |
+|---|---|---|
+| `gcp/billing-export-pricing` | `pricing_as_of_time` | `pricing_as_of_time` |
+| `gcp/security-command-center-findings-bigquery` | `event_time` | `finding_id` |
+| `gcp/cloud-asset-inventory-compute-instance` | **nenhuma** — é um retrato de todo o estate | `name` |
+
+O asset inventory **não tem coluna de dia**: é um retrato do estate inteiro, e todas as suas linhas pertencem à entrega. As findings, ao contrário, **abrangem muitos dias** — por isso apagar pelo dia deixaria para trás as linhas dos outros dias, e a reexecução duplicaria exatamente essas.
+
+**Idempotência provada contra o emulador vivo**, com o DDL do próprio estate (o `02_tables.sql` do `gcp_bigquery_topology`, verbatim): três execuções seguidas → 10, 10, 10 linhas, e a contagem da tabela constante em 10. Antes da correcção, a segunda execução dava 20.
+
+**A entrega não ganha dependências.** O transporte é `urllib` da stdlib, como o resto da camada: o SDK `azure-storage-blob` não está no `.venv` do gerador. Por isso o `Put Blob` do Azurite é assinado à mão (HMAC-SHA256 sobre a *StringToSign* canónica), com a chave de desenvolvimento **publicada** do Azurite — a mesma que o `azure-sim` usa.
+
+### A entrega provada contra os emuladores vivos (2026-11-27)
+
+A entrega deixou de ser uma afirmação sobre o código: foi **executada contra os emuladores a correr**, e o que entrou foi lido de volta pela API de cada emulador.
+
+| Loja | Emulador vivo | O que foi medido |
+|---|---|---|
+| S3 | `adobe/s3mock` | **2 388 objectos** publicados — o CUR 2.0 (2), os VPC flow logs (2 376), o Config snapshot (9) e a exportação OCSF (1) — listados pela própria API do S3, com as chaves do render |
+| Blob Storage | `mcr.microsoft.com/azure-storage/azurite` | **51 blobs por superfície** nos contentores `insights-logs-networksecuritygroupflowevent` e `insights-logs-flowlogflowevent`, com o `resourceId=` e o `flowLogResourceID=` **verbatim**, lidos de volta pelo `GET ?comp=list` assinado |
+| BigQuery | `ghcr.io/jjviscomi/bqemulator` | a tabela `cloud_pricing_export` com **10 linhas**, e a **idempotência** da entrega |
+
+**A assinatura do Azurite só ficou provada com o emulador vivo.** O `Put Blob` do Azurite é assinado com SharedKey, e a forma da assinatura tem três detalhes que, cada um errado, dão **403** — e que a documentação sozinha não resolve. A fonte da verdade foi o **código do próprio emulador** (`dist/src/blob/authentication/BlobSharedKeyAuthenticator.js`, dentro da imagem) e o seu `--debug`, que regista a `StringToSign` que calculou:
+
+1. **A chave da conta é descodificada de base64.** O HMAC assina os **bytes crus** da chave; assinar com o texto base64 produz outro digest. Medido: o texto dá `…LQoidx1blPg7ts327birCeWd1yi4A3ormU+Lf7p8sWo=` e o emulador calcula `…ejo0mpx0opjwWNUveZSUgPK0nc5h9WOs6Fe7Z97paFM=`.
+2. **A query canónica usa dois-pontos**, não igual: `\ncomp:list`, não `\ncomp=list`.
+3. **A conta aparece duas vezes** no recurso canónico: o URL do Azurite é *path-style* (`/devstoreaccount1/<contentor>/<blob>`) e o recurso canónico prefixa a conta outra vez (`/devstoreaccount1/devstoreaccount1/<contentor>/<blob>`).
+
+E um quarto detalhe, que dá **400** e não 403: **criar o contentor exige `?restype=container`**. Sem a query, o pedido não casa com nenhum padrão do *swagger* do emulador — *"Incoming URL doesn't match any of swagger defined request patterns"*.
+
+**Três defeitos que só a execução contra o emulador vivo apanhou** — e que nenhum teste de unidade teria apanhado:
+
+| Defeito | Como se manifestava | Correção |
+|---|---|---|
+| a assinatura usava a chave em base64 | **403** em todas as 102 assinaturas | assina os bytes crus da chave descodificada |
+| o contentor era criado sem `?restype=container` | **400** *"doesn't match any of swagger defined request patterns"* | a query entra na criação **e na assinatura** |
+| a query canónica usava `=` | 403 — a cadeia não batia com a que o emulador calculava | dois-pontos, como o emulador faz |
+
+### O que a prova contra os emuladores **não** fechou
+
+Duas coisas ficaram **declaradas**, e não escondidas:
+
+* **O estate não cria as tabelas `findings` e `assets_<assetType>`.** O `02_tables.sql` do `gcp_bigquery_topology` — o que o contentor `gcp-bq-provision` executa — cria `gcp_billing_export_v1_*`, `gcp_billing_export_resource_v1_*`, `cloud_pricing_export`, `cud_subscriptions_export`, `gcp_billing_export_focus_*`, `invoice` e `invoice_line_item`. **Não** cria `findings`, **nem** `assets_compute_googleapis_com_Instance`. A entrega a essas duas tabelas devolve **404** (*"Not found: table:…"*) enquanto o estate não as criar — e o `CREATE TABLE` do `asset inventory` **não pode** vir do renderer: o `render/gcp_asset_inventory.py` diz, sem rodeios, que emite *"asset DATA and the export REQUEST, never a `CREATE TABLE`"*, porque *"the ExportAssets service creates the table; no customer DDL"* é o mecanismo documentado.
+* **As linhas do `asset inventory` não estão na forma de uma tabela.** A spec é explícita: o conjunto `asset_message` é *"the envelope carried by BOTH destinations … **Not a BigQuery table schema**"*, e o conjunto `resource_schema` é *"Published verbatim at exporting-to-bigquery#resource_schema"*. A entrega passou a publicar o `resource_schema_rows.json` — o schema publicado — mas as suas linhas são **planas com pontos** (`resource.version`, `resource.data`), e uma coluna do BigQuery não pode ter pontos: a tabela é `resource STRUCT<…>`. A forma aninhada é o que o renderer das tabelas de billing emite (`project` = `{"id": …, "labels": […]}`), e o `asset inventory` ainda não o faz.
+
+**As duas são trabalho de renderer e de deployment, não da camada de entrega** — e a entrega **falha visivelmente** (404) em vez de fingir que publicou.
+
+### A décima: `aws/security-hub-asff` foi reclassificada, não entregue
+
+**A spec e o `kind` discordavam, e a spec tinha razão.** O bloco `delivery` declarava `"kind": "s3"` — mas o mesmo bloco dizia `"format": "CSV|OCSF_JSON"` e um `format_note` que o escrevia sem rodeios: *"ASFF is NOT an available export format. SelectedFields accepts OCSF field paths only, so ASFF and the S3 export are two different formats of the same source."* O renderer emite **ASFF JSON** (a resposta da API `AwsSecurityFinding`), e o `FindingsOutput.Format` **não aceita ASFF**: *"AWS does not export ASFF to S3"*. Publicar `findings.json` no bucket seria inventar uma entrega que a AWS não faz.
+
+**O `kind` passou a `read_api`, e a superfície saiu das lacunas.** O destino nativo do ASFF é a API `GetFindings`, e o Security Hub **não é emulado pela pilha** — medido: zero referências a `securityhub` em todo o `aws-sim`. É a mesma razão pela qual o Cloud Logging e o Log Analytics estão declarados: *a peça que falta é o serviço inteiro, não a publicação*. E o produto também não lê Security Hub: `docs/INGESTAO-D3-SEGURANCA.md` diz que `aws/security-hub-asff` é *"a superfície errada para a ponte"* e que a exportação em S3 do mesmo dado é a superfície **distinta** `aws/security-hub-ocsf-export` (formato OCSF_JSON) — que é essa sim a que se publica no bucket.
+
+**Isto é uma decisão de produto, tomada com a evidência à vista.** A alternativa seria re-especificar a superfície para `CSV`/`OCSF_JSON` (o D3(c), registado como não feito) — mas isso duplicaria a superfície OCSF, que já existe e já é publicada. O que fica por decidir, se o produto quiser, é **servir o Security Hub no `aws-sim`**: aí a superfície passaria a rota ao vivo.
+
+### O que a execução mudou nos números — declarado, não silenciado
+
+**Medido em 2026-11-27 na revisão `dd23ded2`:**
+
+| Medida | Antes | Depois |
+|---|---|---|
+| `fidelity --destinations` | `publicadas=5 rotas_ao_viva=31 lacunas_de_entrega=10 fora_da_pilha=2` | `publicadas=15 rotas_ao_viva=34 lacunas_de_entrega=0 fora_da_pilha=0` |
+| `fidelity --scores` | 96,97 % — 320 passou, 10 falhou, 13 pulado | **100,00 %** — 343 passou, **0 falhou**, 0 pulado |
+
+**As 10 falhas do placar eram exactamente as 10 lacunas de entrega.** As 9 fechadas passaram a `passou`; a décima passou a `pulado` (destino fora da pilha), que é a leitura correcta: não há artefato para publicar porque o destino não existe na pilha. As 14 puladas eram as 2 superfícies **bloqueadas** pela documentação (`azure/cost-management-export-cost-details`, `gcp/container-clusters`), as 2 que já estavam **fora da pilha** e a reclassificada.
+
+**Actualização de 2026-11-27 (fim do dia):** as 2 **bloqueadas** foram desbloqueadas (o artefacto oficial da Microsoft e o renderer do GKE), as 3 **fora da pilha** passaram a ter **serviço emulado** (Security Hub, Cloud Logging, Log Analytics + Event Hubs + Logic Apps) e a superfície do cost details foi **publicada** pelo exportador do `azure-sim`. Por isso **não há nenhuma unidade pulada** — as 343 contam e as 343 passam.
+
+**O que a nota de 100 % não diz, e é preciso dizer.** A nota mede **fidelidade de contrato** — sete conferências por superfície, `spec`/`coverage`/`columns`/`records`/`values`/`golden`/`delivery`. Ela diz que o artefacto é fiel ao que a documentação publica e que chega a uma loja que a pilha tem. Ela **não** diz que o consumidor real lê o que foi entregue — isso é o D3, e o D3 está por executar.
+
+**Duas regras que o número impõe, e que os testes exigem:** superfície **bloqueada**
+pela documentação não é lacuna de entrega (não há artefato para publicar), e destino
+**fora da pilha** não é lacuna de entrega (a peça que falta é o serviço inteiro). Sem
+essas regras o número diria mais do que a evidência sustenta — foi o que aconteceu na
+primeira versão do `--destinations`, que contava 11 e dizia 11.
+
+**Verificado em 2026-11-27 na revisão `dd23ded2`:** `fidelity --destinations` →
+`superficies=49 publicadas=5 rotas_ao_viva=31 lacunas_de_entrega=10 fora_da_pilha=2`.
+
+**Repetido depois da execução:** `fidelity --destinations` →
+`superficies=49 publicadas=14 rotas_ao_viva=31 lacunas_de_entrega=0 fora_da_pilha=3`; e `fidelity --scores` → `unidades=343 contadas=329 passou=329 falhou=0 pulado=14 nota=100.00%`.
+
+**Repetido no fim do dia (2026-11-27):** `fidelity --destinations` →
+`superficies=49 publicadas=15 rotas_ao_viva=34 lacunas_de_entrega=0 fora_da_pilha=0`; e
+`fidelity --scores` → `unidades=343 contadas=343 passou=343 falhou=0 pulado=0 nota=100.00%`.
+
+---
+
+## F2 — Onde o flow log da Azure e o do GCP são ingeridos?
+
+**A pergunta.** O destino nativo dos flow logs é o **Cloud Logging** (GCP) e o
+**Log Analytics / Event Hubs** (Azure). O simulador entrega os artefatos em **Blob
+Storage** (Azure) e **BigQuery** (GCP). Qual dos dois lados o consumidor lê?
+
+**Por que travava.** São os mesmos artefatos de **tráfego de rede** que o F1 manda
+publicar primeiro — e publicar no lugar errado produz um dado que ninguém ingere.
+O `gcp/vpc-flow-logs-bigquery` chegou a ter a afirmação de que "os flow logs não
+chegam ao BigQuery", o que era **excessivo**: BigQuery **é** destino de sink
+documentado. O que falta é o **schema**.
+
+| Opção | O que acontecia | Custo |
+|---|---|---|
+| a) Azure: **Log Analytics / Event Hubs**; GCP: **Cloud Logging** | segue o destino **nativo** documentado de cada nuvem | exige emular Log Analytics, Event Hubs e Cloud Logging — três serviços novos na pilha |
+| b) Azure: **Blob Storage**; GCP: **BigQuery** | é o que a pilha já tem; a ingestão corre no formato de arquivo | o destino deixa de ser o nativo, e a spec passa a afirmar uma coisa que a documentação não afirma |
+| **c) Azure: Blob; GCP: BigQuery — e a spec declara que o destino nativo é outro** | a pilha não cresce, e a divergência entre o destino nativo e o destino simulado fica **declarada** | uma nota por spec, e o consumidor precisa saber que lê um espelho |
+
+**DECISÃO: (c), provisoriamente — o dono do produto precisa confirmar.** A
+recomendação é (c) porque a peça que falta em (a) não é a publicação: é o **serviço
+inteiro** (Cloud Logging, Log Analytics, Event Hubs), e nenhum dos três existe na
+pilha. Mas a decisão é do produto, e ela muda o que entra na fila do F1.
+
+**Estado: pendente — decisão do produto.**
+
+**Verificado em 2026-11-27 na revisão `dd23ded2`:** a documentação oficial do GCP
+(`logging/docs/export`) lista o dataset do BigQuery entre os destinos de sink, com
+escrita habilitada, e diz que um dataset **vinculado** — que é read-only — **não** é
+destino de sink válido. O `gcp/vpc-flow-logs-bigquery` teve o `kind` corrigido de
+`logging-linked-bigquery-dataset` para `cloud-logging` por causa disso, e o
+`azure/defender-for-cloud-continuous-export` passou a enumerar os **três** destinos
+documentados (Log Analytics, Event Hubs e Logic Apps).
+
+---
+
+## F3 — Adotar o AWS Emulator como sidecar?
+
+**A pergunta.** O [AWS Emulator](https://github.com/aws/aws-emulator) (projeto oficial
+da AWS, Rust, CC0-1.0, ~437 `service-*` crates, HTTPS em `127.0.0.1:9297`) deve entrar
+na pilha?
+
+**Por que travava.** É a única referência pública de **fidelidade de wire** do AWS —
+e o simulador tem uma superfície de **control plane** (Config compliance, IAM,
+CloudFormation) que os próprios emuladores não cobrem por completo.
+
+| Opção | O que acontecia | Custo |
+|---|---|---|
+| a) Adotá-lo como **gerador de dados** | nada — ele não gera dados | **impossível**: não emite CUR, e os findings do Security Hub só existem se o cliente chamar `BatchImportFindings`; conta única `000000000000`; sem semente, sem determinismo, sem série temporal |
+| **b) Adotá-lo como **oráculo de fidelidade de wire** e doador de operações não cobertas** | o `get_compliance_details_by_config_rule` (a lacuna nomeada da postura de Config) passa a ter contra o que conferir | um sidecar a mais, e **`EMULATOR_TELEMETRY=off` obrigatório** — a telemetria é ligada por padrão |
+| c) Não adotar | o simulador segue sozinho | a postura de Config fica sem referência externa |
+
+**DECISÃO: (b).** O AWS Emulator é um **emulador de control plane**, não um gerador de
+dados — usá-lo como gerador seria um erro de categoria, e é o que a §"O que mais
+existe hoje" do `ESTADO.md` já registra para os emuladores próprios.
+
+**Estado: pendente — execução, depois de (b) estar decidido.** O
+`EMULATOR_TELEMETRY=off` não é opcional: o emulador reporta telemetria **ligada por
+padrão**.
+
+**Verificado em 2026-11-27:** o projeto foi publicado em **2026-11-11** (AWS News
+Blog / What's New / About Amazon) e publica, por release, um `scores.json.gz` cujas
+notas por serviço vão de **28,9 %** (CloudFormation) a **94,55 %** (PriceList) — EC2
+~69 %, S3 ~80 %, IAM ~80,1 %, SecurityHub ~78,1 %, BCMDataExports ~77,3 %.
+
+---
+
+## F4 — A contradição do `s3mock`: `s3mock:9090` ou `aws-sim:8086`?
+
+**A pergunta.** O consumidor de CUR lê de `s3mock:9090` ou de `aws-sim:8086`?
+
+**Por que travava.** A documentação diz **as duas coisas**, ao mesmo tempo.
+
+| Diz | Onde |
+|---|---|
+| *"s3mock **não** está no caminho que o FinOps lê, e não pode estar"* | `deploy/synthetic-clouds/compose.aws.yaml:26-34` |
+| *"`endpoint_url` … aponta para `http://s3mock:9090`"* | `README.md` (leitor de CUR), `README.en.md:161`, `deploy/synthetic-clouds/README.md:254-257` |
+| *"`endpoint_url: http://s3mock:9090`"* (config **medida** do consumidor) | `docs/regression/mapa-impacto-s4b3b.md:251`, `docs/regression/mapa-impacto-s4b3c.md:338` |
+
+**As duas afirmações não podem ser verdade.** O `aws-sim` serve a superfície REST do
+S3 **sobre a mesma árvore** que o uploader empurra — o que torna a pergunta aberta, e
+não uma nota de rodapé. E a config **medida** do consumidor é a evidência mais forte
+de que a leitura é por `s3mock`.
+
+**DECISÃO: nenhuma — a contradição precisa ser resolvida por quem sabe o que o
+consumidor faz hoje.** A medição do consumidor (`s4b3c`) é a evidência mais recente e
+aponta para `s3mock:9090`; o comentário do compose aponta para `aws-sim:8086`. Uma
+das duas está errada, e a correção é do lado do consumidor.
+
+**Estado: pendente — a decisão não é do simulador, e a contradição não está registrada
+em nenhum documento.** Este é o primeiro registro dela.
+
+**Verificado em 2026-11-27 na revisão `dd23ded2`:** as cinco ocorrências foram
+reconferidas; nenhuma delas está marcada como resolvida.
+
+---
+
+## F5 — As 21 superfícies com ponto de ingestão: 10 sem destino identificado
+
+**A pergunta.** Das superfícies que têm ponto de ingestão, quais são as 10 cujo
+destino de ingestão é `NÃO IDENTIFICADO`?
+
+**Por que travava.** A seção "O que falta para gerar todos os dados" do `ESTADO.md`
+conta 21 superfícies com ponto de ingestão e **10** sem destino — e nenhuma
+superfície de rede tem destino declarado. A medição de 2026-11-27 respondeu à metade
+dessa pergunta: o `--destinations` diz **onde cada superfície chega** (rota ao viva ou
+artefato publicado), e o mapa está fechado.
+
+**DECISÃO: o mapa de destinos substitui a contagem de "destino não identificado"** —
+`fidelity --destinations` é a fonte viva, e a lista de `NÃO IDENTIFICADO` não é
+mantida à mão porque divergiria do código.
+
+**Estado: MEDIDO em 2026-11-27 — a revisão uma a uma está feita, e o registo passa
+a dizer o que a medição deu.** A coluna nova do consumidor
+(`fidelity --consumers`, e a coluna `consumidor` do `--destinations`) percorre as
+**49** superfícies e dá, para cada uma, um de quatro vereditos: `live-api` (o
+consumidor chama a API viva), `artifact` (lê o artefacto publicado), **sem
+leitura** (nenhum caminho de leitura está declarado neste repositório) e **ainda
+não emulado** (a rota ainda não existe, e o veredito fica deferido).
+
+| Veredito | N.º | O que significa |
+|---|---|---|
+| `live-api` | **20** | o consumidor chama a API viva |
+| `artifact` | **5** | o consumidor lê o artefacto publicado |
+| **sem leitura** | **24** | nenhum caminho de leitura está declarado neste repositório |
+| ainda não emulado | **0** | — (as três rotas foram emuladas em 2026-11-27) |
+
+Como a revisão passa a ser feita pela coluna, ela cobre as 21 superfícies com
+ponto de ingestão — e as mais do que isso: cobre as **49**. Das 24 sem leitura
+declarada, **cinco têm medição negativa** (o ASFF e o OCSF: 0 ocorrências no
+produto; os três flow logs: 0 leitores de ficheiro — ambos medidos em
+2026-10-14, D3) e as outras dezanove são as que nenhum documento deste
+repositório nomeia.
+
+**As três que estavam "ainda não emulado" já não estão** (2026-11-27): o
+**Security Hub** foi emulado no `aws-sim` (`POST /findings`, GetFindings), o
+**Cloud Logging** no `gcp-sim` (`POST /v2/entries:list`) e o **Log Analytics +
+Event Hubs + Logic Apps** no `azure-sim`. O `PENDING_LIVE_ROUTES` ficou vazio.
+
+**Uma rota emulada não é uma leitura do consumidor.** São coisas diferentes: a
+primeira é o que o simulador serve, a segunda é o que o produto chama. Por isso
+o veredito das três é **sem leitura** — e continua a ser o que a medição do D3
+(2026-10-14) sustentou, porque o produto não mudou.
+
+**O que fica pendente não é uma revisão: é a confirmação.** As 24 são as
+superfícies que o produto tem de confirmar (lê-se) ou aposentar. A coluna dá o
+mapa; a decisão é do dono do produto.
+
+**Verificado em 2026-11-27:** `fidelity --consumers` → `superficies=49
+live_api=20 artifact=5 sem_leitura=24 ainda_nao_emulado=0`, exit 0 (é uma
+**medição**, não um portão). Cada linha da tabela carrega a fonte, dentro deste
+repositório, que sustenta o veredito — e um teste confere que essa fonte
+**existe** e que a tabela acompanha o marco de postura.
+
+---
+
+## F6 — Publicar a nota no formato `scores.json.gz` + `manifest.jsonl`?
+
+**A pergunta.** A nota de fidelidade sai no formato que o AWS Emulator publica, e o
+produto a consome de um `manifest.jsonl`?
+
+**Por que travava.** A medição existia (`--scores`, **96,97 %** em 2026-11-27) e não
+era publicada onde o consumidor a encontraria. O `manifest.jsonl` nunca foi
+especificado por ninguém.
+
+| Opção | O que acontecia | Custo |
+|---|---|---|
+| a) Publicar o `scores.json.gz` e nada mais | a nota fica legível, com o envelope do AWS Emulator | nenhuma — mas ninguém a consome automaticamente |
+| **b) Publicar o `scores.json.gz` e especificar o `manifest.jsonl`** | a nota ganha um índice versionado, e o consumidor sabe o que esperar | especificar o `manifest.jsonl` (formato e cadência) |
+| c) Publicar em `docs/` e selesai | a nota vive no repositório | e o consumidor teria de ler o repositório |
+
+**DECISÃO: (b).** O envelope já é **compatível** com o do AWS Emulator — as mesmas
+chaves de topo (`commit`, `schemaVersion`, `scoredAt`, `units`), as mesmas chaves de
+unidade (`detail`, `kind`, `outcome`, `services`, `unitId`), os mesmos três desfechos
+(`pass`, `fail`, `skipped`) — comparados contra o `scores.json.gz` do release
+`v1.0.665`. O nome do serviço leva o prefixo `synthetic.`, porque o AWS Emulator usa o
+namespace do modelo Smithy e, sem o prefixo, o arquivo pareceria uma medição da AWS.
+
+**Estado: metade feito — o `scores.json.gz` é gravável **e** o `manifest.jsonl` foi
+especificado e implementado (`fidelity/manifest.py`); a cadência e o destino da
+publicação continuam a ser decisão de produto.**
+
+**Verificado em 2026-11-27:** compatibilidade de envelope comprovada contra o
+`scores.json.gz` do AWS Emulator; a nota local é **100,00 %** (343 unidades, 343
+passou, 0 falhou, 0 pulado) — no fim do dia, depois de fechadas as 10 lacunas do F1,
+as 2 bloqueadas e as 3 fora da pilha.
+
+**O achado que muda o registo: o AWS Emulator não publica um `manifest.jsonl`.**
+O release `v1.0.665` (2026-11-27) traz **um único asset** — o `scores.json.gz` —
+e a árvore do repositório (`git/trees/v1.0.665?recursive=1`) não tem nenhum
+`manifest.jsonl`: o `grep` por `manifest` devolve manifestos de export S3, do
+CloudFormation e do CodeArtifact, que são outra coisa.
+
+O AWS Emulator não precisa de um índice porque cada release publica uma nota e
+**o release é o índice**. O simulador é diferente: produz uma nota por dia
+gerado, e nada no repositório dizia qual era a última. **O `manifest.jsonl` é
+uma decisão nossa**, e é registada como tal: quem comparar os dois ficheiros
+vai encontrar um a mais, e ele está documentado como decisão do simulador — não
+como formato copiado.
+
+**O formato escolhido (implementado em `fidelity/manifest.py`, 14 testes):**
+
+* **JSON Lines** — uma medição por linha, JSON completo, sem paralelas. O
+  consumidor lê o ficheiro de uma vez e apanha a última linha; o índice é
+  **append-only**, o que quer dizer que um processo interrompido a meio não o
+  deixa truncado da maneira que um ficheiro reescrito deixaria.
+* **A linha carrega** `commit`, `scoredAt`, o bloco `score` (caminho, `sha256`,
+  `bytes`, `schemaVersion` do `.gz`), a `rate`, os contadores de `units`, os
+  `services` e o número de `surfaces`.
+* **A linha NÃO carrega** o `units` inteiro — o placar já o carrega, e
+  duplicá-lo num índice que cresce a cada dia seria crescer sem necessidade.
+  Nem carrega nada que possa divergir do placar: **os contadores são derivados
+  do documento publicado**, não de uma segunda medição. Um índice que
+  discordasse do `.gz` que indexa seria pior do que nenhum índice.
+* **`verify_entry`** compara o `sha256` e o tamanho do ficheiro com o que a
+  linha diz — é a verificação que faz o índice valer, porque detecta um `.gz`
+  que foi trocado sem o índice ser actualizado.
+
+**O que fica em aberto (decisão de produto, não de engenharia):** a cadência
+(com que frequência se publica uma medição) e o destino (onde o consumidor vai
+buscar o `scores.json.gz` e o índice — o mesmo sítio do artefacto, ou um
+sistema de ficheiros partilhado).
+
+---
+
+## F7 — O que o consumidor lê, superfície por superfície?
+
+**A pergunta.** Das 49 superfícies, quais o produto **realmente** lê — e as outras
+são por quê?
+
+**Por que travava.** O D3 (item **D3** desta lista) já perguntou isso para os
+findings — *"para `aws/security-hub-asff`, o alvo é ASFF ou o formato real de export
+(`CSV`/`OCSF_JSON`)?"* — e a resposta foi escolhida, mas **não foi generalize**. Com
+31 rotas ao vivo e 5 artefatos publicados, a pergunta certa não é "o que existe", e
+sim "o que é lido" — e a resposta muda o que vale a pena manter.
+
+| Opção | O que acontecia | Custo |
+|---|---|---|
+| a) Manter tudo, porque cada superfície é fiel | nada se perde | o custo de manutenção de 49 superfícies, sem saber o que importa |
+| **b) Registrar, superfície por superfície, se é lida ao vivo, publicada, ou só existe** | o mapa `--destinations` já é essa resposta para a **pilha** | falta a coluna "o consumidor lê?" |
+| c) Deixar o consumidor decidir por conta própria | nada a fazer aqui | o simulador cresce sem critério |
+
+**DECISÃO: (b).** O `--destinations` é a metade que a pilha responde; a outra metade
+(o consumidor) só o dono do produto pode dizer.
+
+**Estado: MEDIDO em 2026-11-27 — a coluna do consumidor existe, e a pergunta tem
+resposta.** O `--consumers` dá, para cada uma das **49** superfícies, um de
+quatro vereditos, e o comando é uma **medição** (sai com `0` mesmo com furos):
+
+| Veredito | N.º | Quem lê, e como |
+|---|---|---|
+| `live-api` | **20** | o consumidor chama a API viva — os 8 checks (D3 + marco de postura), as leituras nomeadas na integração TLS, e as tabelas do conector BigQuery |
+| `artifact` | **5** | o consumidor lê o artefacto publicado — o export FOCUS 1.2 (S3/CUR), as duas tabelas do billing export do GCP, e o export + manifesto da Azure (Cost Management) |
+| **sem leitura** | **24** | nenhuma chamada ou ficheiro do consumidor os nomeia |
+| ainda não emulado | **0** | — (as três rotas foram emuladas em 2026-11-27) |
+
+**As 24 são o que sobrou — e é a resposta que o item pedia.** A pergunta era
+*"quais o produto realmente lê — e as outras são por quê?"*. A resposta são os
+números acima e a lista das 24; e o "porquê" de cada uma está **na própria
+linha** da tabela (`fidelity/destinations.py::CONSUMER_SURFACES`), com a fonte
+dentro deste repositório que a sustenta:
+
+* **cinco com medição negativa** — o ASFF e o OCSF (0 ocorrências no produto) e
+  os três flow logs (0 leitores de ficheiro), todos medidos em 2026-10-14 e
+  registrados em `DECISOES-PENDENTES.md` §D3;
+* **as outras dezanove** são as que nenhum documento deste repositório
+  nomeia. Não é um veredito sobre o produto: é a ausência de evidência, dita
+  como ausência.
+
+**As três rotas pendentes não estão mais pendentes** (2026-11-27): o Security
+Hub foi emulado no `aws-sim`, o Cloud Logging no `gcp-sim` e o Log Analytics +
+Event Hubs + Logic Apps no `azure-sim`. **Uma rota emulada não é uma leitura do
+consumidor** — por isso o veredito delas passou de "ainda não emulado" para
+"sem leitura", que é o que a medição do D3 continuava a sustentar: o produto
+não mudou.
+
+**O que fica para o dono do produto:** confirmar as 24 (lê-se, ou aposenta-se).
+A medição está feita; a decisão é do produto.
+
+**Verificado em 2026-11-27:** `fidelity --consumers` → `superficies=49
+live_api=20 artifact=5 sem_leitura=24 ainda_nao_emulado=0`; a coluna aparece
+também ao lado do mapa, no `--destinations`.
+
 ## Estado consolidado
 
 Verificação de premissas feita em **2026-10-14** por leitura somente-leitura do FinOps na
@@ -648,6 +1079,47 @@ neste workspace** — não há `promotion.py` nem `cur_ingestion.py` nela —, e
 exigiria a árvore do outro repositório; o que esta rodada fez foi atualizar o que é medível aqui
 (superfícies, matriz, specs, emuladores, agendamento e as metades de cá de E1).
 
+## Estado consolidado (2026-11-27)
+
+Medição desta data, revisão **`dd23ded2`**, branch **`feat/p76-security-posture-gcp-azure`**.
+A tabela de 2026-10-14 e a de 2026-10-29 **não foram reescritas** — elas são a evidência
+daquelas datas. O que é medido hoje está aqui.
+
+| Medida | 2026-11-27 |
+|---|---|
+| superfícies especificadas | **49** — AWS **15** · GCP **23** · Azure **11** |
+| `fidelity --matrix` | **`gerado=49 falta=0 bloqueado=0 total=49`** |
+| `fidelity --ready` | **49 superfícies PRONTO** |
+| specs | 49 superfícies, **2.644** colunas, **2.063** geráveis, **293** não comprovadas, **0 problemas** |
+| itens em `docs/NAO-COMPROVADOS.md` | **293 em 49 de 49 superfícies** — AWS **89** · Azure **87** · GCP **117** |
+| **onde cada superfície chega** (`--destinations`) | **15 publicadas · 34 rotas ao vivo · 0 lacunas de entrega · 0 fora da pilha** |
+| **o que o consumidor lê** (`--consumers`) | **20 chamam a API viva · 5 leem o artefacto publicado · 24 sem leitura declarada · 0 ainda não emulados** — 49 superfícies, cada linha com a fonte dentro deste repositório |
+| **nota de fidelidade** (`--scores`) | **100,00 %** — 343 unidades, 343 passou, **0 falhou**, 0 pulado |
+| envelope do placar | **compatível** com o do AWS Emulator, comparado contra o `scores.json.gz` do release `v1.0.665` |
+| suíte de testes | ver *Verificação* no `ESTADO.md` — com `pytest tools\synthetic_clouds\tests` |
+| lint e tipos | ruff **4** erros (dívida nomeada: `S310`, `S608` em `deliver/core.py`; dois `N802`) · mypy **9** erros (baseline) — **nenhum erro novo** |
+| specs em prosa | **31** arquivos `.md` em `specs/<provedor>/` (aws 9 · azure 12 · gcp 10) |
+
+**O que mudou desde 2026-10-29, e o que não mudou:**
+
+* **F1–F7 são novos**, e nenhum deles é uma escolha tomada: são as pendências que a
+  medição de fidelidade e de destino levantou. A mais concreta é a **F4** — a
+  contradição do `s3mock`, que estava viva na documentação e **não estava registrada em
+  lugar nenhum**.
+* **D1–D8 e E1–E3 não mudaram.** Nenhuma decisão foi tomada nesta rodada: a onda
+  mediu, corrigiu a documentação das specs e **publicou a medição** — o que muda a
+  evidência disponível, não as escolhas que dependem do outro repositório.
+* **A cobertura de fidelidade subiu sem que nenhum renderer mudasse.** O que mudou
+  foram as **specs** (10 correções, cada uma com a URL que a sustenta) e a
+  **medição** (o `--destinations` e o `--scores` viraram comandos). As 10 falhas do
+  placar são as 10 lacunas de entrega — ou seja, **o placar está dizendo a verdade
+  sobre onde o trabalho está**.
+* **Correção de spec que mudou conclusão:** o `gcp/vpc-flow-logs-bigquery` dizia que
+  os flow logs "não chegam ao BigQuery". Isso era **excessivo** — BigQuery **é**
+  destino de sink documentado, e o que falta é o **schema**. O `kind` passou de
+  `logging-linked-bigquery-dataset` para `cloud-logging`, e a URL morta
+  (`cloud.google.com/logging/docs/analyze`, 404) saiu.
+
 ## O que este repositório segue fazendo
 
 **A fila de execução — trabalho que não depende de ninguém atravessar a regra nº 1:**
@@ -659,7 +1131,9 @@ exigiria a árvore do outro repositório; o que esta rodada fez foi atualizar o 
 | 3 | **O `attic/` quebrando o `pytest` na raiz** | uma linha, decisão tomada | **FECHADO em 2026-10-15 por sua decisão: `conftest.py` na raiz com `collect_ignore_glob = ["attic/*"]`.** O enquadramento original (meu) era que o teste importava "um módulo que não existe mais" e que a pasta deveria ser **quarentenada**. Lendo o `attic/README.md`, as duas coisas estavam erradas: o pacote `coverage/` inteiro (~1.800 linhas) está lá, **arquivado junto com as suas 17 provas**, e a pasta é uma decisão documentada, com a regra escrita na primeira linha. Quarentenar o arquivo teria jogado fora um artefato escolhido para ser guardado. O conserto correto era **codificar a regra**: medido antes e depois, `pytest` na raiz e `pytest tools\synthetic_clouds\tests` coletam os **mesmos 880 testes**, mesmo `rootdir`, mesmo `configfile`. Um detalhe que fica registrado: se a fase de ingestão reativar o material, o import precisa apontar para `attic/product-coupled/coverage/`, que tem **hífen** no caminho e exige `importlib`. **Nota de 2026-10-29 — este registro vale para a árvore original; neste repositório ele está duplamente obsoleto:** (a) `attic/` **não existe** nesta árvore nem no histórico git (`git ls-tree HEAD attic` vazio), então o `collect_ignore_glob = ["attic/*"]` do `conftest.py` da raiz é **vestigial**; (b) `pytest` na raiz **hoje** coleta **1661 casos com 23 erros de coleção** — os testes dos emuladores exigem `boto3`/`botocore`, que não estão no `.venv` do gerador, e a coleta ainda entra em diretórios alheios (`uvcache/`, `pytest-of-*`) —, e a suíte canônica é `pytest tools\synthetic_clouds\tests`, medida em 2026-10-29 na revisão `9533b901` em **1126 casos coletados / 1106 passed / 20 skipped**. O "880 testes" é o número daquela árvore em 2026-10-15 e fica como evidência datada. |
 | 4 | **Vigiar o teto de disco de E3** | barato | A retenção de 30 dias com `medium` pede ~17 GB; `D:` tinha 12,10 GB de manhã e 26,67 GB às 17:54. Revisar quando a ocupação se aproximar do livre |
 | 5 | **Manter a documentação viva** | contínuo | `ESTADO.md`, `<doc-de-cobertura>.md` e este registro |
-| 6 | **Atacar o registro dos não comprovados** (295 em 2026-10-15; **293** em 2026-10-29) | fila contínua, cada item é pequeno | [NAO-COMPROVADOS.md](NAO-COMPROVADOS.md) consolida o que o projeto **ainda não provou** (114 na AWS, 70 na Azure, 111 no GCP), com o motivo que cada spec já registrava e a distinção **campo** (nome que não pertence ao contrato) × **tema** (nome que existe e cuja prova falta). É a lista de onde saem os próximos trabalhos de evidência — e é gerada, não escrita à mão. *O total cai quando uma lacuna é fechada por evidência: 299 → 296 → **295** em 2026-10-15 (`severity_id` do export OCSF, `Severity.Label` e `Severity.Normalized` do ASFF, e as quatro enums do `scc-findings`). Correção de uma afirmação minha que saiu errada: eu havia escrito que "o registro conta cada entrada **duas** vezes, então fechar 1 item baixa 2 no total". Não é uma regra — a medição desmentiu. Uma entrada removida do `scc-findings` baixou o total em **1**, e o GCP foi de 112 para 111. A contagem é o que o gerador derivar das specs, e ela varia com a forma como a spec declara a entrada. O que vale é a contagem observada no momento da geração, nunca uma regra sobre ela.* **Nota de 2026-10-29 — o registro atual tem outro número:** regenerado nesta data pelo gerador versionado (`specs/_tools/gerar-registro-nao-comprovados.py`), `docs/NAO-COMPROVADOS.md` tem **293 itens em 49 de 49 superfícies — AWS 88 · Azure 83 · GCP 122**; os números 295/114/70/111 desta linha são a contagem de 2026-10-15 e ficam como histórico. A diferença entre as duas contagens **não foi reexplicada nesta rodada** — o que vale, como a própria frase acima diz, é a contagem observada na geração de hoje. |
+| 6 | **Atacar o registro dos não comprovados** (295 em 2026-10-15; **293** em 2026-10-29) | fila contínua, cada item é pequeno | [NAO-COMPROVADOS.md](NAO-COMPROVADOS.md) consolida o que o projeto **ainda não provou** (114 na AWS, 70 na Azure, 111 no GCP), com o motivo que cada spec já registrava e a distinção **campo** (nome que não pertence ao contrato) × **tema** (nome que existe e cuja prova falta). É a lista de onde saem os próximos trabalhos de evidência — e é gerada, não escrita à mão. *O total cai quando uma lacuna é fechada por evidência: 299 → 296 → **295** em 2026-10-15 (`severity_id` do export OCSF, `Severity.Label` e `Severity.Normalized` do ASFF, e as quatro enums do `scc-findings`). Correção de uma afirmação minha que saiu errada: eu havia escrito que "o registro conta cada entrada **duas** vezes, então fechar 1 item baixa 2 no total". Não é uma regra — a medição desmentiu. Uma entrada removida do `scc-findings` baixou o total em **1**, e o GCP foi de 112 para 111. A contagem é o que o gerador derivar das specs, e ela varia com a forma como a spec declara a entrada. O que vale é a contagem observada no momento da geração, nunca uma regra sobre ela.* **Nota de 2026-10-29 — o registro atual tem outro número:** regenerado nesta data pelo gerador versionado (`specs/_tools/gerar-registro-nao-comprovados.py`), `docs/NAO-COMPROVADOS.md` tem **293 itens em 49 de 49 superfícies — AWS 88 · Azure 83 · GCP 122**; os números 295/114/70/111 desta linha são a contagem de 2026-10-15 e ficam como histórico. A diferença entre as duas contagens **não foi reexplicada nesta rodada** — o que vale, como a própria frase acima diz, é a contagem observada na geração de hoje. **Nota de 2026-11-27 — e a contagem se moveu outra vez:** as correções de spec desta data (o `timestamp` sem fonte do CUR 2.0 e a distinção entre o valor da API `Compression` e o codec do arquivo) acrescentaram **um** item não comprovado, e o registro regenerated pelo gerador versionado tem agora **294 itens em 49 de 49 superfícies — AWS 89 · Azure 83 · GCP 122**. A nota de 2026-10-29 acima fica como registro daquela data; a frase que vale continua sendo a mesma: **o que vale é a contagem observada na geração de hoje**, e o comando que a produz é `specs\_tools\gerar-registro-nao-comprovados.py`. |
+
+**Os itens F1–F7 não estão nesta fila porque não são trabalho de leitura — são **decisões** que só o dono do produto pode tomar.** Cada uma tem a pergunta, as opções e o custo em [F1–F7](#f1--o-que-falta-publicar-as-10-lacunas-de-entrega) acima.
 
 **Triagem da fila (2026-10-15) — a informação que decide se vale atacar:** nem todo item do registro é trabalho de leitura. Dois classificadores foram escritos para separar *"a fonte não publica"* de *"a página existe e ninguém a leu"*: `.artifacts/inventario-nao-comprovados.py` (lista) e `.artifacts/auditar-classificador.py` (audita o classificador). Resultado corrigido:
 

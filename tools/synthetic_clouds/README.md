@@ -4,7 +4,7 @@ Gera um estado sintético **determinístico e correlacionado** de AWS, GCP e Azu
 projeta em **artefatos de export fiéis ao formato oficial de cada nuvem**, para
 FinOps, segurança, rede e instâncias.
 
-> Última atualização: **2026-10-29** (revisão `9533b901`).
+> Última atualização: **2026-11-27** (revisão `dd23ded2`).
 
 Este pacote é autônomo. **Nada é criado ou alterado** em `D:\Projetos\Simulador`, em
 `<arvore-de-origem>` ou em qualquer banco/container do FinOps. Fora de
@@ -145,12 +145,52 @@ cd <raiz-do-repo>
 
 # aceitação: contrato das specs + coerência da matriz + golden + entrega
 & .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --ready
+
+# ONDE cada superfície CHEGA ao consumidor: rota ao viva, artefato publicado,
+# lacuna de entrega (destino que a pilha tem e ninguém publica) ou destino
+# fora da pilha (serviço que o simulador não emula)
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --destinations
+
+# a NOTA de fidelidade, no formato que o AWS Emulator publica (scores.json.gz)
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores --out .tmp\out\scores.json.gz
 ```
 
 Leitura de 2026-10-29 (revisão `9533b901`): `--matrix` →
 `gerado=47 falta=0 bloqueado=2 total=49`; `--ready` → `PRONTO: 47 superficies`; `--audit`
 sai com 1 quando há superfície com erro de render ou coluna inventada (não é o caso nesta
 data).
+
+### Fidelidade **e** disponibilidade (2026-11-27)
+
+A matriz mede **fidelidade de artefato**; o `--destinations` mede **disponibilidade**.
+São coisas diferentes, e a diferença é onde está o trabalho que falta: um artefato
+fiel, provado contra a documentação, que morre no diretório de saída não chega a ninguém.
+
+O destino de cada superfície vem de **três** fontes, nesta ordem: a spec (o bloco
+`delivery`, com a URL que o sustenta), o consumidor (rota ao viva ou artefato publicado —
+declarado em `fidelity/destinations.py::LIVE_API_SURFACES`) e o entregador
+(`deliver/core.py::PUBLISHED_SURFACES`, fonte única).
+
+Duas regras que os testes impõem: superfície **bloqueada pela documentação não é lacuna de
+entrega** (não há artefato para publicar), e destino **fora da pilha não é lacuna de
+entrega** (a peça que falta é o serviço inteiro). Contar as duas como a mesma coisa faria
+o número dizer mais do que a evidência sustenta.
+
+Medido em 2026-11-27: **49 superfícies = 5 publicadas + 31 rotas ao viva + 11 artefato não
+publicado + 2 fora da pilha**, das quais **10 são lacunas de entrega**.
+
+O `--scores` publica a nota no **formato do AWS Emulator** — envelope `{commit,
+schemaVersion, scoredAt, units}`, cada unidade com `{detail, kind, outcome, services,
+unitId}` — para que os dois placares sejam lidos pelo mesmo leitor. O nome do serviço leva
+o prefixo `synthetic.`: o AWS Emulator usa o namespace do modelo Smithy, e sem o prefixo o
+arquivo pareceria uma medição da AWS.
+
+Sete conferências por superfície (`spec`, `coverage`, `columns`, `records`, `values`,
+`golden`, `delivery`). Duas regras do placar que são **decisões**: coluna `unverified` não é
+campo do artefato (a conferência de `columns` falha por coluna **inventada**, e a presença
+por conjunto é *publicada* com a ressalva, porque parte da contagem pode ser posicional);
+e superfície bloqueada é **pulada**, não reprovada.
 
 ### Suíte, lint e tipos
 
@@ -165,13 +205,13 @@ data).
 & .\.venv\Scripts\mypy.exe -p tools.synthetic_clouds --config-file tools\synthetic_clouds\pyproject.toml
 ```
 
-Notas medidas em 2026-10-29:
+Notas medidas em 2026-10-29 (a suíte, remedida em 2026-11-27):
 
 * **`pytest` sem caminho não serve.** Ele coleta também os testes dos emuladores
   (`emulators/*/**/tests`), que exigem `boto3`/`botocore` e o próprio pacote no `sys.path`
   — coisas que o `.venv` do gerador não tem — e aborta na coleção: **1661 casos com 23
   erros de coleção**. O caminho `pytest tools\synthetic_clouds\tests` é o canônico; a suíte
-  medida nesta data (revisão `9533b901`) foi **1106 passed / 20 skipped** (1126 coletados).
+  medida em **2026-11-27** (revisão `dd23ded2`) foi **1135 passed / 20 skipped** (1155 coletados).
   `collected` e `passed` não são o mesmo número — os 20 skip são decisão, não falha.
 * **ruff sem `--config` mede outra coisa.** Na forma oficial (acima) o relatório é **4
   erros**: 2 de segurança em `deliver/core.py` (`S310`, `S608`) e 2 `N802` em

@@ -89,8 +89,36 @@ inventar a associação, então todos saem vazios. `policyDefinitionId` sai vazi
 motivo: uma avaliação embutida do Defender não tem definição de política ARM para apontar, e
 nenhuma página consultada exemplifica o valor.
 
-`displayName` e `description` (nos dois níveis) saem vazios pelo mesmo motivo — o texto é do
-catálogo do Defender, que o estado não tem.
+`displayName` e `description` (nos dois níveis) saem do **catálogo oficial** de assessments
+("Assessments Metadata - List"), que publica o nome e a descrição de cada avaliação. O que a
+fonte publica é o **valor**; o que o simulador declara é a **ligação** entre a postura do
+estado (vocabulário do simulador) e a avaliação oficial — uma tabela nomeada em
+`model/azure.py`, com a justificativa escrita no relatório de proveniência do renderer.
+
+## `status.cause` — a causa, e o que a justifica
+
+O tipo e a descrição estão publicados ("Programmatic code for the cause of the assessment
+status"), mas **não há domínio fechado**: o único valor observável é o do exemplo de resposta,
+`"cause": "OffByPolicy"`, no assessment `NotApplicable` — ao lado da descrição *"The effective
+policy for the assessment was evaluated to off - use Microsoft.Authorization/policyAssignments
+to turn this assessment on"*.
+
+O literal é publicado pelo estado canônico, e só quando o estado o justifica:
+
+1. existe uma **atribuição de política** no estado, apontada pela `policyDefinitionId` que o
+   catálogo oficial publica para a avaliação, com o efeito `disabled` (efeito publicado: *"Each
+   policy definition in Azure Policy has a single effect in its policyRule"*, e *"disabled is
+   checked first to determine whether the policy rule should be evaluated"*), num escopo que
+   abrange o **recurso avaliado** — pela herança que a página de atribuições publica (*"Policy
+   assignments are inherited by child resources"*);
+2. o assessment está em `NotApplicable` — o único estado que o exemplo oficial mostra ao lado
+   da causa. A causa explica o **veredito**: um `Healthy` com `OffByPolicy` seria um artefato
+   que se contradiz a si próprio.
+
+Nenhum outro valor é publicado, porque nenhum outro valor está documentado. A ligação
+"postura-do-estado → avaliação-oficial" que decide qual definição é o alvo é uma **declaração
+do simulador**, e ela está escrita no relatório de proveniência do renderer, com a URL e a data
+das páginas que sustentam o resto.
 
 ## `resourceDetails` e a âncora do assessment
 
@@ -114,8 +142,9 @@ a partir do `segment_id` e do `assessment_id` do modelo — duas grafias do mesm
 
 ## 10 lacunas registradas
 
-Todas em `unverified`, nenhuma delas é campo: o valor de `status.cause` (só há um exemplo,
-`OffByPolicy`, e exemplo de payload não fixa vocabulário), os membros de `additionalData`, o
-template de `azurePortalUri`, `policyDefinitionId`, as categorias/ameanças/esforço/impacto, os
-três campos de parceiro, os dois `secret` de escrita, as variantes `OnPremise`, a página de
-`nextLink` e o escopo por grupo de gerenciamento. Detalhes e motivos no `.schema.json`.
+Todas em `unverified`, nenhuma delas é campo: o **domínio fechado** do valor de `status.cause`
+(só há um exemplo, `OffByPolicy` — a ligação ao estado está descrita acima), os membros de
+`additionalData`, o template de `azurePortalUri`, `policyDefinitionId`, as
+categorias/ameaças/esforço/impacto, os três campos de parceiro, os dois `secret` de escrita, as
+variantes `OnPremise`, a página de `nextLink` e o escopo por grupo de gerenciamento. Detalhes e
+motivos no `.schema.json`.

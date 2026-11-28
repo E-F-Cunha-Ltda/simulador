@@ -5,7 +5,7 @@ Language: **English** | [Português](ESTADO.md)
 Living document. It records what exists, what was decided and why, so that the
 work can continue without depending on conversation context.
 
-Last updated: **2026-10-31** (revision `635dae18`, branch `feat/p76-security-posture-gcp-azure`).
+Last updated: **2026-11-27** (revision `dd23ded2`, branch `feat/p76-security-posture-gcp-azure`).
 
 ## Recorded deliveries
 
@@ -106,30 +106,63 @@ value in one step, and it is what the golden tests call.
 
 ## Current coverage
 
-45 surfaces generated out of 46 declared (the blocked one is the one the documentation does not support).
-The three commands below are the living source of this:
+**49 surfaces generated out of 49 declared** — none blocked by the documentation (measured on 2026-11-27).
+The commands below are the living source of this:
 
 ```powershell
 cd <repo-root>
-$env:PYTHONPATH='<repo-root>'
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity            # valid specs?
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --matrix   # what still needs generating
-& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --golden   # what still needs proving
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity              # valid specs?
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --matrix     # what still needs generating
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --golden     # what still needs proving
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --destinations  # where each surface REACHES
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --consumers    # what the CONSUMER reads
+& .\.venv\Scripts\python.exe -m tools.synthetic_clouds.fidelity --scores       # the score, in the AWS Emulator format
 ```
 
 ```
-gerado=45  falta=0  bloqueado=1  total=46
-specs: 46 superfícies, 2610 colunas, 1972 geráveis, 258 não comprovadas, 0 problemas
-tipo derivado do formato oficial (type_source=format-observed): 45
+superficies=49  colunas=2644  geraVEIS=2063  nao_comprovadas=293  problemas=0
+tipo derivado do formato oficial (type_source=format-observed): 100
 ```
 
-> **Measured on 2026-10-19**, after the series that closed the posture domain
-> (`9848e1e` H-01…`0f7e174` H-09, 15 commits). Before it the matrix counted **43 generated out of 44 declared**. The
-> `gerado` and `specs` lines are the ones this measurement produced; the suite line is recorded in
-> [The posture area](#the-posture-area--complete-2026-10-19).
+> **Measured on 2026-11-27**, at revision `dd23ded2`. The measurement of 2026-10-19, after
+> the series that closed the posture domain (`9848e1e` H-01…`0f7e174` H-09,
+> 15 commits), counted **43 generated out of 44 declared**; the one of 2026-10-29 counted
+> 47 of 49. The suite line of the 2026-10-19 measurement is recorded in
+> [The posture area](#the-posture-area--complete-2026-10-19) — and it is not
+> rewritten, because it is a historical record.
+
+### Fidelity **and** availability — two measures
+
+The coverage above measures **artifact fidelity**: there is a renderer, there is a
+golden test, there is a cited contract. That **is not** **availability**. A
+faithful artifact, proven against the documentation, that dies in the output directory
+reaches nobody.
+
+The `--destinations` measures the availability, and the `--scores` measures the fidelity in
+the format the AWS Emulator publishes (`scores.json.gz`, envelope
+`{commit, schemaVersion, scoredAt, units}`). Measured on **2026-11-27**:
+
+| Measure | Value |
+|---|---|
+| Fidelity score | **100.00 %** — 343 units, 343 passed, 0 failed, 0 skipped |
+| Where each surface reaches | 15 published · 34 live routes · **0 delivery gaps** · 0 outside the stack · 0 blocked |
+| What the **consumer** reads | **20 call the live API · 5 read the published artifact · 24 with no declared read · 0 not emulated yet** — 49 surfaces |
+
+**Before the delivery execution (measured on 2026-11-27, before they were closed):**
+score **96.97 %** — 343 units, 320 passed, 10 failed, 13 skipped; and `5 published ·
+31 live routes · **10 delivery gaps** · 2 outside the stack · 1 blocked`.
+
+The **10 delivery gaps** were artifacts the generator produced with proven fidelity and that
+**no deliverer published**. The execution of 2026-11-27 **closed all of them**: nine by
+delivery (the table `deliver/surfaces.py` says, per surface, where it goes and what does
+not go) and one by reclassification — `aws/security-hub-asff` is the **API response** of
+`GetFindings`, and `FindingsOutput.Format` **does not accept ASFF**, so there is no S3
+delivery for that surface; its native destination is an API the stack does not emulate,
+and so it moved to *outside the stack*. Detail in
+[DECISOES-PENDENTES.md](DECISOES-PENDENTES.en.md) (item **F1**).
 
 Every specified surface has a renderer and a golden test that confronts the artifact
-with the spec, except the one blocked by the documentation.
+with the spec, except the two blocked by the documentation.
 
 | State | What it means |
 |---|---|
@@ -159,11 +192,62 @@ hide:
   form, alongside `gcp_bigquery_topology`; `gcp_rest_fixtures` is an API plane, not an
   export format. Both are legitimate, but they have to be declared.
 
-Surface still **blocked**:
+Surface still **blocked**: **none** (measured on 2026-11-27, `fidelity --matrix` →
+`gerado=49 falta=0 bloqueado=0 total=49`). The two that were blocked are unblocked:
 
-| Surface | Reason |
+| Surface | How it was unblocked (2026-11-27) |
 |---|---|
-| `azure/cost-management-export-cost-details` | The classic dataset publishes **names, without types**, and none of the 132 names appears in the five contracts at the same time. Generating would require inventing a type and choosing a contract. |
+| `azure/cost-management-export-cost-details` | Microsoft **publishes an artifact**: the `finops-toolkit` v15 carries `dataset-examples.zip` with Microsoft's own cost files, and the header of `EA-Cost-Actual.csv` reproduces byte for byte the published list of the Enterprise Agreement contract (`2023-12-01-preview`). That fixes the **shape** of each column — the `type_source: "format-observed"` — without Microsoft publishing a type table. The **other** contracts (MCA, MPA, CSP, MOSA) stay `name-only`, outside the artifact, for having no official artifact. |
+| `gcp/container-clusters` | The surface is an **API response** served live by the `gcp-sim` on `container.googleapis.com`, and not an export file. It now has a renderer that confronts it with the spec — without one, calling the surface "implemented" would be a lie. The published shape and the official citation are in [`specs/gcp/container-clusters.md`](../specs/gcp/container-clusters.md). |
+
+### The consumer column — what the product **REALLY** reads
+
+The `--destinations` answers "where the **stack** delivers". The `--consumers`
+answers "does the **consumer** read it?" — and the column sits **next to** the
+map, in the `--destinations` itself.
+
+They are two questions with **different sources**, and that is why they are two
+commands: the map derives from the **code** (the specs, the deliverers, the
+emulators), and the consumer's verdict derives from **documents inside this
+repository**. The consumer (CloudPilot/FinOps) lives in another repository — rule
+no 1, nothing written outside here —, so what is declared is a **declared table**
+(`fidelity/destinations.py::CONSUMER_SURFACES`), like `LIVE_API_SURFACES`, and
+every row says **where it came from**.
+
+| Source (inside this repository) | What it supports |
+|---|---|
+| [`docs/INGESTAO-D3-SEGURANCA.md`](INGESTAO-D3-SEGURANCA.en.md) | what the consumer reads in the 4 AWS checks (§2), what Increments 4/7/8 add — and what it **does not** read (ASFF, OCSF, CSV, Security Hub) |
+| [`docs/POSTURA-SEGURANCA.md`](POSTURA-SEGURANCA.en.md) | the provider × check × surface milestone of the 8 checks the consumer runs |
+| `render/security_hub.py::_fingerprint` | the fingerprint printing rule: the consumer's deduplication key |
+| [`docs/INTEGRACAO-CLOUDPILOT-TLS.md`](INTEGRACAO-CLOUDPILOT-TLS.md) | the hostnames the front publishes for the consumer and "what the client calls" |
+| [`docs/AGENDAMENTO.md`](AGENDAMENTO.md) + `deliver/core.py` | the production connectors that read what is published (S3/CUR, BigQuery billing export, Cost Management) and the tables they read |
+| [`docs/DECISOES-PENDENTES.md`](DECISOES-PENDENTES.en.md) | the consumer's **negative** measurements: what it does not read, measured by searching its code (0 occurrences) |
+
+Measured on **2026-11-27** (`fidelity --consumers`), over the **49** surfaces:
+
+| Verdict | Count | What it means |
+|---|---|---|
+| `live-api` | **20** | the consumer calls the live API |
+| `artifact` | **5** | the consumer reads the published artifact |
+| **no declared read** | **24** | no read path is declared inside this repository |
+| not emulated yet | **0** | — |
+
+**The 24 are information, not a failure.** Publishing a surface and not reading
+it is a product decision, and the list is what the product owner needs in order
+to decide: confirm the read, or retire the surface. Of the 24, five carry a
+**negative measurement** (ASFF and OCSF: 0 occurrences in the product; the three
+flow logs: 0 file readers — D3, 2026-10-14); the other nineteen are the ones no
+document in this repository names.
+
+**The `--consumers` is a measurement, not a gate**: it exits `0` even with
+holes, because what matters is publishing the hole.
+
+**The three routes that were "not emulated yet" now exist** (2026-11-27): the
+**Security Hub** in the `aws-sim` (`POST /findings`), the **Cloud Logging** in the
+`gcp-sim` (`POST /v2/entries:list`) and the **Log Analytics + Event Hubs + Logic
+Apps** in the `azure-sim`. Hence `out of stack = 0`. **An emulated route is not a
+consumer read** — those are different things, and their verdict stays "no
+declared read" until the product decides.
 
 ### Borderline decision recorded
 
@@ -173,6 +257,91 @@ uses on the other lines (`string[]`, `bool`, `int`). The project's criterion req
 format to **fix** the representation; descriptive prose stayed on the conservative side. If
 the product owner accepts the prose as a published type, it is one line: `documented` +
 `object`. It was not forced.
+
+## Open pendencies (2026-11-27)
+
+The living list of what is **missing**. Each item has the question, the options and the full
+status in [`DECISOES-PENDENTES.md`](DECISOES-PENDENTES.en.md) — here is only the
+picture, to know what is open without opening another file.
+
+### What the product has to choose
+
+| # | Question | Options | Cost of delaying |
+|---|---|---|---|
+| **F2** | Where are the Azure and the GCP flow log ingested? | Azure: **Blob Storage** or **Log Analytics/Event Hubs**; GCP: **Cloud Logging** or **BigQuery** | The simulator emits the artifacts,| **F6** | Publish the score in the `scores.json.gz` + `manifest.jsonl` format? | **Yes, and done on 2026-11-27** — the envelope was already compatible with the AWS Emulator's, proven against the `v1.0.665` release | **CLOSED**: `--scores --out <file>` writes the `scores.json.gz` **and appends a line to the `manifest.jsonl`** next to it (JSON Lines, append-only). The index carries `commit`, `scoredAt`, the `score` (path, `sha256`, `bytes`), the `rate`, the `units` counters, the `services` and the number of `surfaces` — and **nothing that can diverge from the score**, because the counters are derived from the published document. **The `manifest.jsonl` is not the AWS Emulator's format — it does not exist there**: the `v1.0.665` release ships a single asset, the `scores.json.gz`, and the release is the index. The simulator produces one score per day, and so it needs an index |R_TELEMETRY=off` mandatory) · **No** | The AWS Emulator is a **control plane emulator, not a data generator** — no CUR, no finding without `BatchImportFindings`; adopting it as a generator would be a category error |
+| **F4** | Does the CUR consumer read `s3mock:9090` or `aws-sim:8086`? | One of the two — and the current documentation says **both things** | See below: the contradiction is live |
+| **F6** | Publish the score in the `scores.json.gz` + `manifest.jsonl` format? | **Yes** — the envelope is already compatible with the AWS Emulator's, proven against the `v1.0.665` release | The measurement exists (`--scores`, 96.97 %) and is not published where the consumer would find it |
+
+### The `s3mock` contradiction (F4) — live, and recorded nowhere
+
+| Says | Where |
+|---|---|
+| *"s3mock **is not** on the path the FinOps reads, and cannot be"* | `deploy/synthetic-clouds/compose.aws.yaml:26-34` |
+| *"`endpoint_url` … points to `http://s3mock:9090`"* | `README.md` (CUR reader section), `README.en.md:161`, `deploy/synthetic-clouds/README.md:254-257` |
+| *"`endpoint_url: http://s3mock:9090`"* (the consumer's **measured** config) | `docs/regression/mapa-impacto-s4b3b.md:251`, `docs/regression/mapa-impacto-s4b3c.md:338` |
+
+The two claims cannot both be true: one of them is wrong, or the consumer changed endpoint and
+the deploy documentation was left behind. The `aws-sim` serves the S3 REST surface **over the
+same tree** the uploader pushes to — which is what makes the question open, and not a footnote.
+
+### What still has to be published (F1) — 10 delivery gaps → **0**
+
+Artifacts the generator produces with **proven fidelity** and that **no
+deliverer publishes**. Measured by `fidelity --destinations`.
+
+| Provider | Surfaces |
+|---|---|
+| **AWS** (5) | `aws-config-snapshot-s3` · `bcm-data-exports-cur2` · `security-hub-asff` · `security-hub-ocsf-export` · `vpc-flow-logs-s3` |
+| **Azure** (2) | `nsg-flow-logs-v2` · `vnet-flow-logs` |
+| **GCP** (3) | `billing-export-pricing` · `cloud-asset-inventory-compute-instance` · `security-command-center-findings-bigquery` |
+
+Two rules the number above imposes, and that keep the number from saying more than the
+evidence sustains:
+
+* **A surface blocked by the documentation is not a delivery gap** — there is no
+  artifact to publish. Those are the 2 blocked ones, counted apart.
+* **A destination outside the stack is not a delivery gap** — when the native destination is
+  a service the simulator does not emulate (Cloud Logging, Log Analytics, Event
+  Hubs), the missing piece is the **whole service**, not the publication. Those are the 2
+  outside the stack, counted apart.
+
+The three network ones (AWS VPC flow logs, Azure NSG and VNet flow logs) carry most of the
+weight: they are **network traffic** artifacts, which is what the security posture needs
+most and what still does not reach the consumer.
+
+#### The delivery was **executed** against live emulators (2026-11-27)
+
+Closing the gap on paper is not publishing. The delivery was run against running
+emulators, and what landed was read back through each one's own API:
+
+| Store | Live emulator | Measured |
+|---|---|---|
+| S3 | `adobe/s3mock` | **2 388 objects**, listed through the S3 API, with the render's keys |
+| Blob Storage | `mcr.microsoft.com/azure-storage/azurite` | **51 blobs per surface**, read through the signed `GET ?comp=list`, with the `resourceId=` and the `flowLogResourceID=` verbatim |
+| BigQuery | `ghcr.io/jjviscomi/bqemulator` | `cloud_pricing_export` with **10 rows**, and the delivery's **idempotence** |
+
+**What stayed declared, and was not hidden:** the estate does **not** create the
+`findings` and `assets_<assetType>` tables (the `02_tables.sql` the
+`gcp-bq-provision` runs does not include them), and the asset inventory's
+`CREATE TABLE` cannot come from the renderer — the spec says it is the
+`ExportAssets` that creates the table (*"no customer DDL"*). And the
+`resource_schema` rows are **flat with dots**, while a BigQuery table has
+`resource STRUCT<…>`. Those are renderer and deployment work, and the delivery
+**fails visibly** (404) instead of pretending.
+
+The **three defects** the run against the live emulator caught — and that no unit
+test would have caught — are in
+[DECISOES-PENDENTES.md](DECISOES-PENDENTES.en.md) (item **F1**): the Azurite key
+signs the raw bytes (base64-decoded), the canonical query uses colons, the
+account appears twice in the canonical resource, and creating a container
+requires `?restype=container`.
+
+### What stays open inside the stack
+
+| # | What | Where |
+|---|---|---|
+| **F5** | 21 surfaces with an ingestion point, **10 with a `NÃO IDENTIFICADO` destination**; the `--destinations` answers where the **stack** delivers, but the "does the **consumer** read it?" column is missing | **MEASURED on 2026-11-27** — the column exists: `fidelity --consumers` walks the **49** surfaces and gives the verdict of each (**20** call the live API · **5** read the published artifact · **21** with no declared read · **3** not emulated yet). The one-by-one review is done; what is left is the **confirmation** of the 21, on the product side. [What is still missing](#what-is-still-missing-to-generate-all-the-data) |
+| **F7** | Which of the 49 surfaces the product **really** reads — and why are the others there? | **MEASURED on 2026-11-27** — the consumer column answers, and the **list of the 21 with no declared read** is the answer: the surfaces nobody reads, waiting for confirmation or retirement. [The consumer column](#the-consumer-column--what-the-product-really-reads) |
 
 ## The posture area — **complete** (2026-10-19)
 
@@ -186,29 +355,30 @@ commit table are in [POSTURA-SEGURANCA.md](POSTURA-SEGURANCA.en.md#milestone--th
 
 | Measure | Value | How to measure |
 |---|---|---|
-| Declared surfaces | **46** | `--matrix` → `gerado=45 falta=0 bloqueado=1 total=46` |
-| Ready surfaces | **45** | `--ready` → `PRONTO: 45 superficies`, 0 invented columns in any provider |
+| Declared surfaces | **49** | `--matrix` → `gerado=49 falta=0 bloqueado=0 total=49` |
+| Ready surfaces | **49** | `--ready` → `PRONTO: 49 superficies`, 0 invented columns in any provider |
 | Config compliance | **45 COMPLIANT / 27 NON_COMPLIANT / 54 INSUFFICIENT_DATA** | running the `config_compliance_by_rule` renderer (seed 123, profile `small`): 14 rules × 9 scopes = 126 items |
-| Suite | **1095 passed / 20 skipped** | `pytest tools\synthetic_clouds\tests -q` |
+| Suite | **1282 passed / 20 skipped** | `pytest tools\synthetic_clouds\tests -q` |
 
-The only blocked surface is `azure/cost-management-export-cost-details`, which is a **cost** one —
-it does not belong to the posture domain.
+**No surface is blocked** (2026-11-27): `azure/cost-management-export-cost-details`
+is a **cost** one — it does not belong to the posture domain — and
+`gcp/container-clusters` does not either, and both were unblocked.
 
 **Named remaining debts.** "Complete" is the state of the *domain* — the 8 checks have a
 surface. It is not the claim that nothing was left to do, and the debts below are real,
 **bounded and named**:
 
-| Debt | Where | Why it stays |
+| Debt | Where | State |
 |---|---|---|
-| Defender's `displayName` comes out empty | `azure/security-assessments-list` | The state does not have which check the Defender applied to a VNet, and inventing an assessment name would be asserting about the provider something no consulted page supports. **Visible effect:** the consumer uses `display_name` as the finding's **title**, so the title comes out empty. |
-| `status.cause` comes out empty | `azure/security-assessments-list` | Edge case: the response example carries `"cause": "OffByPolicy"`, but a **payload example fixes the shape of the field, not the vocabulary**. |
-| 2 `unverified` in the SCC | `gcp/scc-findings` | `sourceProperties.{Explanation,Recommendation}` (the proto says the map's keys are managed by the source and publishes only the name grammar — there is no official enumeration) and `listFindingsResults[].resourceUuid` (legacy best-effort plan that none of the six official contracts declares). |
-| Azure port plural not exercised | `azure/arm-network-security-group-rules` | `destinationPortRanges` (plural) comes out empty because the model stores the singular shape, so the `if ranges:` branch of `_parse_ports` never runs against the artifact. Closing it requires modeling the plural shape in `SecurityRule`, shared with the NSG flow log renderers — it is branch coverage gain, not fidelity. |
-| `<root_account>` unproven | `aws/iam-get-credential-report` | Neither `API_GetCredentialReport.html` nor the IAM User Guide's column page declares the literal of the `user` column on the root account row. The row **is** emitted (without it `root-account-mfa-enabled` would have no row to read the root's MFA from) and the literal is `<root_account>`, with the reason in `_provenance`. |
+| Defender's `displayName` comes out empty | `azure/security-assessments-list` | **CLOSED on 2026-11-27** — the official *"Assessments Metadata - List"* page publishes the `displayName` of **every** assessment in the response example (read on 2026-11-27, checked character by character), and the `metadata.description` comes from the same source. **12/12** come out filled. The **link** from the estate's posture to the official assessment is a **declaration** of the simulator (`model/azure.py::ASSESSMENT_BY_POSTURE`), with the reason in `_provenance.json`. **Visible effect:** the consumer uses `display_name` as the finding's **title** — the title no longer comes out empty. |
+| `status.cause` comes out empty | `azure/security-assessments-list` | **CLOSED on 2026-11-27** — the literal `OffByPolicy` comes from the response example of *"Assessments - List"* (assessment `NotApplicable`, *"The effective policy for the assessment was evaluated to off - use Microsoft.Authorization/policyAssignments to turn this assessment on"*). The renderer emits the cause **only** when the state carries the Azure Policy assignment that switches the calculation off, linked by the `policyDefinitionId` the official catalog publishes; the **canonical state now models the `policyAssignments`** (`CanonicalEstate.azure_policy_assignments`, with the shape the "Policy Assignments - Create" page publishes). **Measured: 0/12 → 6/12** assessments carrying the cause — the 6 are exactly the `NotApplicable` ones; the other 6 (`Healthy`/`Unhealthy`) keep the member **present and empty**, because an `OffByPolicy` cause on a healthy verdict would be an artifact that contradicts itself. **An empty column where there is no policy is the correct answer** — the edge case ("a payload example fixes the shape of the field, not the vocabulary") no longer applies, because the literal comes from a **value** example, not a shape one. |
+| 2 `unverified` in the SCC | `gcp/scc-findings` | **INSPECTED on 2026-11-27 — and not closable.** All **six** official contracts (the three REST findings responses, the v1 discovery, the `finding.proto` and the `securitycenter_service.proto`) were downloaded and read **whole**: **zero** occurrences of `Explanation`, `Recommendation` and `resourceUuid` (case-sensitive). There is no official enumeration → the item stays `unverified` with the dated reason. **No value was invented**, and the `--audit` confirms that the three do not appear as field names in the artifact. |
+| Azure's plural of ports never exercised | `azure/arm-network-security-group-rules` | **CLOSED on 2026-11-27** — `SecurityRule` now models **both** published shapes (`source_port_range`/`destination_port_range` singular and `source_port_ranges`/`destination_port_ranges` plural), with the singular `None` on the rule that uses the plural: Azure uses **one** of the two per rule, never both with the same value. The consumer reader's `if ranges:` branch now runs **6 times** against the delivered bytes (6 × `("22","2222")` + 12 singular). **Branch coverage gain, not fidelity** — no value changed spelling, and the NSG flow log renderers that share the model did not break. |
+| `<root_account>` unproven | `aws/iam-get-credential-report` | **OPEN** — neither `API_GetCredentialReport.html` nor the IAM User Guide's column page declares the literal of the `user` column on the root account row. The row **is** emitted (without it `root-account-mfa-enabled` would have no row to read the root's MFA from) and the literal is `<root_account>`, with the reason in `_provenance`. |
 
 None of these debts is a **surface** gap: each one is written in the place that produces it and
-none of them prevents a check from running. `NAO-COMPROVADOS.md` was **not** regenerated in this round — no
-spec changed.
+none of them prevents a check from running. `NAO-COMPROVADOS.md` was regenerated in this round (the SCC
+spec's reason changed) — **293** items across 49 surfaces.
 
 ## Export mechanisms that do NOT exist
 
@@ -408,7 +578,7 @@ from the README, and the three questions stay here so they are not lost:
 |---|---|
 | **OA-2** — does any FinOps reader filter `source IN ('ce','cur')` and would discard a value `'synthetic'`? | **ANSWERED**: all FOCUS readers of the `<consumer-tree>` pin `source = 'cur'`, and the promoters deliberately write `'cur'`; rows under any other value stay invisible. Evidence cited in <ingestion-doc>.md §4.5 |
 | **OA-5** — the set of nested fields of the GCP billing | **RESOLVED**: three specs extracted from the official pages (71/77/37 columns, evidence in `docs.cloud.google.com`); the residue is the 8/9/10 names each spec lists in `unverified` |
-| **OA-6** — the value sets of `BillingPeriodStatus` / `InvoiceIssueStatus` in FOCUS | **OPEN**: it is not transcribed in any spec. When it is, the place is the `unverified` list of the corresponding surface, with the reason |
+| **OA-6** — the value sets of `BillingPeriodStatus` / `InvoiceIssueStatus` in FOCUS | **CLOSED on 2026-11-27 — the premise was wrong.** These two columns **do not exist in FOCUS 1.2**: they were introduced in **FOCUS 1.4**. FOCUS 1.2 enumerates 57 columns and neither is among them (the v1-2 column page lists zero `billing-period-status` and zero `invoice-issue-status`); the published FOCUS 1.2 PDF (164 pages) contains zero occurrences of either name; and the normative repository's 1.2 model rules have 57 column files, none of them these. In FOCUS 1.4, `BillingPeriodStatus` takes `Open` | `Closed` and `InvoiceIssueStatus` takes `Open` | `Issued` | `Voided`. This repository's spec is **correct** not to declare them, and refusing to invent them is the project's posture. What the execution did close is the **sibling item**: the residual that said *"the FOCUS 1.2 specification that enumerates them was unreachable (HTTP 403)"* — a reason **falsified**, because the 403 belongs to a scripted client and the specification answers 200 to a browser. Read, it separates the thirteen: `CapacityReservationStatus` **is** enumerated (`Used` | `Unused`) and the other twelve **are not** (their `Value Format` is *Allowed Values* with no list, or *not specified*). The spec's residual now says exactly that, with each column's page |
 | **`Tags` encoding in Parquet** | **OPEN**: the official encoding is not documented; the chosen shape (JSON string of pairs) is justified by what the real parser accepts, and it is declared |
 
 ## G1 — Azure NSG: the half of this repository (2026-10-14)

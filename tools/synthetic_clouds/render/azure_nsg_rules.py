@@ -26,10 +26,14 @@ uma posição da coleção.
 
 O que sai **vazio**, e por quê:
 
-* ``sourceAddressPrefixes``/``destinationAddressPrefixes``/``sourcePortRanges``/
-  ``destinationPortRanges`` — a spec publica os pares singulares E os plurais; uma regra usa
-  uma das duas formas, e o modelo guarda a singular, então o plural fica vazio. Emiti-lo vazio
-  é pertencer ao formato; preenchê-lo duplicaria o valor singular;
+* ``sourceAddressPrefixes``/``destinationAddressPrefixes`` — a spec publica os pares singulares
+  E os plurais; uma regra usa uma das duas formas, e o modelo guarda a singular, então o plural
+  fica vazio. Emiti-lo vazio é pertencer ao formato; preenchê-lo duplicaria o valor singular;
+* ``sourcePortRanges``/``destinationPortRanges`` — as formas PLURAIS das PORTAS: aqui o modelo
+  carrega as DUAS (é a forma que a Azure publica) e a regra crítica usa a plural, com a
+  singular nula. É ganho de COBERTURA de ramo — sem uma regra na forma plural, o ramo
+  ``if ranges:`` do leitor do consumidor nunca executa contra o artefacto — e não de fidelidade:
+  o valor plural continua a ser o valor publicado;
 * ``sourceApplicationSecurityGroups``/``destinationApplicationSecurityGroups`` — as listas
   existem no formato e **nenhuma regra deste estado aponta para uma ASG**. Os membros
   publicados (``id``/``location``) saem vazios dentro de uma lista vazia, como o exemplo ARM
@@ -145,6 +149,12 @@ def rule_values(rule: SecurityRule, nsg_arm_id: str) -> dict[str, Any]:
         "properties.securityRules[].properties.destinationAddressPrefix": rule.destination_address_prefix,
         "properties.securityRules[].properties.sourcePortRange": rule.source_port_range,
         "properties.securityRules[].properties.destinationPortRange": rule.destination_port_range,
+        # As formas PLURAIS das portas: a Azure publica o par singular E o plural, e so UM
+        # deles por regra vale. A regra que usa a plural traz a singular nula, e as que usam
+        # a singular trazem a plural vazia -- nunca as duas com o mesmo valor, que seria
+        # publicar uma regra que a Azure nao publica.
+        "properties.securityRules[].properties.sourcePortRanges": list(rule.source_port_ranges),
+        "properties.securityRules[].properties.destinationPortRanges": list(rule.destination_port_ranges),
     }
 
 
@@ -227,10 +237,20 @@ def _model_gaps() -> list[dict[str, Any]]:
             ),
         },
         {
-            "item": "formas PLURAIS dos prefixos e das portas",
+            "item": "formas PLURAIS dos prefixos",
             "reason": (
                 "a Azure publica o par singular e o plural; o modelo guarda a forma singular (uma regra "
-                "usa uma das duas), entao os plurais saem vazios -- preenche-los duplicaria o valor singular"
+                "usa uma das duas), entao os plurais dos prefixos saem vazios -- preenche-los duplicaria o "
+                "valor singular"
+            ),
+        },
+        {
+            "item": "forma PLURAL das portas (``destinationPortRanges``)",
+            "reason": (
+                "a forma plural das portas E MODELA e E PUBLICADA: a regra critica do estado usa-a (com a "
+                "singular nula), e o exemplo Bicep oficial que a spec cita mostra a lista com varias "
+                "portas. O ganho aqui e de COBERTURA DE RAMO -- o ramo 'if ranges:' do leitor do consumidor "
+                "nunca executava contra o artefacto -- e nao de fidelidade: nenhum valor mudou de grafia"
             ),
         },
         {

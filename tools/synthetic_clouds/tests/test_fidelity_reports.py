@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tools.synthetic_clouds.fidelity import matrix, report
 from tools.synthetic_clouds.fidelity.audit_renderers import SurfaceAudit, readiness
 
@@ -32,15 +34,25 @@ def test_toda_superficie_gerada_tem_teste_que_cita_a_sua_spec() -> None:
     assert not problemas, "fidelidade nao verificada:\n" + "\n".join(problemas)
 
 
-def test_staleness_denuncia_superficie_bloqueada_que_ja_e_geravel(tmp_path: Path) -> None:
-    """Prova que a invariante sabe falhar, em vez de passar por vacuidade."""
+def test_staleness_denuncia_superficie_bloqueada_que_ja_e_geravel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prova que a invariante sabe falhar, em vez de passar por vacuidade.
+
+    A cobertura bloqueada e' **injectada** pelo teste, e nao apanhada da
+    matriz real: em 2026-11-27 ja nao resta nenhuma superficie bloqueada
+    (as duas foram desbloqueadas), e um teste que dependesse disso passaria
+    por vacuidade -- que e' exactamente o que este teste existe para impedir.
+    """
     import json
 
     from tools.synthetic_clouds.fidelity import matrix as matriz
 
-    # Especificacao minima de uma superficie declarada como BLOQUEADA na matriz.
-    bloqueada = matriz.by_status(matriz.STATUS_BLOCKED)[0].surface
+    # Uma superficie ficticia, declarada como BLOQUEADA na matriz...
+    bloqueada = "azure/ficticia-para-o-teste"
     provider, nome = bloqueada.split("/")
+
+    # Especificacao minima dessa superficie, com uma coluna geravel.
     pasta = tmp_path / provider
     pasta.mkdir()
     (pasta / f"{nome}.schema.json").write_text(
@@ -48,7 +60,11 @@ def test_staleness_denuncia_superficie_bloqueada_que_ja_e_geravel(tmp_path: Path
             {
                 "surface": bloqueada,
                 "provider": provider,
-                "reference": {"title": "t", "url": "https://learn.microsoft.com/x", "consulted_at": "2026-10-14"},
+                "reference": {
+                    "title": "t",
+                    "url": "https://learn.microsoft.com/x",
+                    "consulted_at": "2026-10-14",
+                },
                 "columns": [
                     {
                         "name": "Coluna",
@@ -61,6 +77,14 @@ def test_staleness_denuncia_superficie_bloqueada_que_ja_e_geravel(tmp_path: Path
         ),
         encoding="utf-8",
     )
+
+    cobertura = matriz.SurfaceCoverage(
+        bloqueada,
+        matriz.STATUS_BLOCKED,
+        None,
+        "superficie injectada pelo teste de staleness",
+    )
+    monkeypatch.setattr(matriz, "SURFACES", (*matriz.SURFACES, cobertura))
 
     problemas = report.staleness(tmp_path)
 

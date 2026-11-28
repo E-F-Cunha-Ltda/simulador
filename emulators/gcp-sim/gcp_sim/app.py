@@ -8,8 +8,9 @@ error envelope.
 Route-registration order matters: FastAPI matches routes in registration order, so the
 routers with concrete prefixes (catalog ``/v1/services``, cloudresourcemanager
 ``/v1/projects``, compute, functions, servicehealth, storage, scc sources, budgets,
-recommender, monitoring) are mounted BEFORE the greedy ``{scope:path}`` / ``{parent:path}``
-routers (cai, scc findings) so the greedy patterns do not shadow the concrete ones.
+recommender, monitoring, logging ``/v2``) are mounted BEFORE the greedy
+``{scope:path}`` / ``{parent:path}`` routers (cai, scc findings) so the greedy patterns
+do not shadow the concrete ones.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from gcp_sim.routers import (
     container,
     functions,
     infra_manager,
+    logging,
     monitoring,
     oauth,
     recommender,
@@ -101,6 +103,9 @@ def create_app() -> FastAPI:
     app.include_router(recommender.router)
     app.include_router(monitoring.router)
     app.include_router(scc.router)
+    # Cloud Logging: the VPC Flow Logs read through the Logging v2 API. Its own prefix
+    # (/v2) does not collide with anything below, and it carries no greedy {scope:path}.
+    app.include_router(logging.router)
     # Infrastructure Manager: concrete prefix, mounted before the greedy CAI router.
     app.include_router(infra_manager.router)
     # Greedy {scope:path}:verb routes last.

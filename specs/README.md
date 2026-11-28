@@ -23,7 +23,7 @@ cd <raiz-do-repo>
 antiga que o exigia valia para os scripts de auditoria executados por caminho, que hoje inserem a
 raiz no `sys.path` sozinhos).
 
-## Estado em 2026-10-29 (revisão `9533b901`)
+## Estado em 2026-11-27 (revisão `dd23ded2`)
 
 **Medido nesta árvore:** **49 superfícies** especificadas — AWS **15** · GCP **23** · Azure
 **11** (`specs/<provedor>/*.schema.json`) —, das quais **47 PRONTO** (`--ready` →
@@ -33,7 +33,7 @@ mas a superfície é resposta de API servida ao vivo, sem artefato durável a co
 `gerado=47  falta=0  bloqueado=2  total=49`.
 
 O registro derivado das lacunas, [`docs/NAO-COMPROVADOS.md`](../docs/NAO-COMPROVADOS.md), totaliza
-**293 itens em 49 de 49 superfícies** (aws 88, azure 83, gcp 122), gerado a partir destas specs por
+**294 itens em 49 de 49 superfícies** (aws 89, azure 83, gcp 122), gerado a partir destas specs por
 [`specs/_tools/gerar-registro-nao-comprovados.py`](_tools/gerar-registro-nao-comprovados.py).
 
 **Contagem de prosa:** esta pasta tem **31 arquivos `.md`** — **30** nas pastas de provedor
@@ -220,10 +220,19 @@ O validador informa separadamente `geraveis` (podem ter valor) e
 
 Uma coluna que falhe em qualquer um fica **descrita e não-gerável**. Isso é um
 resultado correto e esperado, não uma pendência: significa que o simulador não
-pode emitir aquele campo sem inventar. O efeito prático é deliberado — o dataset
-clássico de custo da Microsoft (só nomes, sem tipos publicados) e o manifesto de
-export (definido por um único exemplo) não são gerados, enquanto a FOCUS 1.2, que
-a Microsoft publica com tipos, é.
+pode emitir aquele campo sem inventar. O efeito prático é deliberado — o
+manifesto de export (definido por um único exemplo) não é gerado, enquanto a
+FOCUS 1.2, que a Microsoft publica com tipos, é.
+
+**O dataset clássico de custo deixou de ser o exemplo do contra-exemplo**
+(2026-11-27): a Microsoft **publica um artefacto** — o `finops-toolkit` v15 traz os
+ficheiros de custo da própria Microsoft, e o cabeçalho do `EA-Cost-Actual.csv`
+reproduz byte a byte a lista publicada do contrato Enterprise Agreement. Isso fixa
+a **forma** de cada coluna e autoriza o `type_source: "format-observed"`, sem
+que a Microsoft publique uma tabela de tipos. Os **outros** contratos (MCA, MPA,
+CSP, MOSA) continuam `name-only` e fora do artefacto, por não terem artefacto
+oficial. O objectivo continua o mesmo: uma coluna que a fonte não publica fica
+descrita e **não gerável** — e não gerada com um tipo inventado.
 
 ### O que o validador reprova (e o que ele não impõe)
 

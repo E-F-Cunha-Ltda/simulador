@@ -68,6 +68,12 @@ RE_SECAO = re.compile(r"^## `(?P<surface>[^`]+)` — (?P<n>\d+) item[^\n]*$", re
 #: crases e pipes, entao o nome e lido ate a primeira crase em vez de ate o proximo pipe.
 RE_ITEM = re.compile(r"^\| (campo|tema) \| `(?P<item>.*?)` \|", re.M)
 
+#: A MESMA linha, com o MOTIVO: o registo e DERIVADO das specs, e um motivo que a spec
+#: mudou tem de aparecer aqui -- e o que torna a lacuna citavel (uma inspecao datada).
+#: O motivo e lido ate o ultimo " |" da linha, que e o fecho da tabela.
+RE_ITEM_MOTIVO = re.compile(r"^\| (?P<kind>campo|tema) \| `(?P<item>.*?)` \| (?P<reason>.*?) \|$", re.M)
+RE_ITEM_MOTIVO_EN = re.compile(r"^\| (?P<kind>field|topic) \| `(?P<item>.*?)` \| (?P<reason>.*?) \|$", re.M)
+
 #: The English twin: the SAME specs, the SAME items, an English framing.
 #:
 #: The section header (``## `surface` -- N item(ns)``) is already
@@ -90,6 +96,7 @@ LINGUAGENS: dict[str, dict[str, object]] = {
         "path": DOC,
         "kind": {"campo": "campo", "tema": "tema"},
         "re_item": RE_ITEM,
+        "re_item_motivo": RE_ITEM_MOTIVO,
         "re_total": RE_TOTAL,
         "re_juntos": RE_JUNTOS,
         "re_provedor": RE_PROVEDOR,
@@ -107,6 +114,10 @@ LINGUAGENS: dict[str, dict[str, object]] = {
         "path": DOC_EN,
         "kind": {"campo": "field", "tema": "topic"},
         "re_item": RE_ITEM_EN,
+        # A MESMA linha, com o MOTIVO: a gemea EN tem de sincronizar o motivo como a PT --
+        # sem esta chave, a passagem EN levanta KeyError e o registo EN fica desatualizado
+        # (medido: a correccao do motivo foi escrita so para o "pt").
+        "re_item_motivo": RE_ITEM_MOTIVO_EN,
         "re_total": RE_TOTAL_EN,
         "re_juntos": RE_JUNTOS_EN,
         "re_provedor": RE_PROVEDOR_EN,
@@ -130,13 +141,61 @@ def _itens(spec, lang: str = "pt") -> list[tuple[str, str]]:
     :func:`_sections_from_specs` uses, so an appended row is indistinguishable from a row
     rendered from scratch. ``lang`` picks the kind label each document uses
     ("campo"/"field", "tema"/"topic").
+
+    O motivo vem do campo ``reason_en`` da spec quando ela o traz; quando nao traz, o PT
+    entra -- e e' o registo de que a traducao ainda nao existe, nao um documento em portugues
+    disfarçado: a linha nova nasce em PT e precisa de traducao.
     """
     kinds = LINGUAGENS[lang]["kind"]
     linhas = []
     for row in spec.unverified_fields:
         kind = kinds["campo"] if row.kind == UNVERIFIED_FIELD else kinds["tema"]
-        linhas.append((row.name, f"| {kind} | `{row.name}` | {row.reason or ''} |"))
+        motivo = row.reason_en if lang == "en" and row.reason_en else row.reason
+        linhas.append((row.name, f"| {kind} | `{row.name}` | {motivo or ''} |"))
     return linhas
+
+
+def _sincronizar_motivos(corpo: str, spec, lang: str = "pt") -> tuple[str, int]:
+    """Reescreve o MOTIVO das linhas que ja existem, quando a spec mudou o motivo.
+
+    O gerador e append-only por DESENHO -- nunca apaga uma linha, porque onze secoes
+    legitimamente carregam MAIS linhas do que a spec renderiza (o mesmo item registado uma
+    vez como ``campo`` e uma vez como ``tema``). Mas um motivo que a spec MUDOU tem de
+    aparecer no registo: o documento e DERIVADO das specs, e a data da inspecao (com as URLs
+    consultadas e o que cada uma devolveu) e o que torna a lacuna citavel em vez de
+    presumida. Medido antes desta correccao: mudar um motivo numa spec e rodar o gerador
+    nao mexia no registo -- a promessa de ``AGENTS.md`` ("mudou um motivo numa spec?
+    regere") nao se cumpria.
+
+    A linha mantem o seu ROTULO de tipo e a sua POSICAO; so o motivo muda.
+
+    **A gemea EN tem uma regra a mais.** O motivo EN do registo e' uma TRADUCAO, escrita a
+    mao: o ``reason`` da spec fala portugues, e o gerador nao traduz. Portanto, em ``en``, um
+    motivo so e' substituido quando a spec traz o ``reason_en`` **dele** -- o que nao trouxer
+    deixa o motivo EN que o documento ja tem em paz. Sem esta regra, a passage EN escrevia o
+    PT da spec por cima de traducoes feitas a mao (medido: 64 linhas de 384 passaram a
+    portugues). E o que o gerador fez antes desta correccao foi PIOR: a passage EN levantava
+    ``KeyError`` e abortava, e o documento EN ficava congelado -- nunca reflectia uma
+    correccao do motivo.
+    """
+    re_motivo = LINGUAGENS[lang]["re_item_motivo"]
+    if lang == "en":
+        motivos = {row.name: row.reason_en for row in spec.unverified_fields if row.reason_en}
+    else:
+        motivos = {row.name: (row.reason or "") for row in spec.unverified_fields}
+    if not motivos:
+        return corpo, 0
+    mudancas = 0
+
+    def _sub(m: re.Match[str]) -> str:
+        nonlocal mudancas
+        motivo = motivos.get(m.group("item"))
+        if motivo is None or motivo == m.group("reason"):
+            return m.group(0)
+        mudancas += 1
+        return f"| {m.group('kind')} | `{m.group('item')}` | {motivo} |"
+
+    return re_motivo.sub(_sub, corpo), mudancas
 
 
 def _reconcilar(texto: str, specs: dict[str, object], lang: str = "pt") -> tuple[str, list[str]]:
@@ -175,6 +234,9 @@ def _reconcilar(texto: str, specs: dict[str, object], lang: str = "pt") -> tuple
         ja_no_doc = {nome for _tipo, nome in re_item.findall(corpo)}
         faltando = [linha for nome, linha in _itens(spec, lang) if nome not in ja_no_doc]
         novo_corpo = corpo + "\n" + "\n".join(faltando) if faltando else corpo
+        # O MOTIVO das linhas que ja existem acompanha a spec: e o que faz a declaracao de
+        # uma lacuna (com a data da inspecao que a sustenta) aparecer no registo.
+        novo_corpo, motivos_sincronizados = _sincronizar_motivos(novo_corpo, spec, lang)
         # O cabecalho e normalizado para a forma canonica e para a contagem de linhas que a
         # secao REALMENTE mostra. Medido: nas 44 secoes a contagem ja bate com as linhas, entao
         # normalizar so reescreve cabecalho cujo TEXTO estava fora da forma -- e nada mais.

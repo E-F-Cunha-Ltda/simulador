@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from tools.synthetic_clouds.model.audit import AwsAuditPosture, AwsVpcFlowLog
+from tools.synthetic_clouds.model.azure import AzurePolicyAssignment
 from tools.synthetic_clouds.model.billing import (
     BillingLine,
     ContractedPrice,
@@ -125,6 +126,15 @@ class CanonicalEstate:
     # estado que carrega um id ARM verdadeiro, que e o que ``properties.resourceDetails.id``
     # e o ``id`` do assessment publicam. Ver ``model/native.py::AzureDefenderAssessment``.
     azure_defender_assessments: tuple[AzureDefenderAssessment, ...] = ()
+    # As ATRIBUICOES DE POLITICA da Azure -- o recurso ``Microsoft.Authorization/
+    # policyAssignments``. Entra por ultimo e com default pela mesma razao das colecoes
+    # acima: a chave e a CONTA/assinatura da Azure (o ``scope`` ARM da atribuicao), e nao
+    # um recurso do estate. E o estado que justifica o membro ``properties.status.cause``
+    # da resposta de assessments: uma atribuicao que avalia a definicao de politica de uma
+    # avaliacao como ``disabled`` faz o calculo dessa avaliacao sair desligado -- que e a
+    # situacao que a propria pagina exemplifica com a causa ``OffByPolicy``. Ver
+    # ``model/azure.py::AzurePolicyAssignment``.
+    azure_policy_assignments: tuple[AzurePolicyAssignment, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

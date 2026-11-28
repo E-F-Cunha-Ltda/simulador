@@ -11,7 +11,7 @@ Registry **derived from the specifications** — the normative source of this re
 ## Numbers (at the revision in which it was generated)
 
 * **293 unproven items** in **49 of 49 surfaces** (that is: **no** surface is without a declared gap).
-* By provider: **aws** 88, **azure** 83, **gcp** 122.
+* By provider: **aws** 89, **azure** 87, **gcp** 117.
 * By type: **field** = the name does not belong to the contract; **topic** = the name exists and the proof that the value is canonical is missing.
 
 **How to read each item.** A spec declares two kinds of unproven item, and the difference matters:
@@ -46,7 +46,7 @@ Spec: [`specs/aws/aws-config-snapshot-s3.schema.json`](../specs/aws/aws-config-s
 | topic | `SNS envelope schema` | standard SNS envelope appears in examples but is not defined by AWS Config documentation |
 | topic | `Configuration Snapshot Delivery Started notification` | example page could not be retrieved; referenced by navigation only |
 
-## `aws/bcm-data-exports-cur2` — 22 item(ns)
+## `aws/bcm-data-exports-cur2` — 23 item(ns)
 
 Spec: [`specs/aws/bcm-data-exports-cur2.schema.json`](../specs/aws/bcm-data-exports-cur2.schema.json)
 
@@ -74,6 +74,7 @@ Spec: [`specs/aws/bcm-data-exports-cur2.schema.json`](../specs/aws/bcm-data-expo
 | topic | `CSV/gzip header, delimiter and encoding` | The delivery documentation defines only file names and the TEXT_OR_CSV format option; it makes no statement about header, delimiter or encoding. |
 | topic | `Whether the line_item_line_item_type value list is exhaustive` | 14 values are documented with descriptions, but the documentation does not state the list is closed. |
 | topic | `Second 'Capacity Reservation' column group` | The column-group list names both 'Capacity reservation' and 'Capacity Reservation'. No own page could be retrieved for the second (HTTP 404 on candidate URLs); it cannot be confirmed whether a separate set of columns exists. |
+| topic | `convencao e formato do timestamp do path de entrega` | The CUR 2.0 delivery page only says that the timestamp is the date and time of the export execution; it declares neither UTC nor a literal format. |
 
 ## `aws/bcm-data-exports-focus12` — 20 item(ns)
 
@@ -248,7 +249,7 @@ Spec: [`specs/azure/azure-resource-graph-virtual-machines.schema.json`](../specs
 | field | `delivery.path_template / delivery.format / delivery.compression` | Resource Graph is a query service, not a push export; no storage path, file format or compression is documented. The only documented file export is the manual Resource Graph Explorer CSV (55000 record cap) whose column header is not published. Empty by design. |
 | field | `resourcechanges / ResourceChanges table schema` | The 'Get resource changes' page shows an example payload and defers to the REST reference /rest/api/resources/changes for the full field reference. That reference was not read in this investigation, so no field is asserted here. |
 
-## `azure/cost-management-export-cost-details` — 7 item(ns)
+## `azure/cost-management-export-cost-details` — 11 item(ns)
 
 Spec: [`specs/azure/cost-management-export-cost-details.schema.json`](../specs/azure/cost-management-export-cost-details.schema.json)
 
@@ -261,6 +262,10 @@ Spec: [`specs/azure/cost-management-export-cost-details.schema.json`](../specs/a
 | field | `allowed values for ChargeType, Frequency, PricingModel, PublisherType, Term` | Only illustrative value examples appear in prose; no complete enumeration table is published. |
 | field | `exact casing of benefitId / benefitName / PayGPrice / payGPrice / PricingModel / pricingModel` | Casing is inconsistent between the schema pages and, within a single page, between dataset versions. See the divergences section of the .md spec. |
 | field | `whether actual and amortized differ in column set` | Microsoft documents actual and amortized as separate datasets but the schema index publishes ONE cost and usage details schema per agreement, not one per metric. No document states that actual and amortized share an identical column list. |
+| field | `AccountId` | Published by Microsoft only in the 2024-08-01 and 2026-10-01 versions of the EA contract, which are not the ones the 2023-12-01-preview version page (the one the official sample reproduces) includes. With no official artifact pinning the shape of those versions, the column stays out of the artifact. |
+| field | `ResourceLocationNormalized` | Published by Microsoft only in the 2024-08-01 and 2026-10-01 versions of the EA contract; see the note on 'AccountId'. |
+| field | `PriceFactors` | Published by Microsoft only in the 2026-10-01 version of the EA contract; see the note on 'AccountId'. |
+| field | `SupplementalChargeDetails` | Published by Microsoft only in the 2026-10-01 version of the EA contract; see the note on 'AccountId'. |
 
 ## `azure/cost-management-export-focus12` — 2 item(ns)
 
@@ -740,7 +745,7 @@ Spec: [`specs/gcp/infrastructure-manager-resource-drift.schema.json`]](../specs/
 | topic | `the resourceDrifts[]/nextPageToken/unreachable[] envelope` | The envelope belongs to the list method, not to the ResourceDrift item; it is documented at the list method page and is intentionally outside this item schema. |
 | topic | `the grammar of propertyDrifts[].path for a map key` | The REST reference publishes `path` as the path of the property drift, but does not publish the path grammar for maps. The simulator emits `labels.<key>` as a scenario path derived from the estate; that spelling is not asserted by the GCP documentation and must not be read as a published contract. |
 
-## `gcp/container-clusters` — 27 item(ns)
+## `gcp/container-clusters` — 28 item(ns)
 
 
 Spec: [`specs/gcp/container-clusters.schema.json`]](../specs/gcp/container-clusters.schema.json)
@@ -775,3 +780,4 @@ Spec: [`specs/gcp/container-clusters.schema.json`]](../specs/gcp/container-clust
 | topic | `the member endpoint of Cluster` | Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27), where the member is 'Output only. The IP address of this cluster's master endpoint'. The route serves an HTTPS URL derived from the resource uuid instead, and the estate carries no address to publish; the divergence is declared in the notes and in the .md spec. What lacks proof here is the canonical VALUE (the provider's address), and no artifact exists to confront it against. |
 | topic | `the member location of Cluster` | Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as the zone or region in which the cluster resides. The route serves the estate's region, which is canonical for this simulator; what lacks proof is an artifact to confront the value against, because this surface has no durable export (see 'notes'). |
 | topic | `the member masterAuth.clusterCaCertificate of Cluster` | Documented at https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters (consulted 2026-10-27) as 'Output only. Base64-encoded public certificate that is the root of trust for the cluster'. The route serves a synthetic CA certificate derived from the resource uuid -- deterministic per cluster, and never carrying a private key; it is NOT a certificate issued by the provider, so the canonical value is exactly what lacks proof here. No artifact exists to confront it against. |
+| topic | `the selfLink as a URL (the published wording of the member)` | The field table publishes selfLink as 'Output only. Server-defined URL for the resource'. What the simulator publishes is the RESOURCE NAME -- 'projects/<project>/locations/<location>/clusters/<name>' -- which is the form the method's own path template publishes ('{parent=projects/*/locations/*}/clusters/{cluster}') and the form every segment of which the estate carries. It is a name, not a URL, and the divergence is declared in the column's description, in the notes and in the .md spec. The canonical URL that a Google API would publish for it (with scheme and host) is not written anywhere in the page consulted, so it is not asserted. |
