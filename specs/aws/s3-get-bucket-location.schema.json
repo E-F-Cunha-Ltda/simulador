@@ -1,0 +1,61 @@
+{
+  "surface": "aws/s3-get-bucket-location",
+  "provider": "aws",
+  "reference": {
+    "title": "GetBucketLocation (Amazon Simple Storage Service API Reference)",
+    "url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html",
+    "consulted_at": "2026-11-28",
+    "version": "S3 API 2006-03-01",
+    "member_pages": [],
+    "permission": "s3:GetBucketLocation"
+  },
+  "chosen_surface": {
+    "specified": "GetBucketLocation (Amazon Simple Storage Service API Reference)",
+    "why": "GetBucketLocation e chamado por bucket pelo check de S3 publico (security.py:311). Sem a rota o consumidor cai na regiao padrao da conta."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A AWS nao documenta exportacao desta resposta para S3 nem qualquer artefato duravel: e uma API de leitura.",
+    "path_template": null,
+    "format": "xml",
+    "format_note": "A resposta da API e XML; o artefacto escreve cada registro como um objeto JSON com os nomes de membro da pagina do tipo, e a atribuicao (conta, cluster, bucket) fica no _provenance.json, porque o membro nao a carrega.",
+    "response_wrapper": "LocationConstraint",
+    "item_element": null,
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": false,
+      "request_parameters": [],
+      "response_parameters": [],
+      "note": "A acao nao publica paginacao."
+    },
+    "element_order_guaranteed": false,
+    "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html",
+    "encoding_source_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html"
+  },
+  "structure": {
+    "response": "1.1"
+  },
+  "armadilhas": {
+    "atribuicao_fora_do_membro": "O membro nao carrega a conta, o cluster ou o bucket que o originou; o artefacto guarda a atribuicao no _provenance.json, na mesma ordem dos registros."
+  },
+  "sets": [
+    {
+      "name": "get-bucket-location-response",
+      "description": "O elemento LocationConstraint da resposta. A pagina diz: buckets em us-east-1 tem LocationConstraint null; EU significa eu-west-1.",
+      "columns": [
+        {
+          "name": "LocationConstraint",
+          "type": "string",
+          "required": false,
+          "description": "A regiao onde o bucket reside; null para us-east-1.",
+          "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html",
+          "status": "verified",
+          "scope": "get-bucket-location-response"
+        }
+      ]
+    }
+  ],
+  "unverified": []
+}

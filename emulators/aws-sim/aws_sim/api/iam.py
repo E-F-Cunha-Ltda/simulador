@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import query_xml
 from aws_sim.api.cloudformation import (
@@ -39,7 +40,17 @@ WIRE = query_xml.IAM
 #: The report is ready from the first call; see the module docstring.
 STATE_COMPLETE = "COMPLETE"
 
-_ACTIONS: frozenset[str] = frozenset({"GenerateCredentialReport", "GetCredentialReport"})
+_ACTIONS: frozenset[str] = frozenset(
+    {
+        "GenerateCredentialReport",
+        "GetCredentialReport",
+        "ListUsers",
+        "GetLoginProfile",
+        "ListMFADevices",
+    }
+)
+#: IAM's own code for "that user has no login profile / does not exist" (HTTP 404, per the page).
+CODE_NO_SUCH_ENTITY = "NoSuchEntity"
 
 
 def supported_actions() -> tuple[str, ...]:
@@ -52,6 +63,46 @@ def account_for(estate: CanonicalEstate, authorization: str | None) -> str:
     access_key = sts.parse_access_key(authorization)
     account = sts.account_from_access_key(access_key) if access_key else None
     return account or iam.covered_account(estate, "")
+
+
+def _account_users(estate: CanonicalEstate, account: str) -> dict[str, Any]:
+    """The account's IAM users by name (the model's users, the credential-report renderer's too)."""
+    return {user.user_name: user for acct, user in read_api.iam_users(estate) if acct == account}
+
+
+def _named_user(estate: CanonicalEstate, account: str, form: Mapping[str, str]) -> Any:
+    """The user named by ``UserName``; ``NoSuchEntity`` (404) when the account has none."""
+    name = form.get("UserName", "").strip()
+    if not name:
+        # The real call defaults to the signing principal, which the estate does not model.
+        raise AwsApiError(CODE_MISSING_PARAMETER, "UserName is required for this operation.")
+    user = _account_users(estate, account).get(name)
+    if user is None:
+        raise AwsApiError(CODE_NO_SUCH_ENTITY, f"The user with name {name} cannot be found.", 404)
+    return user
+
+
+def _list_users(estate: CanonicalEstate, account: str, form: Mapping[str, str]) -> dict[str, Any]:
+    prefix = form.get("PathPrefix", "/").strip() or "/"
+    users = [
+        read_api.list_user_record(user)
+        for user in _account_users(estate, account).values()
+        if user.path.startswith(prefix)
+    ]
+    return {"Users": users, "IsTruncated": False}
+
+
+def _get_login_profile(estate: CanonicalEstate, account: str, form: Mapping[str, str]) -> dict[str, Any]:
+    user = _named_user(estate, account, form)
+    profile = read_api.login_profile_record(user)
+    if profile is None:
+        raise AwsApiError(CODE_NO_SUCH_ENTITY, f"Login Profile for User {user.user_name} cannot be found.", 404)
+    return {"LoginProfile": profile}
+
+
+def _list_mfa_devices(estate: CanonicalEstate, account: str, form: Mapping[str, str]) -> dict[str, Any]:
+    user = _named_user(estate, account, form)
+    return {"MFADevices": read_api.mfa_device_records(user), "IsTruncated": False}
 
 
 def dispatch_form(
@@ -84,6 +135,12 @@ def dispatch_form(
         }
     elif action == "GetCredentialReport":
         result = iam.report(estate, account)
+    elif action == "ListUsers":
+        result = _list_users(estate, account, form)
+    elif action == "GetLoginProfile":
+        result = _get_login_profile(estate, account, form)
+    elif action == "ListMFADevices":
+        result = _list_mfa_devices(estate, account, form)
     else:
         raise AwsApiError(
             CODE_INVALID_ACTION,

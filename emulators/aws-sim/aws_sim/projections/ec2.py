@@ -82,6 +82,7 @@ from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import arns, ids, scope
 
@@ -497,3 +498,14 @@ def vpc_attribute(estate: CanonicalEstate, vpc_id: str, attribute: str) -> dict[
         if ids.resource_id(resource) == vpc_id:
             return {"VpcId": vpc_id, member: _attribute_value()}
     return None
+
+
+def reserved_instances(estate: CanonicalEstate, ids: Iterable[str] | None) -> tuple[dict[str, Any], ...]:
+    """``DescribeReservedInstances`` -- the estate holds no AWS reservation, so the set is empty.
+
+    The shared guard fails loudly the day the model gains reservations: an empty answer
+    then would contradict the estate (see :func:`_aws_read_api.aws_reservations`).
+    """
+    if read_api.aws_reservations(estate):
+        raise NotImplementedError("the estate carries AWS reservations; project them before serving this read")
+    return ()

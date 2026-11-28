@@ -1,0 +1,79 @@
+{
+  "surface": "aws/iam-get-login-profile",
+  "provider": "aws",
+  "reference": {
+    "title": "GetLoginProfile / LoginProfile (AWS Identity and Access Management API Reference)",
+    "url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetLoginProfile.html",
+    "consulted_at": "2026-11-28",
+    "version": "IAM API 2010-05-08",
+    "member_pages": [
+      "https://docs.aws.amazon.com/IAM/latest/APIReference/API_LoginProfile.html"
+    ],
+    "permission": "iam:GetLoginProfile"
+  },
+  "chosen_surface": {
+    "specified": "GetLoginProfile / LoginProfile (AWS Identity and Access Management API Reference)",
+    "why": "GetLoginProfile separa quem tem console de quem so usa a API: a pagina diz que um usuario sem senha recebe 404 NoSuchEntity. O FinOps usa isso para nao acusar usuario de servico como humano sem MFA."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A AWS nao documenta exportacao desta resposta para S3 nem qualquer artefato duravel: e uma API de leitura.",
+    "path_template": null,
+    "format": "xml",
+    "format_note": "A resposta da API e XML; o artefacto escreve cada registro como um objeto JSON com os nomes de membro da pagina do tipo, e a atribuicao (conta, cluster, bucket) fica no _provenance.json, porque o membro nao a carrega.",
+    "response_wrapper": "LoginProfile",
+    "item_element": null,
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": false,
+      "request_parameters": [],
+      "response_parameters": [],
+      "note": "A acao nao publica paginacao."
+    },
+    "element_order_guaranteed": false,
+    "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetLoginProfile.html",
+    "encoding_source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetLoginProfile.html"
+  },
+  "structure": {
+    "response": "1.1"
+  },
+  "armadilhas": {
+    "atribuicao_fora_do_membro": "O membro nao carrega a conta, o cluster ou o bucket que o originou; o artefacto guarda a atribuicao no _provenance.json, na mesma ordem dos registros."
+  },
+  "sets": [
+    {
+      "name": "login-profile",
+      "description": "O tipo LoginProfile, elemento de resposta unico de GetLoginProfile. Existe um registro por usuario COM senha (password_enabled); o usuario sem senha recebe NoSuchEntity e nao tem registro.",
+      "columns": [
+        {
+          "name": "UserName",
+          "type": "string",
+          "required": true,
+          "description": "O nome do usuario, usado para entrar no console (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_LoginProfile.html",
+          "status": "verified",
+          "scope": "login-profile"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "CreateDate",
+      "reason": "Required: Yes (data de criacao da senha), mas o modelo so tem password_last_changed e user_creation_time, e nenhum dos dois e a data da senha inicial; escolher um seria plausibilidade.",
+      "reason_en": "Required: Yes (password creation date), but the model only has password_last_changed and user_creation_time and neither is the initial password date; choosing one would be plausibility."
+    },
+    {
+      "field": "PasswordResetRequired",
+      "reason": "Required: No; o modelo nao tem o estado.",
+      "reason_en": "Required: No; the model has no such state."
+    },
+    {
+      "field": "MaxSigninSessionDuration",
+      "reason": "Required: No; o modelo nao tem o estado.",
+      "reason_en": "Required: No; the model has no such state."
+    }
+  ]
+}

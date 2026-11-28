@@ -17,9 +17,10 @@ account when the request presents no decodable credential. **No header of its ow
 invented**: the account is the one the caller signed with.
 
 The four routes are the four FinOps EKS collector calls first (``list_clusters``,
-``describe_cluster``, ``list_nodegroups``, ``list_addons``). The two ``Describe*`` detail
-operations for a node group or an add-on are NOT served: the estate models neither, and
-this module does not answer a question it has no data for.
+``describe_cluster``, ``list_nodegroups``, ``list_addons``). ``DescribeNodegroup`` and
+``DescribeAddon`` follow (FEAT-002): they publish ONLY the members the estate can back (name,
+cluster, status), taken from the same records the ``aws/eks-describe-*`` artifacts carry
+(``render/_aws_read_api``); every other member is ``unverified`` in the specs and absent here.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim.projections import eks, sts
 
@@ -42,6 +44,14 @@ _ERROR_PREFIX = "ResourceNotFoundException"
 def _not_found(name: str) -> JSONResponse:
     return JSONResponse(
         {"message": f"No cluster found for name: {name}", "__type": _ERROR_PREFIX},
+        status_code=404,
+        headers={"x-amzn-errortype": _ERROR_PREFIX},
+    )
+
+
+def _child_not_found(kind: str, name: str) -> JSONResponse:
+    return JSONResponse(
+        {"message": f"No {kind} found for name: {name}.", "__type": _ERROR_PREFIX},
         status_code=404,
         headers={"x-amzn-errortype": _ERROR_PREFIX},
     )
@@ -99,3 +109,27 @@ async def list_addons(request: Request, name: str) -> Any:
     if eks.find_cluster(estate, name, account) is None:
         return _not_found(name)
     return {"addons": list(eks.addons(estate, name, account))}
+
+
+@router.get("/clusters/{name}/node-groups/{nodegroup_name}")
+async def describe_nodegroup(request: Request, name: str, nodegroup_name: str) -> Any:
+    """``eks.DescribeNodegroup`` — the node group the cluster lists, with the members the estate backs."""
+    estate = _estate(request)
+    cluster = eks.find_cluster(estate, name, _account(request))
+    if cluster is None:
+        return _not_found(name)
+    if nodegroup_name not in eks.node_groups(estate, name, _account(request)):
+        return _child_not_found("node group", nodegroup_name)
+    return {"nodegroup": read_api.nodegroup_record(cluster)}
+
+
+@router.get("/clusters/{name}/addons/{addon_name}")
+async def describe_addon(request: Request, name: str, addon_name: str) -> Any:
+    """``eks.DescribeAddon`` — one managed add-on of the cluster."""
+    estate = _estate(request)
+    cluster = eks.find_cluster(estate, name, _account(request))
+    if cluster is None:
+        return _not_found(name)
+    if addon_name not in eks.addons(estate, name, _account(request)):
+        return _child_not_found("add-on", addon_name)
+    return {"addon": read_api.addon_record(cluster, addon_name)}

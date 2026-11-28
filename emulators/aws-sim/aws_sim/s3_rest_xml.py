@@ -187,6 +187,15 @@ def _object_element(obj: ObjectSummary, encoding_type: str) -> str:
     )
 
 
+def render_location_constraint(location: str | None) -> str:
+    """``GetBucketLocation`` -- the Region, or an empty element for ``us-east-1``.
+
+    The page says buckets in ``us-east-1`` have a ``LocationConstraint`` of ``null``, which
+    S3 writes as an empty element.
+    """
+    return _document("LocationConstraint", escape(location) if location else "")
+
+
 def render_access_control_policy(owner_canonical_id: str, *, owner_display_name: str = "") -> str:
     """``GetBucketAcl`` — the private default an untouched bucket answers.
 

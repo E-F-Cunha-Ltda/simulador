@@ -133,6 +133,13 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     "aws/s3-get-public-access-block": ("aws-sim", "GET /{bucket}?publicAccessBlock", ""),
     "aws/s3-list-buckets": ("aws-sim", "GET / (ListBuckets)", ""),
     "aws/security-hub-asff": ("aws-sim", "POST /findings (REST-JSON, GetFindings)", ""),
+    "aws/iam-list-users": ("aws-sim", "POST / (Query, Action=ListUsers)", ""),
+    "aws/iam-get-login-profile": ("aws-sim", "POST / (Query, Action=GetLoginProfile)", ""),
+    "aws/iam-list-mfa-devices": ("aws-sim", "POST / (Query, Action=ListMFADevices)", ""),
+    "aws/eks-describe-nodegroup": ("aws-sim", "GET /clusters/{name}/node-groups/{nodegroupName}", ""),
+    "aws/eks-describe-addon": ("aws-sim", "GET /clusters/{name}/addons/{addonName}", ""),
+    "aws/savingsplans-describe-savings-plans": ("aws-sim", "POST /DescribeSavingsPlans (REST-JSON)", ""),
+    "aws/s3-get-bucket-location": ("aws-sim", "GET /{bucket}?location", ""),
     # --- GCP ---------------------------------------------------------------
     "gcp/asset-search-all-iam-policies": ("gcp-sim", "POST /v1/{scope}:searchAllIamPolicies", ""),
     "gcp/asset-search-all-resources": ("gcp-sim", "POST /v1/{scope}:searchAllResources", ""),
@@ -404,6 +411,41 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         CONSUMER_LIVE_API,
         f"{_SRC_POSTURA} sec. Marco (AWS | S3 publico) + {_SRC_D3} sec. 2 (check 1)",
         "idem: a listagem de buckets, por conta.",
+    ),
+    "aws/iam-list-users": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:552 (fallback sem credential report): lista os usuarios IAM.",
+    ),
+    "aws/iam-get-login-profile": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:561: separa usuario com console (login profile) de usuario so de API.",
+    ),
+    "aws/iam-list-mfa-devices": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:568: usuario com console e lista vazia vira finding HIGH.",
+    ),
+    "aws/eks-describe-nodegroup": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "resources.py:285: le o node group listado de cada cluster.",
+    ),
+    "aws/eks-describe-addon": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "resources.py:330: le versao, role e status de cada add-on.",
+    ),
+    "aws/savingsplans-describe-savings-plans": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "commitments.py:201: inventario de commitments AWS.",
+    ),
+    "aws/s3-get-bucket-location": Consumer(
+        CONSUMER_LIVE_API,
+        "docs/COBERTURA-CLOUDPILOT.md",
+        "security.py:311: regiao de cada bucket auditado.",
     ),
     "aws/security-hub-asff": Consumer(
         CONSUMER_NONE,

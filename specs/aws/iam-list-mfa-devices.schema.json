@@ -1,0 +1,74 @@
+{
+  "surface": "aws/iam-list-mfa-devices",
+  "provider": "aws",
+  "reference": {
+    "title": "ListMFADevices / MFADevice (AWS Identity and Access Management API Reference)",
+    "url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html",
+    "consulted_at": "2026-11-28",
+    "version": "IAM API 2010-05-08",
+    "member_pages": [
+      "https://docs.aws.amazon.com/IAM/latest/APIReference/API_MFADevice.html"
+    ],
+    "permission": "iam:ListMFADevices"
+  },
+  "chosen_surface": {
+    "specified": "ListMFADevices / MFADevice (AWS Identity and Access Management API Reference)",
+    "why": "ListMFADevices e o segundo passo do fallback sem credential report: usuario com console e MFADevices vazio vira finding HIGH."
+  },
+  "delivery": {
+    "kind": "read_api",
+    "export_mechanism_exists": false,
+    "export_mechanism_note": "A AWS nao documenta exportacao desta resposta para S3 nem qualquer artefato duravel: e uma API de leitura.",
+    "path_template": null,
+    "format": "xml",
+    "format_note": "A resposta da API e XML; o artefacto escreve cada registro como um objeto JSON com os nomes de membro da pagina do tipo, e a atribuicao (conta, cluster, bucket) fica no _provenance.json, porque o membro nao a carrega.",
+    "response_wrapper": "MFADevices",
+    "item_element": null,
+    "compression": null,
+    "manifest": null,
+    "pagination": {
+      "supported": true,
+      "request_parameters": [],
+      "response_parameters": [],
+      "note": "MaxItems (1-1000, padrao 100) e Marker; a resposta traz IsTruncated e Marker."
+    },
+    "element_order_guaranteed": false,
+    "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html",
+    "encoding_source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html"
+  },
+  "structure": {
+    "response": "1.1"
+  },
+  "armadilhas": {
+    "atribuicao_fora_do_membro": "O membro nao carrega a conta, o cluster ou o bucket que o originou; o artefacto guarda a atribuicao no _provenance.json, na mesma ordem dos registros."
+  },
+  "sets": [
+    {
+      "name": "mfa-device",
+      "description": "O tipo MFADevice, em MFADevices.member.N. Existe um registro por usuario com mfa_active; o usuario sem MFA recebe lista vazia.",
+      "columns": [
+        {
+          "name": "UserName",
+          "type": "string",
+          "required": true,
+          "description": "O usuario associado ao dispositivo (Required: Yes).",
+          "source_url": "https://docs.aws.amazon.com/IAM/latest/APIReference/API_MFADevice.html",
+          "status": "verified",
+          "scope": "mfa-device"
+        }
+      ]
+    }
+  ],
+  "unverified": [
+    {
+      "field": "SerialNumber",
+      "reason": "Required: Yes, mas o modelo nao diz se o dispositivo e virtual ou de hardware, e o numero de serie depende disso (virtual = ARN do dispositivo, segundo a pagina); inventa-lo seria plausibilidade.",
+      "reason_en": "Required: Yes, but the model does not say whether the device is virtual or hardware, and the serial number depends on it (virtual = device ARN, per the page); minting it would be plausibility."
+    },
+    {
+      "field": "EnableDate",
+      "reason": "Required: Yes, mas o modelo nao registra quando o MFA foi habilitado.",
+      "reason_en": "Required: Yes, but the model does not record when MFA was enabled."
+    }
+  ]
+}

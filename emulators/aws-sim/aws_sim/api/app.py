@@ -65,6 +65,7 @@ from aws_sim.api import (
     rds,
     resourcegroupstaggingapi,
     s3,
+    savingsplans,
     securityhub,
     sso,
     sts,
@@ -270,6 +271,8 @@ def create_app(settings: Settings) -> FastAPI:
     # Security Hub is REST-JSON too, and its path (``POST /findings``) collides with no
     # other one: the AWS JSON-1.1 and Query services answer on the endpoint ROOT.
     app.include_router(securityhub.router)
+    # Savings Plans (REST-JSON, ``POST /DescribeSavingsPlans``) collides with no other route.
+    app.include_router(savingsplans.router)
     # S3 (REST-XML) is path-routed as well, and it is registered LAST on purpose: its
     # ``/{bucket}`` and ``/{bucket}/{key}`` templates also describe the REST-JSON paths
     # above, and Starlette takes the first route that matches.
