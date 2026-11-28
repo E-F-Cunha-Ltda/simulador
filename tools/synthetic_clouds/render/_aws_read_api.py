@@ -26,6 +26,7 @@ from tools.synthetic_clouds.model.commitments import Commitment
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.iam import AwsIamUser
 from tools.synthetic_clouds.model.identity import aws_resource_id
+from tools.synthetic_clouds.model.network import NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
 
@@ -100,13 +101,36 @@ def nodegroup_name(cluster: Resource) -> str:
     return f"{aws_resource_id(cluster.resource_type, cluster.identity.uuid)}-{NODE_GROUP_SUFFIX}"
 
 
-def nodegroup_record(cluster: Resource) -> dict[str, Any]:
-    """The ``Nodegroup`` members ``DescribeNodegroup`` returns for the cluster's node group."""
+def segments_by_resource(estate: CanonicalEstate) -> dict[str, NetworkSegment]:
+    """Map ``resource_uuid`` -> the AWS network segment (VPC + subnet) of the resource's interface.
+
+    The estate's own relation: a resource that carries a network interface sits in that
+    interface's segment, whose ``segment_id``/``subnet_id`` are the ``vpc-...``/``subnet-...``
+    pair every AWS surface publishes. A resource with no interface maps to nothing.
+    """
+    segments = {s.segment_uuid: s for s in estate.network_segments if s.provider == PROVIDER}
     return {
+        interface.resource_uuid: segments[interface.segment_uuid]
+        for interface in estate.network_interfaces
+        if interface.segment_uuid in segments
+    }
+
+
+def nodegroup_record(cluster: Resource, segment: NetworkSegment | None = None) -> dict[str, Any]:
+    """The ``Nodegroup`` members ``DescribeNodegroup`` returns for the cluster's node group.
+
+    ``subnets`` is the subnet of the cluster's own network segment: the node group the emulator
+    derives hangs off that cluster, so it runs where the cluster's interface sits. Without a
+    segment the member is absent.
+    """
+    record: dict[str, Any] = {
         "clusterName": cluster.resource_name,
         "nodegroupName": nodegroup_name(cluster),
         "status": EKS_STATUS_ACTIVE,
     }
+    if segment is not None:
+        record["subnets"] = [segment.subnet_id]
+    return record
 
 
 def addon_record(cluster: Resource, addon: str) -> dict[str, Any]:
@@ -139,6 +163,8 @@ def savings_plan_record(commitment: Commitment, today: date, currency: str) -> d
         "savingsPlanArn": f"arn:aws:savingsplans::{commitment.scope_id}:savingsplan/{commitment.identity.uuid}",
         "state": savings_plan_state(commitment, today),
     }
+    if commitment.plan_type is not None:
+        record["savingsPlanType"] = commitment.plan_type
     if currency in SAVINGS_PLAN_CURRENCIES:
         record["currency"] = currency
     return record

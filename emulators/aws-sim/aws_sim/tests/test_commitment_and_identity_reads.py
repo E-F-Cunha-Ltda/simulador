@@ -189,7 +189,10 @@ def test_describe_savings_plans_is_scoped_to_the_callers_account(api_client) -> 
         result = _describe_plans(client, plan.scope_id)["savingsPlans"]
         assert result == [read_api.savings_plan_record(plan, estate.sim_now, estate.currency)]
         assert result[0]["state"] == "active"
-        assert "savingsPlanType" not in result[0]  # unverified: the model has no plan type
+        # ``Compute``: the estate's plan is a spend commitment with no family and no region, the two
+        # members an ``EC2Instance`` plan must name (``Commitment.plan_type``).
+        assert result[0]["savingsPlanType"] == "Compute"
+        assert plan.plan_type == "Compute"
 
 
 def test_describe_savings_plans_narrows_by_state_and_refuses_filters(api_client) -> None:

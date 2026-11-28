@@ -24,7 +24,9 @@ from datetime import datetime
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.iac import IacStateSnapshot, InventoryAsset
+from tools.synthetic_clouds.model.network import NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 #: The operational provider key (``ResourceIdentity.provider``), lowercase.
 PROVIDER = "aws"
@@ -56,6 +58,17 @@ def inventory(estate: CanonicalEstate) -> tuple[tuple[InventoryAsset, Resource |
     return tuple(
         (asset, index.get(asset.resource_uuid)) for asset in estate.inventory if asset.resource_uuid in index
     )
+
+
+def segment_by_resource(estate: CanonicalEstate) -> dict[str, NetworkSegment]:
+    """Map ``resource_uuid`` -> the AWS network segment (VPC + subnet) the resource sits in.
+
+    The relation is the estate's own and is shared with the renderers
+    (``render/_aws_read_api.segments_by_resource``), so the live answer and the artifact name the
+    same ``vpc-...`` / ``subnet-...``. A resource with no interface maps to nothing, and the
+    caller omits ``VpcId``/``SubnetId`` instead of naming a VPC no estate row backs.
+    """
+    return read_api.segments_by_resource(estate)
 
 
 def first_charge(estate: CanonicalEstate) -> dict[str, datetime]:

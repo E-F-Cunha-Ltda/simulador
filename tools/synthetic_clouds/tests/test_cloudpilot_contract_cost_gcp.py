@@ -64,7 +64,12 @@ def topology(tmp_path_factory: pytest.TempPathFactory, estate: CanonicalEstate) 
     files = {path.name: path for path in out.rglob("*.sql")}
     with files["04_insert_resource.sql"].open(encoding="utf-8") as handle:
         insert_head = handle.read(2000)
+    # The first delivered row that carries a credit: the credits are allocated per scope, so
+    # they sit in the usage rows, not necessarily the first one.
+    with files["04_insert_resource.sql"].open(encoding="utf-8") as handle:
+        credit_head = handle.read(2_000_000)
     return {
+        "credit_head": credit_head,
         "01_datasets.sql": files["01_datasets.sql"].read_text(encoding="utf-8"),
         "02_tables.sql": files["02_tables.sql"].read_text(encoding="utf-8"),
         "04_insert_resource.sql": insert_head,
@@ -111,25 +116,27 @@ def test_cost_query_paths_exist_with_the_right_shape(rows: list[dict[str, Any]])
 
     ``cost`` is numeric, ``usage_start_time`` a timestamp string and ``credits`` an ARRAY (a list,
     never ``None``), so ``SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0))`` evaluates to
-    zero. The estate carries no credit: the ``c.amount`` path is unexercised, and the net cost equals the
-    gross cost. Contract test: ``cost-gcp-bq-costs``.
+    zero. These are the probe rows (``render/gcp_bigquery.py``), which project no credit; the tables the
+    estate delivers do (``test_the_delivered_tables_carry_the_credit_the_mapper_reads``).
+    Contract test: ``cost-gcp-bq-costs``.
     """
     for row in rows:
         for path in _COSTS_PATHS:
             _get(row, path)
         assert isinstance(row["cost"], (int, float))
         assert isinstance(row["credits"], list)
-    assert not any(row["credits"] for row in rows)  # declared: no credits in the estate
+    assert not any(row["credits"] for row in rows)  # the probe projects none; see the delivered tables
 
 
 def test_mapper_paths_labels_credits_and_invoice_id(rows: list[dict[str, Any]]) -> None:
     """PINNED FIXTURE (focus/gcp_mapper.py:23,:93,:156,:187,:212,:222,:301).
 
     Present: ``invoice.month``, ``cost_type``, ``labels`` as ``ARRAY<STRUCT<key,value>>``, ``usage.*``,
-    ``location.region``. Declared gaps (why ``cost-gcp-focus-mapper`` is ``partial``): the estate emits
-    no credit (the mapper's ``credit.id`` / ``credit.type`` CUD categorisation is never exercised) and
-    ``invoice`` carries ``month`` but no ``invoice_id`` (the spec documents only ``month`` and
-    ``publisher_type``; the mapper falls back to an empty invoice id). Contract test: ``cost-gcp-focus-mapper``.
+    ``location.region``. Declared gap (why ``cost-gcp-focus-mapper`` is ``partial``): ``invoice`` carries
+    ``month`` but no ``invoice_id``. The official usage-cost export documents only ``invoice.month`` and
+    ``invoice.publisher_type`` (page consulted 2026-11-28), so the member is ``unverified`` and stays out; the
+    mapper falls back to an empty invoice id. The credits are NOT a gap: the delivered tables carry them
+    (next test). Contract test: ``cost-gcp-focus-mapper``.
     """
     for row in rows:
         for path in _MAPPER_PATHS:
@@ -139,6 +146,27 @@ def test_mapper_paths_labels_credits_and_invoice_id(rows: list[dict[str, Any]]) 
     assert set(labelled["labels"][0]) >= {"key", "value"}
     assert re.fullmatch(r"\d{6}", str(rows[0]["invoice"]["month"]))
     assert {row["cost_type"] for row in rows} == {"regular"}
+
+
+def test_the_delivered_tables_carry_the_credit_the_mapper_reads(topology: dict[str, str]) -> None:
+    """PINNED FIXTURE (focus/gcp_mapper.py:187,:212 ``credits[{id,type,amount}]``; costs.py:145 ``UNNEST(credits)``).
+
+    The tables the estate provisions (``04_insert_resource.sql``) carry the ``Credit`` of each project,
+    allocated pro rata over its usage rows, as ``ARRAY<STRUCT<id, full_name, type, name, amount>>`` -- the
+    five members the official ``credits`` record documents -- with ``type`` derived from the project's
+    commitment kind (a CUD -> ``COMMITTED_USAGE_DISCOUNT``) and ``amount`` negative. So the mapper's CUD
+    categorisation and ``SUM(c.amount)`` are exercised. Contract test: ``cost-gcp-focus-mapper``.
+    """
+    head = topology["credit_head"]
+    match = re.search(
+        r"\[STRUCT\('([0-9a-f-]{36})' AS id, '([^']+)' AS full_name, '([A-Z_]+)' AS type, '([^']+)' AS name, (-[0-9.]+) AS amount\)",
+        head,
+    )
+    assert match, "no delivered row carries a credit"
+    credit_id, full_name, credit_type, _name, amount = match.groups()
+    assert full_name.endswith(f"/credits/{credit_id}")
+    assert credit_type == "COMMITTED_USAGE_DISCOUNT"
+    assert float(amount) < 0
 
 
 def test_ddl_declares_the_columns_the_consumer_selects(ddl: str) -> None:

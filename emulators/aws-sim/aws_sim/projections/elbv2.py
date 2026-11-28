@@ -19,8 +19,11 @@ Derivations worth stating:
 * ``AvailabilityZones`` names the balancer's own region plus an AZ letter: the estate
   records a region per resource and nothing about subnets, so a ``SubnetId`` would be an
   identifier no estate row backs.
-* ``VpcId`` is omitted for the same reason: the account owns several VPCs and picking one
-  would be an invented attachment.
+* ``VpcId`` is the ``vpc-...`` of the network segment of the balancer's own network
+  interface (``scope.segment_by_resource``): the estate's relation, not a pick among the
+  account's VPCs. ``SubnetId`` stays out of ``AvailabilityZones``: the balancer spans one or
+  two zones and the segment names one subnet, so naming it per zone would assert a zone
+  placement the estate does not carry.
 * ``CreatedTime`` is the resource's earliest billed day (``scope.first_charge``), the only
   timestamp the estate carries, and is omitted when the estate has never billed it.
 * ``DescribeTargetGroups`` / ``DescribeTargetHealth`` are NOT answered: the estate models
@@ -35,6 +38,7 @@ from datetime import datetime
 from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.model.network import NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
 
 from aws_sim import arns, ids, scope
@@ -53,7 +57,9 @@ def _bucket(key: str, count: int) -> int:
     return int(arns.stable_digest(key, 8), 16) % count
 
 
-def _balancer(resource: Resource, created: datetime | None) -> dict[str, Any]:
+def _balancer(
+    resource: Resource, created: datetime | None, segment: NetworkSegment | None = None
+) -> dict[str, Any]:
     """One ``LoadBalancers`` entry for an estate load balancer."""
     uuid = resource.identity.uuid
     name = ids.resource_id(resource)
@@ -70,6 +76,8 @@ def _balancer(resource: Resource, created: datetime | None) -> dict[str, Any]:
             for index in range(_bucket(f"{uuid}:azs", len(AZ_LETTERS)) + 1)
         ],
     }
+    if segment is not None:
+        row["VpcId"] = segment.segment_id
     if created is not None:
         row["CreatedTime"] = created
     return row
@@ -82,8 +90,9 @@ def _load_balancer_resources(estate: CanonicalEstate) -> tuple[Resource, ...]:
 def load_balancers(estate: CanonicalEstate) -> tuple[dict[str, Any], ...]:
     """Every load balancer the estate carries, ordered by name."""
     first_charge = scope.first_charge(estate)
+    segments = scope.segment_by_resource(estate)
     rows = [
-        _balancer(resource, first_charge.get(resource.identity.uuid))
+        _balancer(resource, first_charge.get(resource.identity.uuid), segments.get(resource.identity.uuid))
         for resource in _load_balancer_resources(estate)
     ]
     return tuple(sorted(rows, key=lambda row: row["LoadBalancerName"]))

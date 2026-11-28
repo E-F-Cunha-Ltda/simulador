@@ -9,6 +9,12 @@ The estate carries no NIC, no OS image, no admin login and no data disk
 are emitted: an empty ``networkProfile`` would assert a VM attached to nothing, which is a
 claim about the VM rather than about the estate.
 
+``properties.diskState`` and ``managedBy`` are NOT emitted: the estate cannot say which VM a
+managed disk is attached to. It places each resource type in ONE region per subscription
+(disks in ``westeurope``, VMs in ``eastus``) and a disk attaches only to a VM in its own
+region, so any ``Attached`` would be an attachment Azure does not allow and every
+``Unattached`` would assert idleness the estate never measured (``model/attachment.py``).
+
 ``disks`` has no consumer yet; it is served because ``managed_disk`` resources exist in the
 estate (28 VMs to 27 disks in the small profile) and a subscription-scoped
 ``Microsoft.Compute/disks`` that 404'd would read as "this subscription has no disks".
@@ -48,20 +54,46 @@ DISK_SKUS: dict[str, tuple[str, str, int]] = {
 }
 
 
-def project_virtual_machines(estate: CanonicalEstate) -> list[dict[str, object]]:
-    """Return ``virtualMachines.list_all`` rows: this provider's VMs, ordered by name."""
-    return [
-        arm.arm_row(
-            estate,
-            resource,
-            arm_type=arm.VIRTUAL_MACHINE_TYPE,
-            properties={
-                "hardwareProfile": {"vmSize": VM_SIZES[resource.sku_id]},
-                "provisioningState": arm.PROVISIONING_SUCCEEDED,
-            },
-        )
-        for resource in scope.of_type(estate, VIRTUAL_MACHINE)
-    ]
+def _instance_view(state: str) -> dict[str, object]:
+    """``VirtualMachineInstanceView`` with the two statuses the VM states page documents.
+
+    Official pages consulted 2026-11-28:
+    https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing (the
+    ``ProvisioningState/<state>`` and ``PowerState/<state>`` status codes, ``level: Info``) and
+    https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/list-all
+    (``InstanceViewStatus``: ``code``, ``displayStatus``, ``level``, ``message``, ``time``).
+    ``displayStatus`` stays out: the page shows the label for ``running`` only, and a label per
+    state the estate can be in would be wording nobody published.
+    """
+    return {
+        "statuses": [
+            {"code": "ProvisioningState/succeeded", "level": "Info"},
+            {"code": f"PowerState/{state}", "level": "Info"},
+        ]
+    }
+
+
+def project_virtual_machines(estate: CanonicalEstate, *, status_only: bool = False) -> list[dict[str, object]]:
+    """Return ``virtualMachines.list_all`` rows: this provider's VMs, ordered by name.
+
+    ``properties.instanceView`` is emitted only for ``statusOnly=true``: the states page says
+    that parameter is how ``List All`` returns the power state, and without it the model view
+    carries no instance view. The power state is the instance profile's own
+    (``model/compute.py``: canonical ``running``/``stopped``), so the row cannot disagree with
+    the VM the other surfaces describe.
+    """
+    states = {profile.resource_uuid: profile.state for profile in estate.instance_profiles}
+    rows: list[dict[str, object]] = []
+    for resource in scope.of_type(estate, VIRTUAL_MACHINE):
+        properties: dict[str, object] = {
+            "hardwareProfile": {"vmSize": VM_SIZES[resource.sku_id]},
+            "provisioningState": arm.PROVISIONING_SUCCEEDED,
+        }
+        state = states.get(resource.identity.uuid)
+        if status_only and state is not None:
+            properties["instanceView"] = _instance_view(state)
+        rows.append(arm.arm_row(estate, resource, arm_type=arm.VIRTUAL_MACHINE_TYPE, properties=properties))
+    return rows
 
 
 def _disk_row(estate: CanonicalEstate, resource: Resource) -> dict[str, object]:

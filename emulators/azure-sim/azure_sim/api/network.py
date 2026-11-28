@@ -51,14 +51,18 @@ _PUBLIC_IP_VERSIONS: frozenset[str] = frozenset({"2026-03-01", "2025-05-01"})
 
 @router.get("/{scope:path}/providers/Microsoft.Network/publicIPAddresses")
 async def public_ip_addresses(request: Request, scope: str = "") -> dict[str, Any]:
-    """``public_ip_addresses.list_all`` -- the envelope, with no rows (partial).
+    """``public_ip_addresses.list_all`` -- the envelope, with no rows (partial, blocked).
 
     The estate bills ``public_ip`` resources but records neither the address nor what each is
     bound to. The consumer (``providers/azure/resources.py``) reads ``ip_address`` and treats an
     absent ``ipConfiguration`` as "allocated and unattached", so a row without those members
-    would be reported as idle waste: a claim about attachment the estate never makes. Serving
-    the rows needs the model extended with the address and the binding; until then the correct
-    answer is the published ``PublicIPAddressListResult`` with an empty ``value``.
+    would be reported as idle waste: a claim about attachment the estate never makes.
+
+    The binding cannot be derived either (measured 2026-11-28, seed 123 / small): the estate
+    puts every ``public_ip`` in ``brazilsouth`` and every ``virtual_machine`` in ``eastus``, and
+    a public IP is bound to the NIC of a VM in its own region, so there is no VM a row could
+    name. The correct answer stays the published ``PublicIPAddressListResult`` with an empty
+    ``value``; the model needs the two types co-located before a binding can be stated.
     """
     require_api_version(request, _PUBLIC_IP_VERSIONS)
     return value_page(request, [])

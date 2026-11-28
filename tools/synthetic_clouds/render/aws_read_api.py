@@ -160,16 +160,23 @@ class EksDescribeNodegroupRenderer:
     name = "eks_describe_nodegroup"
 
     def render(self, estate: CanonicalEstate, out_dir: Path) -> list[Path]:
+        segments = api.segments_by_resource(estate)
         rows: list[Row] = [
-            (api.nodegroup_record(c), {"account": c.parent_scope_id, "region": c.region_id, "cluster": c.resource_name})
+            (
+                api.nodegroup_record(c, segments.get(c.identity.uuid)),
+                {"account": c.parent_scope_id, "region": c.region_id, "cluster": c.resource_name},
+            )
             for c in api.eks_clusters(estate)
         ]
         return _render(
             slug="eks-describe-nodegroup", renderer=self.name, action="eks:DescribeNodegroup",
             response_file="describe-nodegroup-response.json",
-            projected=frozenset({"clusterName", "nodegroupName", "status"}), rows=rows,
+            projected=frozenset({"clusterName", "nodegroupName", "status", "subnets"}), rows=rows,
             attribution_key="response_order",
-            derivations=[{"field": "status", "reason": "ACTIVE porque o cluster do mesmo estate e ACTIVE; o modelo nao tem estado de node group."}],
+            derivations=[
+                {"field": "status", "reason": "ACTIVE porque o cluster do mesmo estate e ACTIVE; o modelo nao tem estado de node group."},
+                {"field": "subnets", "reason": "a sub-rede do segmento de rede da interface do proprio cluster (NetworkInterface.segment_uuid -> NetworkSegment.subnet_id): o node group derivado pendura no cluster e roda onde a interface dele esta."},
+            ],
             out_dir=out_dir,
         )
 
@@ -209,9 +216,12 @@ class SavingsPlansDescribeSavingsPlansRenderer:
             slug="savingsplans-describe-savings-plans", renderer=self.name,
             action="savingsplans:DescribeSavingsPlans",
             response_file="describe-savings-plans-response.json",
-            projected=frozenset({"savingsPlanId", "savingsPlanArn", "state", "currency"}), rows=rows,
+            projected=frozenset({"savingsPlanId", "savingsPlanArn", "state", "currency", "savingsPlanType"}), rows=rows,
             attribution_key="response_order",
-            derivations=[{"field": "state", "reason": "active/queued/retired conforme o relogio simulado esteja dentro, antes ou depois do periodo do Commitment."}],
+            derivations=[
+                {"field": "state", "reason": "active/queued/retired conforme o relogio simulado esteja dentro, antes ou depois do periodo do Commitment."},
+                {"field": "savingsPlanType", "reason": "Compute: o Commitment do estado e um compromisso de gasto por hora que cobre toda hora de computo da conta, sem familia de instancia nem regiao -- os dois membros que um plano EC2Instance precisa nomear. Valor do dominio publicado (Compute | EC2Instance | SageMaker | Database), escolhido pela semantica do Commitment (Commitment.plan_type)."},
+            ],
             out_dir=out_dir,
         )
 

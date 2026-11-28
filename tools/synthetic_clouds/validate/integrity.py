@@ -21,6 +21,7 @@ from tools.synthetic_clouds.model.network import (
     SECURITY_RULE_PRIORITY_RANGE,
     SECURITY_RULE_PROTOCOLS,
 )
+from tools.synthetic_clouds.model.resource import Resource
 
 
 class IntegrityError(Exception):
@@ -79,6 +80,7 @@ def check_no_orphans(estate: CanonicalEstate) -> None:
 
     _check_network_integrity(estate, ids)
     _check_instance_integrity(estate, ids)
+    _check_attachment_integrity(estate, ids)
 
 
 def _check_instance_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:
@@ -123,6 +125,40 @@ def _check_instance_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> N
                 f"instance profile {perfil.native_id} aponta interface de outro recurso "
                 f"({interface.resource_uuid!r})"
             )
+
+
+def _check_attachment_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:
+    """Anexos: o disco e a instancia existem, sao do mesmo escopo e da mesma regiao.
+
+    A nuvem exige o disco na mesma zona da instancia, e a zona sai da regiao; um anexo entre
+    escopos seria um estado que nenhuma conta real tem.
+    """
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
+    profile_uuids = {perfil.resource_uuid for perfil in estate.instance_profiles}
+    for disk in estate.disk_profiles:
+        resource = by_uuid.get(disk.resource_uuid)
+        if resource is None:
+            raise IntegrityError(f"orphan disk profile -> {disk.resource_uuid!r}")
+        _check_attachment_target(by_uuid, profile_uuids, resource, disk.instance_uuid, "disk profile")
+
+
+def _check_attachment_target(
+    by_uuid: dict[str, Resource],
+    profile_uuids: set[str],
+    resource: Resource,
+    instance_uuid: str | None,
+    what: str,
+) -> None:
+    if instance_uuid is None:
+        return
+    instance = by_uuid.get(instance_uuid)
+    if instance is None or instance_uuid not in profile_uuids:
+        raise IntegrityError(f"{what} {resource.identity.uuid!r} -> instancia inexistente {instance_uuid!r}")
+    if (instance.parent_scope_id, instance.region_id) != (resource.parent_scope_id, resource.region_id):
+        raise IntegrityError(
+            f"{what} {resource.identity.uuid!r} liga a instancia de outro escopo/regiao "
+            f"({instance.parent_scope_id}/{instance.region_id})"
+        )
 
 
 def _check_network_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:

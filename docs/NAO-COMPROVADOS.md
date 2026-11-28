@@ -6,12 +6,12 @@ Registro **derivado das especificações** — a fonte normativa deste repositó
 
 **Nada aqui é novo.** Cada linha é um `unverified` que já estava escrito na spec, com o motivo que o autor registrou. O que este documento acrescenta é a **consolidação** e a **contagem** — e é por isso que ele é gerado, e não escrito à mão: uma segunda lista manteria duas verdades sobre o mesmo assunto.
 
-**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 381 itens em **59** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
+**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 377 itens em **59** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
 
 ## Números (na revisão em que foi gerado)
 
-* **381 itens não comprovados** em **59 de 59 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
-* Por provedor: **aws** 156, **azure** 97, **gcp** 128.
+* **377 itens não comprovados** em **59 de 59 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
+* Por provedor: **aws** 154, **azure** 97, **gcp** 126.
 * Por tipo: **campo** = o nome não pertence ao contrato; **tema** = o nome existe e a prova de que o valor é canônico falta.
 
 **Como ler cada item.** Uma spec declara dois tipos de não comprovado, e a diferença importa:

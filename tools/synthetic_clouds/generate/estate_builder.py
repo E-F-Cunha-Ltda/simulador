@@ -33,6 +33,7 @@ from tools.synthetic_clouds.generate.realism import (
     make_null_resource_line,
     off_standard_name,
 )
+from tools.synthetic_clouds.model.attachment import DiskProfile
 from tools.synthetic_clouds.model.audit import (
     AwsAuditPosture,
     AwsCloudTrail,
@@ -490,6 +491,25 @@ NETWORK_ATTACHABLE_TYPES: tuple[str, ...] = (
     "cloud_sql",
 )
 
+#: O recurso de disco e o de computo que ele pode usar, por provedor. Os nomes sao os do catalogo
+#: de cada provedor (``AWS_SERVICES``/``AZURE_SERVICES``/``GCP_SERVICES``).
+DISK_TYPE_BY_PROVIDER: dict[str, str] = {
+    "aws": "ebs_volume",
+    "azure": "managed_disk",
+    "gcp": "persistent_disk",
+}
+DISK_INSTANCE_TYPE_BY_PROVIDER: dict[str, str] = {
+    "aws": "ec2_instance",
+    "azure": "virtual_machine",
+    "gcp": "compute_instance",
+}
+#: ``Commitment.plan_type`` of the AWS Savings Plan: ``Compute``, the plan the estate models (see
+#: ``model/commitments.py``).
+AWS_SAVINGS_PLAN_TYPE = "Compute"
+#: Um disco a cada ``DISK_UNATTACHED_ONE_IN`` (por hash do uuid) fica sem instancia.
+DISK_UNATTACHED_ONE_IN = 5
+#: Capacidades de disco (GiB) do catalogo da AWS e da GCP; na Azure o SKU fixa a faixa.
+DISK_SIZES_GB: tuple[int, ...] = (20, 100, 500)
 #: Cobertura de fluxo: as ultimas ``FLOW_WINDOWS`` janelas de
 #: ``FLOW_WINDOW_MINUTES`` do ultimo dia. A AWS publica a cada 5 minutos, o que
 #: daria 288 janelas por dia; uma hora e o bastante para os renderers exercitarem
@@ -2534,6 +2554,63 @@ class EstateBuilder:
             )
         return perfis
 
+    # ── anexos: qual instancia usa cada disco, a que VM cada IP publico esta ligado ──
+    def _build_disk_profiles(
+        self, scoped: list[_ScopedResource], profiles: list[InstanceProfile]
+    ) -> list[DiskProfile]:
+        """Capacidade de cada disco e a instancia que o usa (``model/attachment.py``).
+        So ha perfil para o disco que tem uma instancia candidata (mesma conta e regiao): o estado
+        reparte as regioes POR TIPO de recurso, e hoje so a GCP tem disco e instancia na mesma
+        regiao -- na AWS e na Azure o volume/disco e a instancia ficam em regioes diferentes, e
+        ligar os dois seria um anexo que nenhuma nuvem permite.
+        A relacao e uma funcao de identidades que o estado ja tem, e nao um sorteio de stream:
+        o disco so se liga a uma instancia da MESMA conta/assinatura/projeto e da MESMA regiao
+        (a nuvem exige a mesma zona), e a escolha sai do hash do uuid do disco -- entao
+        acrescentar um recurso nao desloca as relacoes dos outros. Um disco em cada
+        ``DISK_UNATTACHED_ONE_IN`` fica desanexado: e a afirmacao de que ele nao tem usuario,
+        que o consumidor le como disco ocioso.
+        """
+        perfil_por_recurso = {perfil.resource_uuid: perfil for perfil in profiles}
+        instancias: dict[tuple[str, str, str], list[str]] = {}
+        for sr in scoped:
+            if (
+                DISK_INSTANCE_TYPE_BY_PROVIDER.get(sr.provider) == sr.resource.resource_type
+                and sr.resource.identity.uuid in perfil_por_recurso
+            ):
+                chave = (sr.provider, sr.resource.parent_scope_id, sr.resource.region_id)
+                instancias.setdefault(chave, []).append(sr.resource.identity.uuid)
+        discos: list[DiskProfile] = []
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            if DISK_TYPE_BY_PROVIDER.get(sr.provider) != sr.resource.resource_type:
+                continue
+            uuid = sr.resource.identity.uuid
+            candidatas = sorted(
+                instancias.get((sr.provider, sr.resource.parent_scope_id, sr.resource.region_id), [])
+            )
+            if not candidatas:
+                # Sem instancia na mesma conta e regiao o estado NAO tem como afirmar o anexo:
+                # e a particao de regioes por tipo de recurso (cada tipo vive numa regiao por
+                # escopo), e nao um disco ocioso. Nenhum perfil = nenhuma afirmacao.
+                continue
+            digest = hashlib.sha256(f"disk-attach:{uuid}".encode()).digest()
+            discos.append(
+                DiskProfile(
+                    resource_uuid=uuid,
+                    provider=sr.provider,
+                    size_gb=(
+                        None
+                        if sr.provider == SCOPE_PROVIDER_AZURE
+                        else DISK_SIZES_GB[digest[1] % len(DISK_SIZES_GB)]
+                    ),
+                    instance_uuid=(
+                        candidatas[int.from_bytes(digest[2:6], "big") % len(candidatas)]
+                        if digest[0] % DISK_UNATTACHED_ONE_IN != 0
+                        else None
+                    ),
+                )
+            )
+        return discos
+
     def _arm_prefix(self, segment: NetworkSegment) -> str:
         """Prefixo ARM com o GUID da assinatura -- nunca o rotulo do escopo.
 
@@ -2603,6 +2680,7 @@ class EstateBuilder:
                 name=synth_name(f"{const.COMMITMENT_LABEL[kind]} {scope_id}"),
                 quantity=Decimal("0.000000"),
                 unit=const.COMMITMENT_UNIT[kind],
+                plan_type=AWS_SAVINGS_PLAN_TYPE if provider == const.PROVIDER_KEY_AWS else None,
             )
         return rows
 
@@ -2723,6 +2801,7 @@ class EstateBuilder:
         iac = self._build_iac(scoped, inventory)
         network_segments, network_interfaces, network_flows = self._build_network(scoped)
         instance_profiles = self._build_instance_profiles(scoped, network_interfaces, network_segments)
+        disk_profiles = self._build_disk_profiles(scoped, instance_profiles)
         aws_security_groups = _aws_security_groups(
             [item.resource for item in scoped], network_segments
         )
@@ -2790,6 +2869,7 @@ class EstateBuilder:
             gcp_firewall_rules=gcp_firewall_rules,
             azure_defender_assessments=azure_defender_assessments,
             azure_policy_assignments=azure_policy_assignments,
+            disk_profiles=tuple(disk_profiles),
         )
 
 

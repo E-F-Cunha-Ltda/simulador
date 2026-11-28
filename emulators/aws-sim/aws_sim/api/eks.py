@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
+from aws_sim import scope
 from aws_sim.projections import eks, sts
 
 router = APIRouter()
@@ -120,7 +121,7 @@ async def describe_nodegroup(request: Request, name: str, nodegroup_name: str) -
         return _not_found(name)
     if nodegroup_name not in eks.node_groups(estate, name, _account(request)):
         return _child_not_found("node group", nodegroup_name)
-    return {"nodegroup": read_api.nodegroup_record(cluster)}
+    return {"nodegroup": read_api.nodegroup_record(cluster, scope.segment_by_resource(estate).get(cluster.identity.uuid))}
 
 
 @router.get("/clusters/{name}/addons/{addon_name}")

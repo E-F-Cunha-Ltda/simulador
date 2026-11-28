@@ -31,6 +31,12 @@ class Commitment:
     name: str  # display name; carries the FinOps ``[SYNTH] `` marker
     quantity: Decimal  # metered amount the commitment covers, in ``unit``
     unit: str  # the unit ``quantity`` is expressed in (FOCUS CommitmentDiscountUnit)
+    #: AWS only: the Savings Plans API ``savingsPlanType`` (``Compute`` | ``EC2Instance`` |
+    #: ``SageMaker`` | ``Database``). ``Compute`` is the one the estate's plan IS: a spend
+    #: commitment (``committed_amount`` per hour) that covers every compute-hour line of the
+    #: account, with no instance family and no region -- the two members an ``EC2Instance``
+    #: plan must name. ``None`` for the other providers and for kinds that are not a plan.
+    plan_type: str | None = None
 
 
 @dataclass(slots=True, frozen=True)

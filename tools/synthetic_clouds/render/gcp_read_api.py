@@ -112,11 +112,13 @@ class GcpComputeDisksAggregatedListRenderer(_ProjectDocumentRenderer):
     top_scope = "aggregated-list"
     item_scope = "disk"
     top_projected = frozenset({"kind", "items", "nextPageToken"})
-    item_projected = frozenset({"kind", "name", "type", "status", "labels"})
+    item_projected = frozenset({"kind", "name", "type", "status", "labels", "sizeGb", "users"})
     endpoint = "GET https://compute.googleapis.com/compute/v1/projects/{project}/aggregated/disks"
     derivations = [
         {"field": "status", "reason": "o estado so fatura disco que existe; READY e a leitura do enum documentado para disco faturado (o estado nao modela estados intermediarios)."},
-        {"field": "type", "reason": "SKU gcp-pd-ssd -> diskTypes/pd-ssd, mapa fechado do catalogo do gerador; a zona e derivada da regiao + letra estavel do uuid."},
+        {"field": "type", "reason": "SKU gcp-pd-ssd -> diskTypes/pd-ssd, mapa fechado do catalogo do gerador; a zona e derivada da regiao + letra estavel do uuid, e e a da instancia quando o disco esta anexado (um disco so anexa dentro da propria zona)."},
+        {"field": "sizeGb", "reason": "a capacidade do DiskProfile do estado (catalogo 20/100/500 GiB escolhido pelo hash do uuid do disco); escrita como string, o formato int64 do discovery."},
+        {"field": "users", "reason": "a instancia do DiskProfile, na forma projects/<projeto>/zones/<zona>/instances/<nome> que a pagina documenta; ausente num disco que o perfil afirma desanexado."},
     ]
 
     def _document(self, estate: CanonicalEstate, project: str) -> dict[str, Any]:

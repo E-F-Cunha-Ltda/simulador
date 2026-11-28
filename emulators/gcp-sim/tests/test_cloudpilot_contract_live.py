@@ -59,7 +59,7 @@ def _logging(client: Any) -> dict[str, Any]:
 _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
-    (Contract("gcp-compute-disks", "value", ("name", "status", "type"), absent=("sizeGb", "users"), pins=("size_gb", "users")), _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")),
+    (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb"), pins=("size_gb", "users")), _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")),
     (Contract("gcp-compute-addresses", "value", empty=True, pins=("aggregated_list",)), _aggregated("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
     (Contract("gcp-compute-global-addresses", "items", empty=True, pins=("GlobalAddresses",)), _get("/compute/v1/projects/{p}/global/addresses")),
     (Contract("gcp-sqladmin", "items", ("name", "state", "region"), absent=("databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),

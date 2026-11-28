@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from tools.synthetic_clouds.model.attachment import DiskProfile
 from tools.synthetic_clouds.model.audit import AwsAuditPosture, AwsVpcFlowLog
 from tools.synthetic_clouds.model.azure import AzurePolicyAssignment
 from tools.synthetic_clouds.model.billing import (
@@ -135,6 +136,11 @@ class CanonicalEstate:
     # situacao que a propria pagina exemplifica com a causa ``OffByPolicy``. Ver
     # ``model/azure.py::AzurePolicyAssignment``.
     azure_policy_assignments: tuple[AzurePolicyAssignment, ...] = ()
+    # O ANEXO de disco: a capacidade e a instancia de cada disco que tem instancia candidata.
+    # Entram por ultimo e com default pela razao dos campos acima -- o consumidor le a relacao
+    # como valor (volume sem "Attachments" = ocioso), e o estado nao a carregava. Ver
+    # "model/attachment.py".
+    disk_profiles: tuple[DiskProfile, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

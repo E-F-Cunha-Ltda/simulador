@@ -145,6 +145,33 @@ def test_compute_virtual_machines_serve_the_row_the_collector_reads(api_client) 
         assert row["properties"]["provisioningState"] == "Succeeded"
 
 
+def test_compute_virtual_machines_carry_the_instance_view_only_for_status_only(api_client) -> None:
+    """``statusOnly=true`` is how ``List All`` returns the power state (states-billing page)."""
+    client, app = api_client
+    plain = client.get(f"{_VM_PATH}?api-version={_VM_VERSION}").json()["value"]
+    assert all("instanceView" not in row["properties"] for row in plain)
+    rows = client.get(f"{_VM_PATH}?api-version={_VM_VERSION}&statusOnly=true").json()["value"]
+    assert rows
+    estate = app.state.estate
+    profiled = {p.resource_uuid for p in estate.instance_profiles}
+    vms = [r for r in estate.resources if r.resource_type == "virtual_machine"]
+    with_profile = sum(r.identity.uuid in profiled for r in vms)
+    assert 0 < with_profile <= len(vms)
+    seen = set()
+    viewed = 0
+    for row in rows:
+        view = row["properties"].get("instanceView")
+        if view is None:
+            continue  # a VM with no instance profile: the estate states nothing about its power
+        viewed += 1
+        codes = [status["code"] for status in view["statuses"]]
+        assert codes[0] == "ProvisioningState/succeeded"
+        assert codes[1] in {"PowerState/running", "PowerState/stopped"}
+        assert all(status["level"] == "Info" for status in view["statuses"])
+        assert not any("displayStatus" in status for status in view["statuses"])
+        seen.add(codes[1])
+    assert viewed == with_profile, "every VM the estate profiles carries its instance view"
+    assert seen == {"PowerState/running", "PowerState/stopped"}, "both power states are exercised by the estate"
 def test_compute_disks_serve_the_sku_beside_properties(api_client) -> None:
     """A disk's ``sku`` is a top-level block, not a ``properties`` member."""
     client, app = api_client
@@ -158,6 +185,10 @@ def test_compute_disks_serve_the_sku_beside_properties(api_client) -> None:
         assert row["sku"] == {"name": "Premium_LRS", "tier": "Premium"}
         # P10 is the 128 GiB band of Azure's Premium SSD catalogue, read off the SKU.
         assert row["properties"]["diskSizeGB"] == 128
+        # The estate cannot say which VM a disk is on (disks and VMs sit in different regions of
+        # every subscription), so neither the state nor the owner is asserted.
+        assert "diskState" not in row["properties"]
+        assert "managedBy" not in row["properties"]
 
 
 def test_compute_matches_the_estate_row_for_row(api_client) -> None:

@@ -105,10 +105,33 @@ def test_disk_zone_scope_matches_the_type_url_and_stays_in_region(delivered: Pat
                 assert disk["status"] == "READY"
 
 
+def test_disk_capacity_and_users_come_from_the_disk_profile(delivered: Path, estate: CanonicalEstate) -> None:
+    """``sizeGb`` and ``users`` are the estate's ``DiskProfile``; an attached disk sits in its instance's zone."""
+    by_name = {(r.parent_scope_id, r.resource_name): r for r in api.resources_of(estate, api.DISK)}
+    profiles = {p.resource_uuid: p for p in estate.disk_profiles}
+    instances = {r.identity.uuid: r for r in api.resources_of(estate, "compute_instance")}
+    attached = unattached = 0
+    for project, document in _documents(delivered, mod.GcpComputeDisksAggregatedListRenderer).items():
+        for key, scoped in document["items"].items():
+            zone = key.split("/", 1)[1]
+            for disk in scoped["disks"]:
+                profile = profiles[by_name[(project, disk["name"])].identity.uuid]
+                assert disk["sizeGb"] == str(profile.size_gb)
+                if profile.instance_uuid is None:
+                    unattached += 1
+                    assert "users" not in disk
+                    continue
+                attached += 1
+                instance = instances[profile.instance_uuid]
+                assert disk["users"] == [f"projects/{project}/zones/{zone}/instances/{instance.resource_name}"]
+                assert zone == api.zone_of(instance)
+    assert attached and unattached
+
+
 def test_members_the_estate_lacks_are_absent(delivered: Path) -> None:
     for document in _documents(delivered, mod.GcpComputeDisksAggregatedListRenderer).values():
         for disk in _items("compute-disks-aggregated-list", document):
-            assert not {"sizeGb", "users", "selfLink", "id", "zone", "creationTimestamp"} & set(disk)
+            assert not {"selfLink", "id", "zone", "creationTimestamp"} & set(disk)
     for document in _documents(delivered, mod.GcpSqladminInstancesListRenderer).values():
         for inst in _items("sqladmin-instances-list", document):
             assert not {"databaseVersion", "settings", "selfLink"} & set(inst)

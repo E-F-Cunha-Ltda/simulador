@@ -82,6 +82,15 @@
           "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
           "status": "verified",
           "scope": "savings-plan"
+        },
+        {
+          "name": "savingsPlanType",
+          "type": "string",
+          "required": false,
+          "description": "O tipo do plano. Valores: Compute | EC2Instance | SageMaker | Database.",
+          "source_url": "https://docs.aws.amazon.com/savingsplans/latest/APIReference/API_SavingsPlan.html",
+          "status": "verified",
+          "scope": "savings-plan"
         }
       ]
     }
@@ -129,11 +138,6 @@
     },
     {
       "field": "returnableUntil",
-      "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
-      "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
-    },
-    {
-      "field": "savingsPlanType",
       "reason": "O modelo canonico (Commitment) so tem identidade, escopo, periodo da janela simulada, committed_amount placeholder, status Used/Unused, nome, quantidade e unidade; este atributo nao tem fonte.",
       "reason_en": "The canonical model (Commitment) only has identity, scope, the simulated window period, a placeholder committed_amount, Used/Unused status, name, quantity and unit; this attribute has no source."
     },

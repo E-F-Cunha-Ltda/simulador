@@ -73,6 +73,15 @@
           "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
           "status": "verified",
           "scope": "nodegroup"
+        },
+        {
+          "name": "subnets",
+          "type": "array of strings",
+          "required": false,
+          "description": "As sub-redes especificadas para o Auto Scaling group associado ao node group.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
         }
       ]
     }
@@ -155,11 +164,6 @@
     },
     {
       "field": "scalingConfig",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "subnets",
       "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
       "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
     },

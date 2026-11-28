@@ -122,6 +122,11 @@ def test_nodegroup_and_addons_cover_every_cluster(estate: CanonicalEstate, deliv
     assert len(ngs) == len(clusters)
     assert len(addons) == len(clusters) * len(api.EKS_DEFAULT_ADDONS)
     assert {a["addonName"] for a in addons} == set(api.EKS_DEFAULT_ADDONS)
+    # ``subnets`` is the subnet of the cluster's own network segment (the estate's relation).
+    segments = api.segments_by_resource(estate)
+    for cluster, ng in zip(clusters, ngs, strict=True):
+        assert ng["subnets"] == [segments[cluster.identity.uuid].subnet_id]
+        assert ng["subnets"][0].startswith("subnet-")
 
 
 def test_savings_plan_arn_matches_the_documented_pattern(estate: CanonicalEstate, delivered: Path) -> None:
@@ -139,6 +144,8 @@ def test_savings_plan_arn_matches_the_documented_pattern(estate: CanonicalEstate
         assert pattern.match(record["savingsPlanArn"]), record
         assert record["state"] == "active"
         assert record["currency"] == "USD"
+        # Compute: a spend commitment with no family and no region (``Commitment.plan_type``).
+        assert record["savingsPlanType"] == "Compute"
 
 
 def test_location_constraint_is_null_only_for_us_east_1(estate: CanonicalEstate, delivered: Path) -> None:
