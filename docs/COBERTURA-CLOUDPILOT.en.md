@@ -8,7 +8,7 @@
 
 <!-- forms: strict=31 broad=153 generated=60 -->
 
-Reads inventoried: **133** = **91 covered**, **34 partial**, **2 missing**, **6 not-needed**.
+Reads inventoried: **133** = **92 covered**, **35 partial**, **0 missing**, **6 not-needed**.
 
 * `covered`: the Simulador has a route or surface, a Simulador-side fidelity test **and** a passing consumer-contract test (`contract_test`): real CloudPilot code (`parser.py`, `schemas/cur_ingestion.py`, `s3_reader.py`) or a pinned fixture with `file:line` and a drift test.
 * `partial`: route and contract test exist, but the consumer reads fields the Simulador does not publish (`absent`) or the answer is the correct empty envelope because the estate has no source (`empty`). The note says which and why; nothing is invented.

@@ -8,7 +8,7 @@
 
 <!-- forms: strict=31 broad=153 generated=60 -->
 
-Leituras inventariadas: **133** = **91 covered**, **34 partial**, **2 missing**, **6 not-needed**.
+Leituras inventariadas: **133** = **92 covered**, **35 partial**, **0 missing**, **6 not-needed**.
 
 * `covered`: ha rota ou superficie no Simulador, um teste de fidelidade do lado do Simulador **e** um teste de contrato do consumidor (`contract_test`) que passa: codigo real do CloudPilot (`parser.py`, `schemas/cur_ingestion.py`, `s3_reader.py`) ou fixture pinada com `arquivo:linha` e teste de deriva.
 * `partial`: ha rota e teste de contrato, mas o consumidor le campos que o Simulador nao publica (`absent`) ou a resposta e o envelope vazio correto porque o estate nao tem a fonte (`empty`). A nota diz qual e por que; nada e inventado.
