@@ -32,7 +32,7 @@ The repository has three parts:
 | **READY** surfaces | **49** | `fidelity --ready` → `PRONTO: 49`, exit 0 |
 | Blocked by the documentation | **0** | `fidelity --matrix` → `bloqueado=0` |
 | Missing | **0** | `fidelity --matrix` → `falta=0` |
-| **Where each surface goes** | **15 published · 34 live routes · 0 delivery gaps · 0 out of stack** | `fidelity --destinations` |
+| **Where each surface goes** | **11 published · 5 on demand (`--include-opt-in`) · 44 live routes · 0 delivery gaps · 0 out of stack** | `fidelity --destinations` |
 | **Where the CONSUMER reads** | **20 by live API · 5 by published artifact · 24 with no declared read** | `fidelity --consumers` |
 | Fidelity score | **100.00 %** — 343 units, 343 passed, 0 failed, 0 skipped | `fidelity --scores` (the AWS Emulator format) |
 | Invented column (any provider) | **0** | `fidelity --audit aws` → `com coluna inventada=0` |

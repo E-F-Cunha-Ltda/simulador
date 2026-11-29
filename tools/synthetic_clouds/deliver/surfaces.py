@@ -69,6 +69,10 @@ class SurfaceDelivery:
     #: day only costs time. It stays rendered, proved and deliverable on demand
     #: (``--include-opt-in``). The spec ``delivery`` block is NOT changed: it states
     #: where the PROVIDER delivers, not this project's cadence.
+    #: Five other sem leitura artifact surfaces (BCM CUR 2.0, GCP pricing,
+    #: asset inventory, SCC findings, Azure cost-details) STAY daily on purpose:
+    #: measured at ~0.15 s together, the cost does not justify the exclusion,
+    #: and their tables/exports are what HML screens would read next.
     opt_in: bool = False
     #: ``True`` when the upload order is part of the contract (the BCM reader
     #: takes the newest ``LastModified`` of a period), so the objects go up

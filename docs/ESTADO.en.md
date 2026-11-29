@@ -145,7 +145,7 @@ the format the AWS Emulator publishes (`scores.json.gz`, envelope
 | Measure | Value |
 |---|---|
 | Fidelity score | **100.00 %** — 343 units, 343 passed, 0 failed, 0 skipped |
-| Where each surface reaches | 15 published · 34 live routes · **0 delivery gaps** · 0 outside the stack · 0 blocked |
+| Where each surface reaches | 11 published · 5 on demand (`--include-opt-in`) · 44 live routes · **0 delivery gaps** · 0 outside the stack · 0 blocked |
 | What the **consumer** reads | **20 call the live API · 5 read the published artifact · 24 with no declared read · 0 not emulated yet** — 49 surfaces |
 
 **Before the delivery execution (measured on 2026-11-27, before they were closed):**
