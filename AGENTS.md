@@ -98,7 +98,7 @@ determinística e sobrescreve. No BigQuery o `insertAll` é *append-only*, e por
 a entrega vai inserir são **apagadas antes**, **pela chave que as nomeia**.
 
 **A chave que nomeia a linha não é a coluna que carrega o dia.** Medido contra um BigQuery emulator
-vivo (podman, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27): a primeira implementação apagava pela
+vivo (docker/Kiri, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27): a primeira implementação apagava pela
 coluna do dia e inseria todas as linhas, e a **segunda execução duplicou a tabela** (10 → 20 linhas)
 sem que o `insertAll` reclamasse. Cada superfície declara as duas coisas:
 
@@ -155,7 +155,7 @@ envelope na tabela seria publicar uma forma que o provedor não documenta para e
 
 O `Put Blob` do Azurite é assinado com **SharedKey**, e a forma da assinatura tem três detalhes
 que, cada um errado, dão **403** (ou **400**), e que a documentação não resolve sozinha. Todos
-foram medidos contra um Azurite **a correr** (`podman run … mcr.microsoft.com/azure-storage/azurite`),
+foram medidos contra um Azurite **a correr** (`docker run … mcr.microsoft.com/azure-storage/azurite`),
 e o `--debug` do emulador — que regista a `StringToSign` que calculou — é o que fecha a dúvida:
 
 * **A chave da conta é descodificada de base64.** O HMAC assina os **bytes crus** da chave; assinar
@@ -178,16 +178,16 @@ segunda codificação assinaria uma cadeia diferente da que o emulador verifica.
 
 ```powershell
 # Blob Storage (Azure) -- 10100
-podman run -d --name azurite-f1 -p 10100:10000 mcr.microsoft.com/azure-storage/azurite `
+docker run -d --name azurite-f1 -p 10100:10000 mcr.microsoft.com/azure-storage/azurite `
   azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --skipApiVersionCheck
 
 # S3 (AWS) -- 10101
-podman run -d --name s3mock-f1 -p 10101:9090 `
+docker run -d --name s3mock-f1 -p 10101:9090 `
   -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=synthetic-focus12-daily-full `
   docker.io/adobe/s3mock:latest
 
 # BigQuery (GCP) -- 10102
-podman run -d --name bq-f1 -p 10102:9050 -e PROJECTS=test-proj -e DATA_DIR=/data `
+docker run -d --name bq-f1 -p 10102:9050 -e PROJECTS=test-proj -e DATA_DIR=/data `
   ghcr.io/jjviscomi/bqemulator:latest
 ```
 

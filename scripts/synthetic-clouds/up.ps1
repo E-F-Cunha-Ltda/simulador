@@ -8,7 +8,7 @@
   merging them is what the phase decisions deliberately avoided (A0.9 decision 2) -- and
   this script only sequences the three bring-ups.
 
-    * Azure  -- podman compose -f compose.yaml up -d  (Azurite + azure-sim)
+    * Azure  -- docker compose -f compose.yaml up -d  (Azurite + azure-sim)
     * GCP    -- scripts/synthetic-clouds/gcp-up.ps1   (emulator + fixture provisioning)
     * AWS    -- scripts/synthetic-clouds/aws-up.ps1   (MinIO + aws-sim + artefact upload)
 
@@ -41,7 +41,7 @@ $ComposeProject = if ($env:SYNTHCLOUDS_PROJECT) { $env:SYNTHCLOUDS_PROJECT } els
 $skipped = @($Skip.Split(",") | Where-Object { $_ -ne "" } | ForEach-Object { $_.Trim().ToLower() })
 
 $Plan = @(
-    "azure: podman compose -p $ComposeProject -f $AzureCompose up -d",
+    "azure: docker compose -p $ComposeProject -f $AzureCompose up -d",
     "gcp  : $ScriptDir\gcp-up.ps1",
     "aws  : $ScriptDir\aws-up.ps1"
 )
@@ -62,7 +62,7 @@ function Invoke-Plane([string]$Name, [scriptblock]$Block) {
     if ($LASTEXITCODE -ne 0) { $script:failures += "$Name (exit $LASTEXITCODE)" }
 }
 
-Invoke-Plane "azure" { podman compose -p $ComposeProject -f $AzureCompose up -d }
+Invoke-Plane "azure" { docker compose -p $ComposeProject -f $AzureCompose up -d }
 Invoke-Plane "gcp" { & (Join-Path $ScriptDir "gcp-up.ps1") }
 Invoke-Plane "aws" { & (Join-Path $ScriptDir "aws-up.ps1") }
 

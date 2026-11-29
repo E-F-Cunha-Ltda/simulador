@@ -5,7 +5,7 @@ with ``api-version=2026-03-01``; the service accepted only ``2025-05-01`` and
 answered ``InvalidApiVersion``, which failed the CloudPilot Azure security
 check. The versions are read off the installed client, not guessed:
 
-    podman exec cloudpilot_backend python -c "
+    docker exec cloudpilot_backend python -c "
     import inspect
     from azure.mgmt.network.operations import _operations as op
     src = inspect.getsource(op)

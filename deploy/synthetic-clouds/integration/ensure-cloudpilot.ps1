@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Re-applies the operational steps that do NOT survive a restart/recreate:
-      1. podman machine up; emulator containers running (azure, gcp, aws and
+      1. Docker engine up; emulator containers running (azure, gcp, aws and
          the k8s-sim, which is created from compose.k8s.yaml when missing)
       2. DNS aliases on the CloudPilot bridge (management/login on azure-sim,
          GCP/AWS hostnames AND the Kubernetes plane's own name on the TLS
@@ -127,17 +127,19 @@ function Add-Problem {
     Write-Log 'FAIL' $Message
 }
 
-function Test-Podman {
-    & podman info *> $null
+function Test-Docker {
+    # The local engine is Kiri (WSL2), reached over the Docker Engine API. It
+    # has no "machine" to start -- it lives in a WSL2 distribution the host
+    # keeps alive -- so this is only a readiness wait.
+    & docker info *> $null
     if ($LASTEXITCODE -ne 0) {
-        Write-Log 'WARN' 'podman machine is not responding; trying to start it'
-        & podman machine start *> $null
+        Write-Log 'WARN' 'docker engine is not responding; waiting for it'
         for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 3
-            & podman info *> $null
+            & docker info *> $null
             if ($LASTEXITCODE -eq 0) { return $true }
         }
-        Add-Problem 'podman machine did not become ready'
+        Add-Problem 'docker engine did not become ready'
         return $false
     }
     return $true
@@ -145,13 +147,15 @@ function Test-Podman {
 
 function Test-ContainerExists {
     param([string]$Name)
-    & podman container exists $Name 2>$null
+    # Docker has no `container exists`: `docker container inspect` answers the
+    # same question, exit 0 when the container is there.
+    & docker container inspect $Name *> $null
     return ($LASTEXITCODE -eq 0)
 }
 
 function Test-ContainerRunning {
     param([string]$Name)
-    $state = (& podman inspect $Name --format '{{.State.Status}}' 2>$null)
+    $state = (& docker inspect $Name --format '{{.State.Status}}' 2>$null)
     return ($LASTEXITCODE -eq 0 -and "$state".Trim() -eq 'running')
 }
 
@@ -159,7 +163,7 @@ function Wait-Healthy {
     param([string]$Name, [int]$TimeoutSeconds = 300)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        $health = (& podman inspect $Name --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' 2>$null)
+        $health = (& docker inspect $Name --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' 2>$null)
         $value = "$health".Trim()
         if ($value -in @('healthy', 'running')) { return $true }
         Start-Sleep -Seconds 5
@@ -172,7 +176,7 @@ function Start-Container {
     if (-not (Test-ContainerExists $Name)) { return $false }
     if (-not (Test-ContainerRunning $Name)) {
         Write-Log 'INFO' "starting container $Name"
-        & podman start $Name *> $null
+        & docker start $Name *> $null
     }
     return (Wait-Healthy $Name)
 }
@@ -206,7 +210,7 @@ function Ensure-K8sSimContainer {
     try {
         Push-Location $DeployDir
         try {
-            $raw = (& podman compose -f $K8sSimCompose up -d --no-deps --no-build k8s-sim 2>&1 | Out-String)
+            $raw = (& docker compose -f $K8sSimCompose up -d --no-deps --no-build k8s-sim 2>&1 | Out-String)
             $code = $LASTEXITCODE
         } finally { Pop-Location }
     } finally { $ErrorActionPreference = $previousPreference }
@@ -214,7 +218,7 @@ function Ensure-K8sSimContainer {
         if ($line.Trim()) { Write-Log 'INFO' "compose: $line" }
     }
     if ($code -ne 0) {
-        Add-Problem "podman compose -f $K8sSimCompose up failed (exit $code)"
+        Add-Problem "docker compose -f $K8sSimCompose up failed (exit $code)"
         return
     }
     if (-not (Wait-Healthy $K8sSim 300)) { Add-Problem 'k8s-sim was not created healthy' }
@@ -232,7 +236,7 @@ function Ensure-NetworkAliases {
         uses that to know whether the upstream of a proxy may have moved.
     #>
     param([string]$Container, [string]$Network, [string[]]$Aliases)
-    $raw = (& podman inspect $Container --format '{{json .NetworkSettings.Networks}}' 2>$null)
+    $raw = (& docker inspect $Container --format '{{json .NetworkSettings.Networks}}' 2>$null)
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($raw)) {
         Add-Problem "cannot inspect networks of $Container"
         return $false
@@ -245,9 +249,9 @@ function Ensure-NetworkAliases {
         $args.Add('network'); $args.Add('connect')
         foreach ($alias in $Aliases) { $args.Add('--alias'); $args.Add($alias) }
         $args.Add($Network); $args.Add($Container)
-        & podman @args *> $null
+        & docker @args *> $null
         if ($LASTEXITCODE -ne 0) {
-            Add-Problem "podman network connect failed for $Container"
+            Add-Problem "docker network connect failed for $Container"
             return $false
         }
         return $true
@@ -261,14 +265,14 @@ function Ensure-NetworkAliases {
     }
 
     Write-Log 'INFO' "$Container missing aliases ($($missing -join ', ')); reconnecting"
-    & podman network disconnect $Network $Container *> $null
+    & docker network disconnect $Network $Container *> $null
     $args = [System.Collections.Generic.List[string]]::new()
     $args.Add('network'); $args.Add('connect')
     foreach ($alias in $Aliases) { $args.Add('--alias'); $args.Add($alias) }
     $args.Add($Network); $args.Add($Container)
-    & podman @args *> $null
+    & docker @args *> $null
     if ($LASTEXITCODE -ne 0) {
-        Add-Problem "podman network reconnect failed for $Container"
+        Add-Problem "docker network reconnect failed for $Container"
         return $false
     }
     Write-Log 'INFO' "$Container reconnected with aliases"
@@ -309,7 +313,7 @@ function Sync-FrontUpstream {
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $raw = (& podman exec $TlsFront nginx -s reload 2>&1 | Out-String)
+        $raw = (& docker exec $TlsFront nginx -s reload 2>&1 | Out-String)
         $code = $LASTEXITCODE
     } finally { $ErrorActionPreference = $previousPreference }
 
@@ -386,7 +390,7 @@ print("PLANES:" + json.dumps(out))
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $raw = ($probe | & podman exec -i cloudpilot_backend python - 2>&1)
+        $raw = ($probe | & docker exec -i cloudpilot_backend python - 2>&1)
     } finally { $ErrorActionPreference = $previousPreference }
     $line = $raw | Where-Object { "$_".StartsWith('PLANES:') } | Select-Object -Last 1
     if (-not $line) {
@@ -471,7 +475,7 @@ for scheme, base in (("https", HTTPS_BASE), ("http", HTTP_BASE)):
             out[scheme][route] = {"status": None, "error": repr(exc)}
 print("K8SSIM:" + json.dumps(out))
 '@
-    $raw = ($probe | & podman exec -i cloudpilot_backend python - 2>&1)
+    $raw = ($probe | & docker exec -i cloudpilot_backend python - 2>&1)
     $line = $raw | Where-Object { "$_".StartsWith('K8SSIM:') } | Select-Object -Last 1
     if (-not $line) {
         Add-Problem "k8s-sim probe did not return a result: $($raw | Select-Object -Last 3)"
@@ -585,13 +589,13 @@ function Repair-CaBundle {
         return $false
     }
     Write-Log 'INFO' "rebuilding CA bundle at $CaBundle from backend certifi + local CA"
-    $certifi = (& podman exec cloudpilot_backend python -c "import certifi; print(certifi.where())" 2>$null).Trim()
+    $certifi = (& docker exec cloudpilot_backend python -c "import certifi; print(certifi.where())" 2>$null).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $certifi) {
         Add-Problem 'could not resolve certifi bundle inside cloudpilot_backend'
         return $false
     }
     $tmp = Join-Path $env:TEMP ("cp-ca-bundle-{0}.pem" -f ([guid]::NewGuid().ToString('N')))
-    & podman exec cloudpilot_backend cat $certifi | Set-Content -Path $tmp -Encoding ascii
+    & docker exec cloudpilot_backend cat $certifi | Set-Content -Path $tmp -Encoding ascii
     Add-Content -Path $tmp -Value $caPem -Encoding ascii
     $targetDir = Split-Path -Parent $CaBundle
     if (-not (Test-Path $targetDir)) { New-Item -ItemType Directory -Force $targetDir | Out-Null }
@@ -614,9 +618,9 @@ function Test-CloudPilotTrust {
             Write-Log 'WARN' "$service is not running; trust check skipped"
             continue
         }
-        $envList = (& podman inspect $service --format '{{json .Config.Env}}' 2>$null | ConvertFrom-Json)
+        $envList = (& docker inspect $service --format '{{json .Config.Env}}' 2>$null | ConvertFrom-Json)
         $hasEnv = ($envList -contains 'REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem')
-        & podman exec $service sh -c 'test -f /certs/ca-bundle.pem' *> $null
+        & docker exec $service sh -c 'test -f /certs/ca-bundle.pem' *> $null
         $hasMount = ($LASTEXITCODE -eq 0)
         if ($hasEnv -and $hasMount) {
             $ok++
@@ -718,7 +722,7 @@ for _ in range(8):
     time.sleep(8)
 print("SMOKE:" + json.dumps(out))
 '@
-    $raw = ($python | & podman exec -i cloudpilot_backend python - 2>&1)
+    $raw = ($python | & docker exec -i cloudpilot_backend python - 2>&1)
     $line = $raw | Where-Object { $_ -like 'SMOKE:*' } | Select-Object -Last 1
     if (-not $line) {
         Add-Problem "smoke did not return a result: $($raw | Select-Object -Last 3)"
@@ -742,7 +746,7 @@ print("SMOKE:" + json.dumps(out))
 
 # ── main ────────────────────────────────────────────────────────────────────
 Write-Log 'INFO' '=== ensure CloudPilot <-> simulator integration ==='
-if (-not (Test-Podman)) { exit 2 }
+if (-not (Test-Docker)) { exit 2 }
 
 # 1/2. emulators up
 if (Test-ContainerExists $AzureSim) {
@@ -752,7 +756,7 @@ if (Test-ContainerExists $AzureSim) {
     Write-Log 'INFO' 'azure-sim container missing; creating from compose'
     Push-Location $DeployDir
     try {
-        & podman compose -f compose.yaml up -d --no-deps --no-build azure-sim *> $null
+        & docker compose -f compose.yaml up -d --no-deps --no-build azure-sim *> $null
     } finally { Pop-Location }
     if (-not (Wait-Healthy $AzureSim 300)) { Add-Problem 'azure-sim was not created healthy' }
 }
@@ -769,7 +773,7 @@ if (Test-ContainerExists $TlsFront) {
     Write-Log 'INFO' 'tls-front container missing; creating from compose'
     Push-Location $DeployDir
     try {
-        & podman compose -f compose.tls-front.yaml up -d *> $null
+        & docker compose -f compose.tls-front.yaml up -d *> $null
     } finally { Pop-Location }
     if (-not (Wait-Healthy $TlsFront 120)) { Add-Problem 'tls-front was not created healthy' }
 }

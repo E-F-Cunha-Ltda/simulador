@@ -1,6 +1,6 @@
 # compose.gcp.yaml -- GCP side of the synthetic-clouds simulator (Phase 3).
 #
-# Podman-compatible (podman compose / podman-compose). GCP services live in THIS
+# Docker compose. GCP services live in THIS
 # file (not a shared compose) so Phase 2's azure-sim additions cannot collide on
 # merge; a later integration step merges azure + gcp compose.
 #
@@ -15,7 +15,7 @@
 #     (python -m gcp_sim.provision).
 #   * NO Windows drive bind-mount (the spike's statfs ... input/output error):
 #     all state lives in NAMED VOLUMES; rendered scripts/fixtures arrive via
-#     `podman cp` from scripts/synthetic-clouds/gcp-up.ps1, never a drive mount.
+#     `docker cp` from scripts/synthetic-clouds/gcp-up.ps1, never a drive mount.
 services:
   bigquery-emulator:
     # bqemulator (DuckDB + SQLGlot) instead of goccy: goccy creates the
@@ -63,7 +63,7 @@ services:
       bigquery-emulator:
         condition: service_healthy
     volumes:
-      # Rendered DDL/INSERT scripts land here via `podman cp` (gcp-up.ps1), never
+      # Rendered DDL/INSERT scripts land here via `docker cp` (gcp-up.ps1), never
       # a drive bind-mount.
       - "gcp_provision:/provision"
     networks:
@@ -91,10 +91,10 @@ services:
       - "${GCP_SIM_GRPC_PORT:-8087}:8087"
     environment:
       # gcp-up.ps1 copies the rendered `gcp_rest_fixtures/` dir into the volume via
-      # `podman cp`, so the JSON files live under /fixtures/gcp_rest_fixtures/.
+      # `docker cp`, so the JSON files live under /fixtures/gcp_rest_fixtures/.
       - "GCP_SIM_FIXTURES_DIR=/fixtures/gcp_rest_fixtures"
     volumes:
-      # Rendered REST fixtures land here via `podman cp` (gcp-up.ps1).
+      # Rendered REST fixtures land here via `docker cp` (gcp-up.ps1).
       - "gcp_sim_fixtures:/fixtures"
     networks:
       synthclouds_gcp:
@@ -119,7 +119,7 @@ networks:
   synthclouds_gcp: {}
 
   # Shared network for the simulators. In this tree it is compose-OWNED (not
-  # `external: true`), so `podman compose up` creates it and the stack comes
+  # `external: true`), so `docker compose up` creates it and the stack comes
   # up standalone -- no other stack has to exist first.
   #
   # The per-service `aliases:` below is what registers the name the clients

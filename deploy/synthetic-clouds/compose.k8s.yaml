@@ -1,14 +1,14 @@
 # compose.k8s.yaml -- Kubernetes side of the synthetic-clouds simulator (S4b2).
 #
-# Podman-compatible. The k8s-sim serves the OpenCost allocation contract
+# Docker compose. The k8s-sim serves the OpenCost allocation contract
 # (/allocation/compute, /clusterInfo, /healthz) -- the wire shape, the sources it
 # was read from and the places this phase narrows it are in
 # docs/k8s-sim-opencost-contract.md.
 #
 # Run from this directory:
-#   podman compose -f compose.k8s.yaml up -d
+#   docker compose -f compose.k8s.yaml up -d
 # Validate the schema without running:
-#   podman compose -f compose.k8s.yaml config
+#   docker compose -f compose.k8s.yaml config
 #
 # The service is self-contained: the synthetic workload is declared in
 # k8s_sim.projections.allocation and the estate's clusters are DATA (the versioned
@@ -44,10 +44,10 @@ services:
       # reads this variable, and so does the compose healthcheck below.
       K8S_SIM_PORT: "8089"
     healthcheck:
-      # SAME probe as the Containerfile's HEALTHCHECK, declared HERE because
-      # `podman build` in the OCI image format discards the image HEALTHCHECK
-      # ("HEALTHCHECK is not supported for OCI image format and will be
-      # ignored") -- a service-level healthcheck is the only one that runs.
+      # SAME probe as the Containerfile's HEALTHCHECK, declared HERE so the
+      # healthcheck the compose runs is visible in the compose file and pinned
+      # to the same command. (Docker keeps the image HEALTHCHECK; the Podman
+      # OCI build used to drop it, which is why the probe was duplicated here.)
       # stdlib urllib, so the slim image needs no curl/wget.
       test: ["CMD", "python", "-c", "import os,urllib.request,sys; p=os.environ.get('K8S_SIM_PORT','8089'); sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{p}/healthz', timeout=3).status==200 else 1)"]
       interval: 30s
@@ -63,7 +63,7 @@ networks:
 
   # Shared network for the simulators, the one the sibling planes compose-owned
   # under the same project. It is declared EXTERNAL here on purpose: compose
-  # would otherwise try to REMOVE it on `down`, and podman refuses ("Resource is
+  # would otherwise try to REMOVE it on `down`, and the runtime refuses ("Resource is
   # still in use") because the azure/gcp/aws planes are attached to it -- the
   # teardown of this plane must not reach the other planes' network.
   synthclouds_net:

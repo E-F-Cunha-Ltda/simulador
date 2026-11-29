@@ -1,21 +1,21 @@
 <#
 .SYNOPSIS
   Bring up the GCP synthetic-clouds plane (Phase 3): generate -> compose up ->
-  podman cp rendered scripts/fixtures -> provision -> gcp-sim.
+  docker cp rendered scripts/fixtures -> provision -> gcp-sim.
 
 .DESCRIPTION
-  Podman-safe sequence (design sec. 6, sec. 9):
+  Docker-safe sequence (design sec. 6, sec. 9):
     1. Run the Phase-1 generator on the HOST, emitting gcp_bigquery_topology/ +
        gcp_rest_fixtures/ under tools/synthetic_clouds/out/.
-    2. podman compose up -d the bigquery-emulator (and build the gcp-sim image).
+    2. docker compose up -d the bigquery-emulator (and build the gcp-sim image).
     3. Wait for emulator health (datasets.list 200).
-    4. podman cp the rendered scripts into the provision volume and the fixtures
+    4. docker cp the rendered scripts into the provision volume and the fixtures
        into the gcp-sim volume -- NEVER a drive bind-mount (the spike's statfs
        input/output error).
     5. Start the provision one-shot, then gcp-sim.
 
   Includes an explicit emulator-ready -> provision -> gcp-sim fallback if the
-  installed `podman compose` shim ignores depends_on.condition: service_healthy.
+  installed `docker compose` ignores depends_on.condition: service_healthy.
 
 .PARAMETER DryRun
   Print the ordered plan without executing anything.
@@ -47,19 +47,19 @@ $GcpProfile  = if ($env:GCP_PROFILE) { $env:GCP_PROFILE } else { "small" }
 # Mirrors aws-up.ps1's AWS_SIM_WINDOW_DAYS -- without it a demo run of this script silently
 # regenerated the topology at the profile's 45-day window and overwrote a wide render.
 $WindowDays  = if ($env:GCP_WINDOW_DAYS) { $env:GCP_WINDOW_DAYS } else { "" }
-# Compose project name (podman -p) + named-volume prefix, from one source. SYNTHCLOUDS_PROJECT
+# Compose project name (docker -p) + named-volume prefix, from one source. SYNTHCLOUDS_PROJECT
 # lets a parallel stack come up without colliding with the fixed-name volumes a running stack
-# owns. The volume names are also hardcoded in the podman cp helper below, so -p alone would
+# owns. The volume names are also hardcoded in the docker cp helper below, so -p alone would
 # not be enough -- both the -p flag and the $ProvVol/$FixVol prefix derive from this variable.
 # Default (no env) stays "synthetic-clouds" -> byte-identical to today's fixed names.
 $ComposeProject = if ($env:SYNTHCLOUDS_PROJECT) { $env:SYNTHCLOUDS_PROJECT } else { "synthetic-clouds" }
 
 $Plan = @(
     "1. python -m tools.synthetic_clouds --seed $Seed --profile $GcpProfile --emit gcp_bigquery_topology,gcp_rest_fixtures --out $OutDir (cwd=$WorktreeRoot)",
-    "2. podman compose -f $ComposeFile up -d --build bigquery-emulator gcp-sim",
+    "2. docker compose -f $ComposeFile up -d --build bigquery-emulator gcp-sim",
     "3. wait for bigquery-emulator health (datasets.list 200)",
-    "4. podman cp <out>/render/gcp_bigquery_topology -> provision volume ; gcp_rest_fixtures -> fixtures volume",
-    "5. podman compose -f $ComposeFile up gcp-bq-provision (one-shot) ; ensure gcp-sim healthy"
+    "4. docker cp <out>/render/gcp_bigquery_topology -> provision volume ; gcp_rest_fixtures -> fixtures volume",
+    "5. docker compose -f $ComposeFile up gcp-bq-provision (one-shot) ; ensure gcp-sim healthy"
 )
 
 if ($DryRun) {
@@ -98,7 +98,7 @@ $TopologyDir = Join-Path $RenderRoot "gcp_bigquery_topology"
 $FixturesDir = Join-Path $RenderRoot "gcp_rest_fixtures"
 
 Invoke-Checked "compose up emulator + gcp-sim (build)" {
-    podman compose -p $ComposeProject -f $ComposeFile up -d --build --force-recreate bigquery-emulator gcp-sim
+    docker compose -p $ComposeProject -f $ComposeFile up -d --build --force-recreate bigquery-emulator gcp-sim
 }
 
 # 3. Wait for emulator health.
@@ -116,20 +116,20 @@ for ($i = 0; $i -lt 40; $i++) {
 if (-not $ready) { throw "bigquery-emulator not healthy at $HealthUrl" }
 Write-Host "==> emulator healthy"
 
-# 4. podman cp rendered artifacts into the provision + fixtures volumes. We create
+# 4. docker cp rendered artifacts into the provision + fixtures volumes. We create
 #    throwaway helper containers bound to the named volumes, cp into them, then rm.
 #    (NEVER a drive bind-mount -- the spike's statfs input/output error.)
 function Copy-IntoVolume([string]$Volume, [string]$SrcDir) {
     $helper = "synthclouds-helper-$([guid]::NewGuid().ToString('N').Substring(0,8))"
     Invoke-Checked "create helper for $Volume" {
-        podman create --name $helper -v "${Volume}:/vol" docker.io/library/busybox:latest sh -c "true"
+        docker create --name $helper -v "${Volume}:/vol" docker.io/library/busybox:latest sh -c "true"
     }
     try {
-        Invoke-Checked "podman cp into $Volume" {
-            podman cp "$SrcDir" "${helper}:/vol/"
+        Invoke-Checked "docker cp into $Volume" {
+            docker cp "$SrcDir" "${helper}:/vol/"
         }
     } finally {
-        podman rm -f $helper | Out-Null
+        docker rm -f $helper | Out-Null
     }
 }
 
@@ -140,13 +140,13 @@ Copy-IntoVolume $FixVol  $FixturesDir
 
 # gcp-sim loads fixtures at boot; restart so it picks up the just-copied fixtures.
 Invoke-Checked "restart gcp-sim to load fixtures" {
-    podman compose -p $ComposeProject -f $ComposeFile restart gcp-sim
+    docker compose -p $ComposeProject -f $ComposeFile restart gcp-sim
 }
 
 # 5. Run the provision one-shot (DDL + INSERT over the emulator REST endpoint).
 #    --build so the provision image picks up the current gcp_sim.provision code.
 Invoke-Checked "run provisioner (one-shot)" {
-    podman compose -p $ComposeProject -f $ComposeFile up --build --no-deps gcp-bq-provision
+    docker compose -p $ComposeProject -f $ComposeFile up --build --no-deps gcp-bq-provision
 }
 
 $SimPort = if ($env:GCP_SIM_PORT) { $env:GCP_SIM_PORT } else { "8085" }

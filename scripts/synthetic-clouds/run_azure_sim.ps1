@@ -1,18 +1,18 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Build and start the synthetic-clouds azure-sim stack via Podman compose.
+    Build and start the synthetic-clouds azure-sim stack via Docker compose.
 
 .DESCRIPTION
-    Wraps `podman compose` for deploy/synthetic-clouds/compose.yaml:
+    Wraps `docker compose` for deploy/synthetic-clouds/compose.yaml:
       - builds the azure-sim image (build context = worktree root),
       - starts azurite + azure-sim with named volumes (NO C:\Projetos\ bind mounts, §6.4),
       - optionally tears the stack down first.
 
-    Supports -WhatIf (via SupportsShouldProcess): every podman invocation is
+    Supports -WhatIf (via SupportsShouldProcess): every docker invocation is
     gated by $PSCmdlet.ShouldProcess, so `-WhatIf` prints the planned commands
     and executes nothing. The script also parses and runs end-to-end under
-    `pwsh -NoProfile -File ... -WhatIf` without podman installed.
+    `pwsh -NoProfile -File ... -WhatIf` without Docker installed.
 
 .PARAMETER Detached
     Start detached (-d). Default: on. Use -Detached:$false to stream logs.
@@ -56,26 +56,22 @@ if (-not (Test-Path $ComposeFile)) {
     throw "compose file not found: $ComposeFile"
 }
 
-# Prefer `podman compose`; fall back to `podman-compose`. Detection is best-effort
-# and never fatal under -WhatIf (dry mode does not execute podman).
-$podman = Get-Command podman -ErrorAction SilentlyContinue
-$podmanCompose = Get-Command podman-compose -ErrorAction SilentlyContinue
+# Prefer `docker compose`; Docker is the only container runtime on this host (the
+# Kiri engine in WSL2 speaks the Docker Engine API). Detection is best-effort
+# and never fatal under -WhatIf (dry mode does not execute docker).
+$docker = Get-Command docker -ErrorAction SilentlyContinue
 
 function Invoke-Compose {
     param([string[]]$ComposeArgs)
 
-    $display = "podman compose -f `"$ComposeFile`" " + ($ComposeArgs -join " ")
-    if ($PSCmdlet.ShouldProcess($display, "podman compose")) {
-        if ($null -ne $podman) {
-            & podman compose -f $ComposeFile @ComposeArgs
-            if ($LASTEXITCODE -ne 0) { throw "podman compose failed (exit $LASTEXITCODE): $display" }
-        }
-        elseif ($null -ne $podmanCompose) {
-            & podman-compose -f $ComposeFile @ComposeArgs
-            if ($LASTEXITCODE -ne 0) { throw "podman-compose failed (exit $LASTEXITCODE): $display" }
+    $display = "docker compose -f `"$ComposeFile`" " + ($ComposeArgs -join " ")
+    if ($PSCmdlet.ShouldProcess($display, "docker compose")) {
+        if ($null -ne $docker) {
+            & docker compose -f $ComposeFile @ComposeArgs
+            if ($LASTEXITCODE -ne 0) { throw "docker compose failed (exit $LASTEXITCODE): $display" }
         }
         else {
-            throw "neither 'podman compose' nor 'podman-compose' is available on PATH"
+            throw "'docker compose' is not available on PATH"
         }
     }
     else {

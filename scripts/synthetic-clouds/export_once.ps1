@@ -2,18 +2,18 @@
 <#
 .SYNOPSIS
     Trigger a one-time Cost Management export inside the running azure-sim
-    container and optionally extract its blobs via `podman cp`.
+    container and optionally extract its blobs via `docker cp`.
 
 .DESCRIPTION
-    Runs `podman compose exec azure-sim python -m azure_sim export ...` so a
+    Runs `docker compose exec azure-sim python -m azure_sim export ...` so a
     single export run writes into Azurite over the network. If -OutDir is given,
     the resulting blobs are copied OUT of the azure-sim container with
-    `podman cp` — NEVER a C:\Projetos\ bind mount (design §6.4).
+    `docker cp` — NEVER a C:\Projetos\ bind mount (design §6.4).
 
-    Supports -WhatIf (via SupportsShouldProcess): every podman invocation is
+    Supports -WhatIf (via SupportsShouldProcess): every docker invocation is
     gated by $PSCmdlet.ShouldProcess, so `-WhatIf` prints the planned commands
     and executes nothing. Parses and runs under
-    `pwsh -NoProfile -File ... -WhatIf` without podman installed.
+    `pwsh -NoProfile -File ... -WhatIf` without Docker installed.
 
 .PARAMETER Schedule
     Export schedule to run: one-time | daily | monthly. Default: one-time.
@@ -29,8 +29,8 @@
     Compose service name to exec into. Default: azure-sim.
 
 .PARAMETER OutDir
-    If set, `podman cp` the export output from the container to this host dir
-    after the run (uses podman cp, not a bind mount, §6.4).
+    If set, `docker cp` the export output from the container to this host dir
+    after the run (uses docker cp, not a bind mount, §6.4).
 
 .PARAMETER ContainerExportPath
     In-container path to copy from when -OutDir is set. Default: /tmp/azure-sim-export.
@@ -70,38 +70,33 @@ if (-not (Test-Path $ComposeFile)) {
     throw "compose file not found: $ComposeFile"
 }
 
-$podman = Get-Command podman -ErrorAction SilentlyContinue
-$podmanCompose = Get-Command podman-compose -ErrorAction SilentlyContinue
+$docker = Get-Command docker -ErrorAction SilentlyContinue
 
-function Invoke-Podman {
+function Invoke-Docker {
     param(
-        [string[]]$PodmanArgs,
+        [string[]]$DockerArgs,
         [switch]$UseCompose
     )
 
     if ($UseCompose) {
-        $display = "podman compose -f `"$ComposeFile`" " + ($PodmanArgs -join " ")
+        $display = "docker compose -f `"$ComposeFile`" " + ($DockerArgs -join " ")
     }
     else {
-        $display = "podman " + ($PodmanArgs -join " ")
+        $display = "docker " + ($DockerArgs -join " ")
     }
 
-    if ($PSCmdlet.ShouldProcess($display, "podman")) {
-        if ($null -ne $podman) {
+    if ($PSCmdlet.ShouldProcess($display, "docker")) {
+        if ($null -ne $docker) {
             if ($UseCompose) {
-                & podman compose -f $ComposeFile @PodmanArgs
+                & docker compose -f $ComposeFile @DockerArgs
             }
             else {
-                & podman @PodmanArgs
+                & docker @DockerArgs
             }
-            if ($LASTEXITCODE -ne 0) { throw "podman failed (exit $LASTEXITCODE): $display" }
-        }
-        elseif ($UseCompose -and $null -ne $podmanCompose) {
-            & podman-compose -f $ComposeFile @PodmanArgs
-            if ($LASTEXITCODE -ne 0) { throw "podman-compose failed (exit $LASTEXITCODE): $display" }
+            if ($LASTEXITCODE -ne 0) { throw "docker failed (exit $LASTEXITCODE): $display" }
         }
         else {
-            throw "podman is not available on PATH"
+            throw "docker is not available on PATH"
         }
     }
     else {
@@ -116,19 +111,19 @@ if (-not [string]::IsNullOrWhiteSpace($Exports)) { $execArgs += @("--exports", $
 if (-not [string]::IsNullOrWhiteSpace($Format)) { $execArgs += @("--format", $Format) }
 
 Write-Host "[export_once] running export (schedule=$Schedule) in service '$Service'"
-Invoke-Podman -UseCompose -PodmanArgs $execArgs
+Invoke-Docker -UseCompose -DockerArgs $execArgs
 
 if (-not [string]::IsNullOrWhiteSpace($OutDir)) {
-    Write-Host "[export_once] copying export output to $OutDir via podman cp (no bind mount, §6.4)"
+    Write-Host "[export_once] copying export output to $OutDir via docker cp (no bind mount, §6.4)"
     if ($PSCmdlet.ShouldProcess($OutDir, "create host output dir")) {
         New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     }
     else {
         Write-Host "[dry-run] New-Item -ItemType Directory -Force -Path $OutDir"
     }
-    # podman cp <container>:<path> <hostDir>. The container id is resolved by
+    # docker cp <container>:<path> <hostDir>. The container id is resolved by
     # compose; use the service name as the container reference for the dry display.
-    Invoke-Podman -PodmanArgs @("cp", "$($Service):$ContainerExportPath", $OutDir)
+    Invoke-Docker -DockerArgs @("cp", "$($Service):$ContainerExportPath", $OutDir)
 }
 
 Write-Host "[export_once] done."
