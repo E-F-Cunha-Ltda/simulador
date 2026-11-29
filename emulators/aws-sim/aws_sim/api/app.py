@@ -71,9 +71,11 @@ from aws_sim.api import (
     s3,
     savingsplans,
     securityhub,
+    pricing,
     sns,
     sso,
     sts,
+    xray,
 )
 from aws_sim.api.cloudformation import (
     CODE_INVALID_ACTION,
@@ -154,6 +156,7 @@ def create_app(settings: Settings) -> FastAPI:
         health,
         pi,
         logs,
+        pricing,
     )
 
     def _query_response(region: str, headers: Any, form: dict[str, str]) -> Response:
@@ -309,6 +312,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(savingsplans.router)
     # Amazon MQ (REST-JSON, `GET /v1/brokers`) is registered before S3 for the same reason.
     app.include_router(mq.router)
+    # X-Ray (REST-JSON, `POST /TraceSummaries`, `/Traces`, `/ServiceGraph`) is registered before S3 for the same reason.
+    app.include_router(xray.router)
     # S3 (REST-XML) is path-routed as well, and it is registered LAST on purpose: its
     # ``/{bucket}`` and ``/{bucket}/{key}`` templates also describe the REST-JSON paths
     # above, and Starlette takes the first route that matches.

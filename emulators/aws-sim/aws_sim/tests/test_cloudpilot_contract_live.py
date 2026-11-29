@@ -436,6 +436,29 @@ def _db_load(c: Ctx) -> dict[str, Any]:
 _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  # map_savings_plan :454
 _AWS_COMMIT_MAPPER_RI = _AWS_COMMIT_MAPPER  # map_ec2_reserved_instance :295 / map_rds_reserved_db_instance :375
 _INSTANCE = ("InstanceId", "InstanceType", "State", "LaunchTime")
+def _xray_summaries(c: Ctx) -> dict[str, Any]:
+    """``_xray_summaries_sync`` (cloud_traces.py:205): ``StartTime``/``EndTime`` of the 7-day cap, in a region of an estate EC2 instance."""
+    from datetime import timedelta
+
+    from tools.synthetic_clouds.model import xray as xray_model
+    from tools.synthetic_clouds.model.signals import observation_instant
+
+    resource = xray_model.entries(c.estate)[0].resource
+    end = observation_instant(c.estate.sim_now)
+    return c.call("xray", "GetTraceSummaries", resource.parent_scope_id, resource.region_id, StartTime=end - timedelta(days=7), EndTime=end)
+
+
+def _price_list(c: Ctx) -> dict[str, Any]:
+    """``PriceListClient._get_products`` (iac/plan_estimate/pricing.py:193): the LITERAL EC2 filters, ``MaxResults=1``."""
+    fields = {
+        "regionCode": "us-east-1", "productFamily": "Compute Instance", "instanceType": "m5.large", "operatingSystem": "Linux",
+        "tenancy": "Shared", "preInstalledSw": "NA", "capacitystatus": "Used",
+    }
+    return c.call(
+        "pricing", "GetProducts", ServiceCode="AmazonEC2",
+        Filters=[{"Type": "TERM_MATCH", "Field": k, "Value": v} for k, v in fields.items()], MaxResults=1,
+    )
+
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-regions", "Regions", ("RegionName",)), lambda c: c.call("ec2", "DescribeRegions")),
     (Contract("aws-ec2-instances", "Reservations", (*_INSTANCE, "VpcId", "SubnetId"), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
@@ -503,7 +526,8 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-rds-clusters", "DBClusters", empty=True, pins=("DBClusters", "describe_db_clusters")), _rds_clusters),
     (Contract("aws-rds-events", "Events", empty=True, pins=("Events", "describe_events")), _rds_events),
     (Contract("aws-cw-db-load", "MetricDataResults", ("Id", "Timestamps", "Values"), pins=("MetricDataResults", "Timestamps", "Values", "DBLoad", "DBLoadRelativeToNumVCPUs")), _db_load),
-    (Contract("cost-aws-ce-costs", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="DAILY", Metrics=["UnblendedCost"])),
+    (Contract("aws-xray", "TraceSummaries", ("Id", "StartTime", "Duration", "Http", "EntryPoint", "ServiceIds", "HasError", "HasFault", "HasThrottle"), pins=("TraceSummaries", "Id", "StartTime", "Duration", "HttpURL", "EntryPoint", "ServiceIds", "HasError", "HasFault", "HasThrottle")), _xray_summaries),
+    (Contract("aws-pricing", "PriceList", empty=True, pins=("PriceList", "get_products", "pricePerUnit")), _price_list),    (Contract("cost-aws-ce-costs", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="DAILY", Metrics=["UnblendedCost"])),
     (Contract("cost-aws-ce-health", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="MONTHLY", Metrics=["UnblendedCost"])),
 )
 
