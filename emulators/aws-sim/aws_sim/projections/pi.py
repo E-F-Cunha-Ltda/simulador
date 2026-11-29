@@ -418,4 +418,3 @@ def available_metrics(item: tel.RdsTelemetry, metric_types: list[str]) -> list[d
 def feature_metadata() -> dict[str, dict[str, str]]:
     """``GetResourceMetadata.Features``: only the feature the page's sample names, enabled (per-SQL digest statistics)."""
     return {FEATURE_SQL_DIGEST: {"Status": FEATURE_ENABLED}}
-

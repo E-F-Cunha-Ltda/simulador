@@ -541,4 +541,3 @@ def hourly_error_counts(profile: GcpErrorGroupProfile, cpu_points: Iterable[Metr
         users = min(count, 1 + _int(f"err-users:{label}", 7)) if count else 0
         rows.append((point.ts, count, users))
     return rows
-

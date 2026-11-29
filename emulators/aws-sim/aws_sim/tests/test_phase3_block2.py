@@ -30,6 +30,22 @@ from tools.synthetic_clouds.model.aws_services import METRICS_BY_KIND, METRICS_B
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 
 
+# Documented enums, copied from the pages (NOT imported from the builder, so a wrong builder constant fails here).
+# ElastiCache: CacheCluster.CacheClusterStatus / CacheNode.CacheNodeStatus (API_CacheCluster, API_CacheNode);
+# Engine: CreateCacheCluster. Amazon MQ: BrokerSummary.BrokerState / EngineType / DeploymentMode (API_BrokerSummary).
+DOCUMENTED_CACHE_ENGINES = {"redis", "memcached"}
+DOCUMENTED_CACHE_CLUSTER_STATUSES = {
+    "available", "creating", "deleted", "deleting", "incompatible-network", "modifying",
+    "rebooting cluster nodes", "restore-failed", "snapshotting",
+}
+DOCUMENTED_CACHE_NODE_STATUSES = {"available", "creating", "rebooting", "deleting"}
+DOCUMENTED_MQ_ENGINE_TYPES = {"ACTIVEMQ", "RABBITMQ"}
+DOCUMENTED_MQ_BROKER_STATES = {
+    "CREATION_IN_PROGRESS", "CREATION_FAILED", "DELETION_IN_PROGRESS", "RUNNING", "REBOOT_IN_PROGRESS",
+    "CRITICAL_ACTION_REQUIRED", "REPLICA",
+}
+DOCUMENTED_MQ_DEPLOYMENT_MODES = {"SINGLE_INSTANCE", "ACTIVE_STANDBY_MULTI_AZ", "CLUSTER_MULTI_AZ"}
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -112,8 +128,8 @@ def test_cache_clusters_members_are_documented_and_enums_are_subsets(served: Any
         for cluster in client.describe_cache_clusters(ShowCacheNodeInfo=True)["CacheClusters"]:
             rows += 1
             assert set(cluster) <= documented
-            assert cluster["Engine"] in svc.ELASTICACHE_ENGINES
-            assert cluster["CacheClusterStatus"] in svc.ELASTICACHE_CLUSTER_STATUSES
+            assert cluster["Engine"] in DOCUMENTED_CACHE_ENGINES
+            assert cluster["CacheClusterStatus"] in DOCUMENTED_CACHE_CLUSTER_STATUSES
             assert cluster["NumCacheNodes"] == len(cluster["CacheNodes"])
             assert (cluster["Engine"] == "redis") == ("ReplicationGroupId" in cluster)
             if cluster["Engine"] == "redis":
@@ -121,7 +137,7 @@ def test_cache_clusters_members_are_documented_and_enums_are_subsets(served: Any
                 assert cluster["CacheClusterId"] == f"{cluster['ReplicationGroupId']}-{int(cluster['CacheClusterId'][-3:]):03d}"
                 assert cluster["NumCacheNodes"] == 1
             for node in cluster["CacheNodes"]:
-                assert set(node) <= node_documented and node["CacheNodeStatus"] in svc.ELASTICACHE_NODE_STATUSES
+                assert set(node) <= node_documented and node["CacheNodeStatus"] in DOCUMENTED_CACHE_NODE_STATUSES
             assert [n["CacheNodeId"] for n in cluster["CacheNodes"]] == [f"{i:04d}" for i in range(1, cluster["NumCacheNodes"] + 1)]
     assert rows == len(estate.aws_cache_clusters)
 
@@ -266,9 +282,9 @@ def test_list_brokers_replays_the_discovery_loop(served: Any) -> None:
         assert {s["BrokerName"] for s in summaries} == expected
         for summary in summaries:
             assert set(summary) <= documented
-            assert summary["EngineType"] in svc.MQ_ENGINE_TYPES
-            assert summary["BrokerState"] in svc.MQ_BROKER_STATES
-            assert summary["DeploymentMode"] in svc.MQ_DEPLOYMENT_MODES
+            assert summary["EngineType"] in DOCUMENTED_MQ_ENGINE_TYPES
+            assert summary["BrokerState"] in DOCUMENTED_MQ_BROKER_STATES
+            assert summary["DeploymentMode"] in DOCUMENTED_MQ_DEPLOYMENT_MODES
             assert summary["BrokerArn"].endswith(f":broker:{summary['BrokerName']}:{summary['BrokerId']}")
             assert summary["BrokerId"].startswith("b-")
             found[summary["BrokerName"]] = summary

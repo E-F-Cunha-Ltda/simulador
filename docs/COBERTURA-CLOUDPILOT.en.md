@@ -268,6 +268,8 @@ Data dependencies of the CLOUD-SOURCED forms, by read: cost (section 2) feeds bu
 CloudPilot reads were enumerated by searching `backend/app/services` (providers, `cloud_health`, `cloud_obs`, `cur_ingestion`, `azure_ingestion`, `gcp_ingestion`, `k8s_finops`, `database_insights`, `sso`, `ops`, `drift_detector`) and cross-checked with the three emulators' routes (`@router` decorators, `_ACTIONS`, paths). Measured correction: the plan said `aws-sim` served `DescribeTargetGroups`/`DescribeTargetHealth` and the SSO portal `ListAccounts`; it **does not** (`elbv2.py`: only `DescribeLoadBalancers` and `DescribeTags`; `sso.py`: only `GetRoleCredentials` and OIDC). `GetDimensionValues` is served by `aws-sim`, but CloudPilot only names it as an IAM permission in `cloud_provisioning.py`; it never calls it.
 Limit: the table covers calls found by text search; dynamically built calls may escape.
 
+Phase 3 tracking of unverified members: the members the documentation does not define (Price List `capacitystatus`/`databaseEngine`/`deploymentOption` and RDS `instanceType`, Cost Explorer members, Performance Insights report members, Health event codes) are tracked **only in the reads registry** (the note column of `cloudpilot_reads.py`) and in module docstrings; no `specs/**` file changed in Phase 3, so `docs/NAO-COMPROVADOS.en.md` (generated from the specs) lists none of them. Nothing was emitted by analogy.
+
 ## 9. Final report (FEAT-004, 2026-11-28)
 <!-- final: total=133 covered=92 partial=35 missing=0 not-needed=6 -->
 **Exact counts (equal to the table):** reads total **133**; covered **92**; partial **35**; missing **0**; not-needed **6**.

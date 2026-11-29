@@ -178,4 +178,3 @@ def alert_instances(
     for row in rows:
         del row["_sort"]
     return rows
-

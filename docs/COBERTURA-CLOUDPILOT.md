@@ -268,6 +268,8 @@ Dependencias de dado dos formularios CLOUD-SOURCED, por leitura: custo (secao 2)
 Leituras do CloudPilot enumeradas por busca em `backend/app/services` (providers, `cloud_health`, `cloud_obs`, `cur_ingestion`, `azure_ingestion`, `gcp_ingestion`, `k8s_finops`, `database_insights`, `sso`, `ops`, `drift_detector`) e cruzadas com as rotas dos tres emuladores (decoradores `@router`, `_ACTIONS`, caminhos). Correcao medida: o plano dizia que `aws-sim` servia `DescribeTargetGroups`/`DescribeTargetHealth` e `ListAccounts` do SSO; **nao serve** (`elbv2.py`: so `DescribeLoadBalancers` e `DescribeTags`; `sso.py`: so `GetRoleCredentials` e OIDC). `GetDimensionValues` e servido pelo `aws-sim`, mas o CloudPilot so o cita como permissao IAM em `cloud_provisioning.py`, nao o chama.
 Limite: a tabela cobre as chamadas encontradas por busca de texto; chamadas montadas dinamicamente podem escapar.
 
+Rastreio dos membros nao comprovados da Fase 3: os membros que a documentacao nao define (Price List `capacitystatus`/`databaseEngine`/`deploymentOption` e `instanceType` do RDS, membros do Cost Explorer, membros dos relatorios do Performance Insights, codigos de evento do Health) ficam **so no registro de leituras** (a coluna de nota de `cloudpilot_reads.py`) e nos docstrings dos modulos; nenhuma `specs/**` mudou na Fase 3, entao `docs/NAO-COMPROVADOS.md` (gerado das specs) nao os lista. Nada foi emitido por analogia.
+
 ## 9. Relatorio final (FEAT-004, 2026-11-28)
 <!-- final: total=133 covered=92 partial=35 missing=0 not-needed=6 -->
 **Contagens exatas (iguais a tabela):** leituras total **133**; covered **92**; partial **35**; missing **0**; not-needed **6**.
