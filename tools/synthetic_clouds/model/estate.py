@@ -52,6 +52,7 @@ from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
 from tools.synthetic_clouds.model.signals import Signal
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
+from tools.synthetic_clouds.model.telemetry import AwsLogGroupProfile, GcpErrorGroupProfile, RdsTelemetry
 
 
 @dataclass(slots=True, frozen=True)
@@ -173,6 +174,11 @@ class CanonicalEstate:
     aws_sns_topics: tuple[AwsSnsTopicProfile, ...] = ()
     # Phase 3, Block 3: runs of the metric series above the synthetic threshold (`model/signals.py`).
     signals: tuple[Signal, ...] = ()
+    # Phase 3, Block 4: Performance Insights state per RDS instance, log groups of the billed cloudwatch_logs
+    # resources and the Error Reporting group of each GCP compute/Cloud SQL resource (`model/telemetry.py`).
+    aws_rds_telemetry: tuple[RdsTelemetry, ...] = ()
+    aws_log_groups: tuple[AwsLogGroupProfile, ...] = ()
+    gcp_error_groups: tuple[GcpErrorGroupProfile, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

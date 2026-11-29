@@ -39,6 +39,13 @@ from tools.synthetic_clouds.model.network import (
 )
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.signals import derive_signals
+from tools.synthetic_clouds.model.telemetry import (
+    DIMENSIONS_BY_GROUP,
+    LOG_GROUP_ALLOWED,
+    VCPUS_BY_SKU,
+    dbi_resource_id,
+    error_group_id,
+)
 
 
 class IntegrityError(Exception):
@@ -101,6 +108,7 @@ def check_no_orphans(estate: CanonicalEstate) -> None:
     _check_commitment_and_route_integrity(estate, ids)
     _check_aws_service_integrity(estate)
     _check_signal_integrity(estate)
+    _check_telemetry_integrity(estate)
 
 
 def _check_aws_service_integrity(estate: CanonicalEstate) -> None:
@@ -453,3 +461,57 @@ def _check_signal_integrity(estate: CanonicalEstate) -> None:
             raise IntegrityError(f"orphan signal -> {signal.resource_uuid!r}")
     if estate.signals != derive_signals(estate.metrics):
         raise IntegrityError("signals diverge from a recomputation over the metric series")
+
+def _check_telemetry_integrity(estate: CanonicalEstate) -> None:
+    """Phase 3, Block 4: the telemetry profiles bind to the right resources and add up.
+
+    * an RDS profile names an ``rds_instance`` of the estate, carries ``dbi_resource_id(uuid)`` (unique), a load that
+      equals its CPU series times the vCPUs, and groups whose weights sum to 1000 over the documented dimensions;
+    * a log group names a billed ``cloudwatch_logs`` resource, matches the documented name pattern, is unique per
+      (account, region) and is shaped by an ``ec2_instance`` of the same account;
+    * an error group names a GCP ``compute_instance`` / ``cloud_sql`` resource and has a unique group id.
+    """
+    by_uuid = {r.identity.uuid: r for r in estate.resources}
+    cpu = {s.resource_uuid: s.points for s in estate.metrics if s.metric_name == "cpu_utilization"}
+    seen_ids: set[str] = set()
+    for item in estate.aws_rds_telemetry:
+        resource = by_uuid.get(item.resource_uuid)
+        if resource is None or resource.resource_type != "rds_instance":
+            raise IntegrityError(f"rds telemetry -> {item.resource_uuid!r} is not an rds_instance")
+        if item.dbi_resource_id != dbi_resource_id(item.resource_uuid) or item.dbi_resource_id in seen_ids:
+            raise IntegrityError(f"rds telemetry {item.resource_uuid!r}: DbiResourceId is wrong or repeated")
+        seen_ids.add(item.dbi_resource_id)
+        vcpus = VCPUS_BY_SKU[resource.sku_id]
+        series = sorted(cpu.get(item.resource_uuid, ()), key=lambda p: p.ts)
+        if item.vcpus != vcpus or [(p.ts, p.value) for p in item.load] != [
+            (p.ts, round(p.value / 100.0 * vcpus, 4)) for p in series
+        ]:
+            raise IntegrityError(f"rds telemetry {item.resource_uuid!r}: load is not the CPU series times the vCPUs")
+        for group, keys in item.groups:
+            if group not in DIMENSIONS_BY_GROUP or sum(key.permille for key in keys) != 1000:
+                raise IntegrityError(f"rds telemetry {item.resource_uuid!r}: group {group!r} does not add up to the load")
+            for key in keys:
+                if not {name for name, _ in key.dimensions} <= set(DIMENSIONS_BY_GROUP[group]):
+                    raise IntegrityError(f"rds telemetry {item.resource_uuid!r}: undocumented dimension in {group!r}")
+    seen_groups: set[tuple[str, str, str]] = set()
+    for group_profile in estate.aws_log_groups:
+        resource = by_uuid.get(group_profile.resource_uuid)
+        source = by_uuid.get(group_profile.source_uuid)
+        if resource is None or resource.resource_type != "cloudwatch_logs":
+            raise IntegrityError(f"log group -> {group_profile.resource_uuid!r} is not a cloudwatch_logs resource")
+        if source is None or source.resource_type != "ec2_instance" or source.parent_scope_id != resource.parent_scope_id:
+            raise IntegrityError(f"log group {group_profile.log_group_name!r}: source is not an EC2 instance of its account")
+        if not group_profile.log_group_name or not set(group_profile.log_group_name) <= LOG_GROUP_ALLOWED:
+            raise IntegrityError(f"log group name {group_profile.log_group_name!r} breaks the documented pattern")
+        scoped_name = (resource.parent_scope_id, resource.region_id, group_profile.log_group_name)
+        if scoped_name in seen_groups:
+            raise IntegrityError(f"log group {group_profile.log_group_name!r} repeats in {scoped_name[0]}/{scoped_name[1]}")
+        seen_groups.add(scoped_name)
+    seen_error_ids: set[str] = set()
+    for error in estate.gcp_error_groups:
+        resource = by_uuid.get(error.resource_uuid)
+        if resource is None or resource.resource_type not in ("compute_instance", "cloud_sql"):
+            raise IntegrityError(f"error group -> {error.resource_uuid!r} is not a GCP compute/Cloud SQL resource")
+        if error.group_id != error_group_id(error.resource_uuid) or error.group_id in seen_error_ids:
+            raise IntegrityError(f"error group {error.resource_uuid!r}: groupId is wrong or repeated")
+        seen_error_ids.add(error.group_id)

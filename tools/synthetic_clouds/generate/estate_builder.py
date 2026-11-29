@@ -146,6 +146,16 @@ from tools.synthetic_clouds.model.storage import (
     AwsPublicAccessBlock,
     AwsRegionalAccessBlock,
 )
+from tools.synthetic_clouds.model.telemetry import (
+    ERROR_RESOURCE_TYPES,
+    AwsLogGroupProfile,
+    GcpErrorGroupProfile,
+    RdsTelemetry,
+    build_rds_telemetry,
+    error_group_id,
+    error_message,
+    log_group_name,
+)
 from tools.synthetic_clouds.render.markers import (
     FICTIONAL_DOMAIN,
     RECOMMENDATION_MODEL,
@@ -3150,6 +3160,59 @@ class EstateBuilder:
             contracted=contracted,
             inventory=self._build_inventory(scoped),
         )
+    def _build_telemetry(
+        self,
+        scoped: list[_ScopedResource],
+        metrics: Sequence[MetricSeries],
+        sql_profiles: Sequence[SqlInstanceProfile],
+    ) -> tuple[tuple[RdsTelemetry, ...], tuple[AwsLogGroupProfile, ...], tuple[GcpErrorGroupProfile, ...]]:
+        """Phase 3, Block 4: Performance Insights state, log groups and Error Reporting groups.
+
+        Pure functions of the resources and series the estate already holds (``model/telemetry.py``): no stream is
+        drawn, so nothing built before moves. Log groups are the billed ``cloudwatch_logs`` resources; each is bound
+        to an EC2 instance of the same account (round robin over the instances sorted by uuid) whose CPU series
+        shapes its events.
+        """
+        cpu = {s.resource_uuid: s.points for s in metrics if s.metric_name == _CPU_UTILIZATION}
+        database_version = {p.resource_uuid: p.database_version for p in sql_profiles}
+        rds: list[RdsTelemetry] = []
+        groups: list[AwsLogGroupProfile] = []
+        errors: list[GcpErrorGroupProfile] = []
+        instances_by_account: dict[str, list[str]] = {}
+        for sr in scoped:
+            if sr.provider == const.PROVIDER_KEY_AWS and sr.resource.resource_type == "ec2_instance":
+                instances_by_account.setdefault(sr.resource.parent_scope_id, []).append(sr.resource.identity.uuid)
+        ordinal: dict[str, int] = {}
+        for sr in scoped:
+            resource = sr.resource
+            uuid = resource.identity.uuid
+            if resource.resource_type == "rds_instance" and uuid in cpu:
+                rds.append(build_rds_telemetry(uuid, resource.sku_id, cpu[uuid]))
+            elif resource.resource_type == "cloudwatch_logs" and instances_by_account.get(resource.parent_scope_id):
+                candidates = sorted(instances_by_account[resource.parent_scope_id])
+                account = resource.parent_scope_id
+                index = ordinal.get(account, 0)
+                ordinal[account] = index + 1
+                groups.append(
+                    AwsLogGroupProfile(
+                        resource_uuid=uuid,
+                        log_group_name=log_group_name(resource.resource_name),
+                        streams=("app-01", "app-02"),
+                        source_uuid=candidates[index % len(candidates)],
+                    )
+                )
+            elif resource.resource_type in ERROR_RESOURCE_TYPES and uuid in cpu:
+                errors.append(
+                    GcpErrorGroupProfile(
+                        resource_uuid=uuid,
+                        group_id=error_group_id(uuid),
+                        service=resource.resource_name,
+                        version="1.0.0",
+                        resource_type=ERROR_RESOURCE_TYPES[resource.resource_type],
+                        message=error_message(resource.resource_type, database_version.get(uuid)),
+                    )
+                )
+        return tuple(rds), tuple(groups), tuple(errors)
     def _build_eks_nodegroup_profiles(
         self, scoped: list[_ScopedResource], profiles: list[InstanceProfile]
     ) -> list[EksNodegroupProfile]:
@@ -3443,6 +3506,7 @@ class EstateBuilder:
         public_ip_profiles = self._build_public_ip_profiles(scoped, instance_profiles)
         sql_profiles = self._build_sql_profiles(scoped)
         eks_nodegroup_profiles = self._build_eks_nodegroup_profiles(scoped, instance_profiles)
+        aws_rds_telemetry, aws_log_groups, gcp_error_groups = self._build_telemetry(scoped, metrics, sql_profiles)
         azure_reservations = self._build_azure_reservations(scoped)
         aws_route_tables = _aws_route_tables(
             self.seed, network_segments, network_interfaces, [item.resource for item in scoped]
@@ -3527,6 +3591,9 @@ class EstateBuilder:
             aws_mq_brokers=tuple(extension.mq_brokers),
             aws_sns_topics=tuple(extension.sns_topics),
             signals=derive_signals(tuple(metrics) + tuple(extension.metrics)),
+            aws_rds_telemetry=aws_rds_telemetry,
+            aws_log_groups=aws_log_groups,
+            gcp_error_groups=gcp_error_groups,
         )
 
 

@@ -324,6 +324,114 @@ def _sns_topics(c: Ctx) -> dict[str, Any]:
     account, region = _extension_scope(c, c.estate.aws_sns_topics)
     return c.call("sns", "ListTopics", account, region)
 
+
+_DI = "backend/app/services/database_insights"
+
+
+def _pi_case(c: Ctx) -> tuple[Any, str, str, str]:
+    """``(telemetry, DbiResourceId, account, region)`` of the first RDS instance with Performance Insights telemetry."""
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    item = sorted(c.estate.aws_rds_telemetry, key=lambda t: t.resource_uuid)[0]
+    resource = index[item.resource_uuid]
+    return item, item.dbi_resource_id, resource.parent_scope_id, resource.region_id
+
+
+def _pi_window(item: Any) -> dict[str, Any]:
+    return {"StartTime": item.load[30].ts, "EndTime": item.load[36].ts}
+
+
+def _pi_metrics(c: Ctx) -> dict[str, Any]:
+    """``pi_get_resource_metrics`` (client.py:303-326): db.load.avg grouped by wait event, MaxResults 25."""
+    item, dbi, account, region = _pi_case(c)
+    return c.call(
+        "pi", "GetResourceMetrics", account, region, ServiceType="RDS", Identifier=dbi, **_pi_window(item),
+        MetricQueries=[{"Metric": "db.load.avg", "GroupBy": {"Group": "db.wait_event", "Limit": 10}}], PeriodInSeconds=3600, MaxResults=25,
+    )
+
+
+def _pi_dimensions(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListAvailableResourceDimensions", account, region, ServiceType="RDS", Identifier=dbi, Metrics=["db.load"])
+
+
+def _pi_metric_names(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListAvailableResourceMetrics", account, region, ServiceType="RDS", Identifier=dbi, MetricTypes=["db.sql_tokenized.stats"])
+
+
+def _pi_key_details(c: Ctx) -> dict[str, Any]:
+    """``pi_get_dimension_key_details`` (db_load.py:703) with the TOKENIZED id of a Top SQL row, group db.sql."""
+    item, dbi, account, region = _pi_case(c)
+    tokenized_id = dict(item.keys_of("db.sql_tokenized")[0].dimensions)["db.sql_tokenized.id"]
+    return c.call(
+        "pi", "GetDimensionKeyDetails", account, region, ServiceType="RDS", Identifier=dbi, Group="db.sql",
+        GroupIdentifier=tokenized_id, RequestedDimensions=["db.sql.statement"],
+    )
+
+
+def _pi_reports(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListPerformanceAnalysisReports", account, region, ServiceType="RDS", Identifier=dbi, MaxResults=25)
+
+
+def _log_scope(c: Ctx) -> tuple[Any, str, str]:
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    group = sorted(c.estate.aws_log_groups, key=lambda g: g.resource_uuid)[0]
+    resource = index[group.resource_uuid]
+    return group, resource.parent_scope_id, resource.region_id
+
+
+def _log_events(c: Ctx) -> dict[str, Any]:
+    """``logs_filter_events`` (client.py:573-609): window in ms, ``limit`` <= 10000, ``interleaved``, ``nextToken`` loop."""
+    group, account, region = _log_scope(c)
+    cpu = next(m for m in c.estate.metrics if m.resource_uuid == group.source_uuid and m.metric_name == "cpu_utilization")
+    return c.call(
+        "logs", "FilterLogEvents", account, region, logGroupName=group.log_group_name,
+        startTime=int(cpu.points[48].ts.timestamp() * 1000), endTime=int(cpu.points[96].ts.timestamp() * 1000), limit=200, interleaved=True,
+    )
+
+
+def _rds_prefix_log_groups(c: Ctx) -> dict[str, Any]:
+    """``logs_describe_log_groups`` (client.py:563) with the prefix ``_log_bases`` builds for an estate RDS instance."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+
+    return c.call("logs", "DescribeLogGroups", account, region, logGroupNamePrefix=f"/aws/rds/instance/{ids.resource_id(index[item.resource_uuid])}/")
+
+
+def _rds_clusters(c: Ctx) -> dict[str, Any]:
+    _item, _dbi, account, region = _pi_case(c)
+    return c.call("rds", "DescribeDBClusters", account, region)
+
+
+def _rds_events(c: Ctx) -> dict[str, Any]:
+    """``describe_events`` (client.py:615-649): SourceType db-instance + SourceIdentifier with StartTime/EndTime."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+    from datetime import UTC, datetime, timedelta
+
+    end = datetime.combine(c.estate.sim_now, datetime.min.time(), tzinfo=UTC) + timedelta(hours=12)
+    return c.call(
+        "rds", "DescribeEvents", account, region, SourceType="db-instance", SourceIdentifier=ids.resource_id(index[item.resource_uuid]),
+        StartTime=end - timedelta(days=1), EndTime=end, MaxRecords=100,
+    )
+
+
+def _db_load(c: Ctx) -> dict[str, Any]:
+    """``get_db_load`` (client.py:158-232): DBLoad and DBLoadRelativeToNumVCPUs, Average, ``DBInstanceIdentifier`` dimension."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+
+    identifier = ids.resource_id(index[item.resource_uuid])
+    queries = [
+        {"Id": f"{prefix}0", "MetricStat": {"Metric": {"Namespace": "AWS/RDS", "MetricName": name, "Dimensions": [{"Name": "DBInstanceIdentifier", "Value": identifier}]}, "Period": 300, "Stat": "Average"}, "ReturnData": True}
+        for prefix, name in (("a", "DBLoad"), ("r", "DBLoadRelativeToNumVCPUs"))
+    ]
+    return c.call("cloudwatch", "GetMetricData", account, region, MetricDataQueries=queries, **_pi_window(item), ScanBy="TimestampAscending")
+
 # (contract, request builder). Keys are pinned from READS[row].cloudpilot_ref (see module docstring).
 _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  # map_savings_plan :454
 _AWS_COMMIT_MAPPER_RI = _AWS_COMMIT_MAPPER  # map_ec2_reserved_instance :295 / map_rds_reserved_db_instance :375
@@ -385,6 +493,16 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ce-ri-utilization", "", ("Error",), absent=("UtilizationsByTime",)), _ce("GetReservationUtilization")),
     (Contract("aws-ce-sp-recommendation", "", absent=("SavingsPlansPurchaseRecommendation",)), lambda c: c.call("ce", "GetSavingsPlansPurchaseRecommendation", SavingsPlansType="COMPUTE_SP", TermInYears="ONE_YEAR", PaymentOption="NO_UPFRONT", LookbackPeriodInDays="THIRTY_DAYS")),
     (Contract("aws-ce-ri-recommendation", "Recommendations", empty=True), lambda c: c.call("ce", "GetReservationPurchaseRecommendation", Service="Amazon Relational Database Service")),
+    (Contract("aws-rds-pi", "MetricList", ("Key", "DataPoints", "Key.Metric"), pins=("DataPoints", "Key", "Dimensions", "Timestamp", "Value", "db.load.avg"), source=f"{_DI}/db_load.py"), _pi_metrics),
+    (Contract("aws-rds-pi-dimensions", "MetricDimensions", ("Groups", "Metric"), pins=("MetricDimensions",)), _pi_dimensions),
+    (Contract("aws-rds-pi-metrics", "Metrics", ("Metric",), pins=("Metric", "Unit"), source=f"{_DI}/db_load.py"), _pi_metric_names),
+    (Contract("aws-rds-pi-key-details", "Dimensions", ("Dimension", "Status"), absent=("Value",), pins=("Dimensions", "Value"), source=f"{_DI}/db_load.py"), _pi_key_details),
+    (Contract("aws-rds-pi-reports", "AnalysisReports", empty=True, pins=("list_performance_analysis_reports",)), _pi_reports),
+    (Contract("aws-cw-logs", "events", ("timestamp", "message", "logStreamName", "eventId"), pins=("timestamp", "message", "logStreamName", "eventId"), source=f"{_DI}/telemetry.py"), _log_events),
+    (Contract("aws-cw-log-groups", "logGroups", empty=True, pins=("logGroupName",), source=f"{_DI}/telemetry.py"), _rds_prefix_log_groups),
+    (Contract("aws-rds-clusters", "DBClusters", empty=True, pins=("DBClusters", "describe_db_clusters")), _rds_clusters),
+    (Contract("aws-rds-events", "Events", empty=True, pins=("Events", "describe_events")), _rds_events),
+    (Contract("aws-cw-db-load", "MetricDataResults", ("Id", "Timestamps", "Values"), pins=("MetricDataResults", "Timestamps", "Values", "DBLoad", "DBLoadRelativeToNumVCPUs")), _db_load),
     (Contract("cost-aws-ce-costs", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="DAILY", Metrics=["UnblendedCost"])),
     (Contract("cost-aws-ce-health", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="MONTHLY", Metrics=["UnblendedCost"])),
 )

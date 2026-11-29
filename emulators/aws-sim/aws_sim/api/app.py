@@ -63,7 +63,9 @@ from aws_sim.api import (
     health,
     iam,
     mq,
+    logs,
     organizations,
+    pi,
     rds,
     resourcegroupstaggingapi,
     s3,
@@ -82,6 +84,7 @@ from aws_sim.api.cloudformation import (
 from aws_sim.config import Settings
 from aws_sim.estate import build_simulated_estate
 from aws_sim.json_wire import JsonApiError
+from aws_sim.request_scope import RequestScope
 from aws_sim.smithy_rpc import SmithyRpcError
 
 _XML = "text/xml"
@@ -149,6 +152,8 @@ def create_app(settings: Settings) -> FastAPI:
         resourcegroupstaggingapi,
         config_service,
         health,
+        pi,
+        logs,
     )
 
     def _query_response(region: str, headers: Any, form: dict[str, str]) -> Response:
@@ -193,12 +198,15 @@ def create_app(settings: Settings) -> FastAPI:
             )
         return Response(content=body, media_type=_XML)
 
-    def _json_response(target: str, body: dict[str, Any]) -> Response:
+    def _json_response(target: str, body: dict[str, Any], scope_of_request: RequestScope | None = None) -> Response:
         estate = app.state.estate
         for service in _json_services:
             if service.WIRE.operation_for_target(target) is not None:
                 try:
-                    payload = service.render(estate, target, body)
+                    if getattr(service, "SCOPED", False):
+                        payload = service.render(estate, target, body, scope_of_request)
+                    else:
+                        payload = service.render(estate, target, body)
                 except JsonApiError as exc:
                     return Response(
                         content=service.WIRE.render_error(exc.code, exc.message),
@@ -257,7 +265,7 @@ def create_app(settings: Settings) -> FastAPI:
                 return _smithy_rpc_response(
                     cloudwatch.WIRE, target, cloudwatch.WIRE.parse_request(raw), request.headers
                 )
-            return _json_response(target, json.loads(raw) if raw else {})
+            return _json_response(target, json.loads(raw) if raw else {}, request_scope.from_headers(request.headers))
         form = parse_query_body(await request.body())
         return _query_response(settings.region, request.headers, form)
 

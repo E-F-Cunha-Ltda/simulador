@@ -196,8 +196,40 @@ def _keyed_rows(
         rows.append(
             (resource, series.metric_name, series.node_id, (namespace, metric_name, ((dimension_name, dimension_value),), series.points))
         )
+    rows.extend(_db_load_rows(estate, index))
     return rows
 
+
+#: The Performance Insights metrics published to CloudWatch (namespace ``AWS/RDS``, dimension ``DBInstanceIdentifier``):
+#: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.Cloudwatch.html (2026-11-29). They are the
+#: estate's hourly ``db.load.avg`` (``DBLoad``), its CPU part (``DBLoadCPU``: the share of the ``CPU`` wait),
+#: the rest (``DBLoadNonCPU``) and the ratio to the vCPUs (``DBLoadRelativeToNumVCPUs``).
+DB_LOAD_METRICS: tuple[str, ...] = ("DBLoad", "DBLoadCPU", "DBLoadNonCPU", "DBLoadRelativeToNumVCPUs")
+
+
+def _db_load_rows(estate: CanonicalEstate, index: Mapping[str, Resource]) -> list[tuple[Resource, str, str | None, _Row]]:
+    """The four ``DBLoad*`` rows of every RDS instance that carries Performance Insights telemetry."""
+    from tools.synthetic_clouds.model.metrics import MetricPoint
+
+    rows: list[tuple[Resource, str, str | None, _Row]] = []
+    # Like every other row, a DBLoad row exists only while the estate carries the series it derives from (the CPU one).
+    metered = {s.resource_uuid for s in estate.metrics if s.metric_name == "cpu_utilization"}
+    for item in estate.aws_rds_telemetry:
+        resource = index.get(item.resource_uuid)
+        if resource is None or item.resource_uuid not in metered:
+            continue
+        dimensions: Dimensions = (("DBInstanceIdentifier", ids.resource_id(resource)),)
+        cpu_share = item.cpu_permille / 1000.0
+        derived = {
+            "DBLoad": lambda p: p.value,
+            "DBLoadCPU": lambda p: round(p.value * cpu_share, 4),
+            "DBLoadNonCPU": lambda p: round(p.value - round(p.value * cpu_share, 4), 4),
+            "DBLoadRelativeToNumVCPUs": lambda p: round(p.value / item.vcpus, 4),
+        }
+        for name in DB_LOAD_METRICS:
+            points = tuple(MetricPoint(ts=p.ts, value=derived[name](p)) for p in item.load)
+            rows.append((resource, name, None, ("AWS/RDS", name, dimensions, points)))
+    return rows
 
 def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) -> list[_Row]:
     """Every metric row the estate supports, as ``(namespace, metric, dimensions, points)``.

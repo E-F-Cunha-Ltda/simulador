@@ -30,12 +30,14 @@ display name, projected as FOCUS ``ResourceName`` and not as an identifier.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from tools.synthetic_clouds.model.commitments import AwsReservation
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.signals import observation_instant
+from tools.synthetic_clouds.model.telemetry import RDS_ENGINES, dbi_resource_id, rds_engine_of
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import arns, ids, scope
@@ -51,14 +53,14 @@ CLASSES_BY_SKU: dict[str, str] = {
     "aws-rds-db-m5-lg": "db.m5.large",
 }
 
-#: engine, engine version, listening port.
-ENGINES: tuple[tuple[str, str, int], ...] = (
-    ("postgres", "15.4", 5432),
-    ("mysql", "8.0.35", 3306),
-    ("aurora-postgresql", "15.4", 5432),
-)
+#: engine, engine version, listening port (the catalog lives in the model so the telemetry agrees).
+ENGINES: tuple[tuple[str, str, int], ...] = RDS_ENGINES
 
 ALLOCATED_STORAGE_GB: tuple[int, ...] = (20, 100, 200)
+#: ``PerformanceInsightsRetentionPeriod`` valid values: 7, month*31 (1-23 months) or 731; 7 is the default.
+PI_RETENTION_DAYS = 7
+#: ``DatabaseInsightsMode`` valid values: ``standard | advanced``.
+DATABASE_INSIGHTS_MODE = "standard"
 
 
 def _bucket(key: str, count: int) -> int:
@@ -68,7 +70,7 @@ def _bucket(key: str, count: int) -> int:
 
 def engine_of(resource: Resource) -> tuple[str, str, int]:
     """(engine, engine version, port) of an estate RDS resource: a stable pick from :data:`ENGINES`."""
-    return ENGINES[_bucket(resource.identity.uuid, len(ENGINES))]
+    return rds_engine_of(resource.identity.uuid)
 
 
 def multi_az_of(resource: Resource) -> bool:
@@ -97,6 +99,14 @@ def _instance(resource: Resource, created: datetime | None) -> dict[str, Any]:
         "MultiAZ": multi_az_of(resource),
         "PubliclyAccessible": False,
         "DeletionProtection": False,
+        # Phase 3 / Block 4: Performance Insights is enabled on every estate instance (standard Database Insights
+        # mode, the default 7 days of retention); Enhanced Monitoring is off. Page consulted 2026-11-29:
+        # https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DBInstance.html
+        "DbiResourceId": dbi_resource_id(uuid),
+        "PerformanceInsightsEnabled": True,
+        "PerformanceInsightsRetentionPeriod": PI_RETENTION_DAYS,
+        "DatabaseInsightsMode": DATABASE_INSIGHTS_MODE,
+        "MonitoringInterval": 0,
         "TagList": [{"Key": key, "Value": value} for key, value in resource.tags],
     }
     if created is not None:
@@ -182,3 +192,79 @@ def reserved_db_instances(estate: CanonicalEstate, reservation_id: str | None = 
         state = RESERVED_STATE_ACTIVE if read_api.reservation_state(reservation, today) == "active" else "retired"
         rows.append(_reserved_db_instance(reservation, resource, state, estate.currency))
     return tuple(sorted(rows, key=lambda row: row["ReservedDBInstanceId"]))
+
+# --- DescribeDBClusters / DescribeEvents (Phase 3, Block 4) -------------------------------------------------------
+
+#: ``DescribeEvents`` ``SourceType`` / ``Event.SourceType`` valid values (API_DescribeEvents / API_Event, 2026-11-29).
+EVENT_SOURCE_TYPES: frozenset[str] = frozenset(
+    {
+        "db-instance",
+        "db-parameter-group",
+        "db-security-group",
+        "db-snapshot",
+        "db-cluster",
+        "db-cluster-snapshot",
+        "custom-engine-version",
+        "db-proxy",
+        "blue-green-deployment",
+        "db-shard-group",
+        "zero-etl",
+    }
+)
+#: ``DescribeEvents`` returns events "for the past 14 days"; ``Duration`` defaults to 60 minutes.
+EVENT_RETENTION = timedelta(days=14)
+EVENT_DEFAULT_DURATION_MINUTES = 60
+#: The one event the estate has a time for: RDS-EVENT-0005, category ``creation``, message "DB instance created."
+#: (https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Events.Messages.html, 2026-11-29), dated at the
+#: instance's creation time (its earliest billed day).
+CREATION_EVENT_MESSAGE = "DB instance created."
+CREATION_EVENT_CATEGORIES = ["creation"]
+
+
+def clusters(estate: CanonicalEstate) -> tuple[dict[str, Any], ...]:
+    """``DescribeDBClusters``: the estate models no DB cluster (every instance is standalone), so none is listed.
+
+    An Aurora-engine instance therefore carries no ``DBClusterIdentifier`` either; the estate does not invent a cluster
+    to give it one.
+    """
+    return ()
+
+
+def events(
+    estate: CanonicalEstate,
+    *,
+    source_type: str | None,
+    source_identifier: str | None,
+    start: datetime | None,
+    end: datetime | None,
+    duration_minutes: int | None,
+) -> tuple[dict[str, Any], ...]:
+    """The ``Events`` of ``DescribeEvents``, newest last, for the window the request names.
+
+    The window is ``[StartTime, EndTime]`` when both are given, else the last ``Duration`` minutes (default 60) up to
+    ``EndTime`` or the estate's observation instant, and never older than the 14-day retention before that instant.
+    """
+    now = observation_instant(estate.sim_now)
+    window_end = end or now
+    window_start = start or window_end - timedelta(minutes=duration_minutes or EVENT_DEFAULT_DURATION_MINUTES)
+    window_start = max(window_start, now - EVENT_RETENTION)
+    if source_type not in (None, "db-instance"):
+        return ()
+    rows = []
+    for row in instances(estate):
+        created = row.get("InstanceCreateTime")
+        if created is None or not (window_start <= created <= window_end):
+            continue
+        if source_identifier and row["DBInstanceIdentifier"] != source_identifier:
+            continue
+        rows.append(
+            {
+                "SourceIdentifier": row["DBInstanceIdentifier"],
+                "SourceType": "db-instance",
+                "Message": CREATION_EVENT_MESSAGE,
+                "EventCategories": list(CREATION_EVENT_CATEGORIES),
+                "Date": created,
+                "SourceArn": row["DBInstanceArn"],
+            }
+        )
+    return tuple(sorted(rows, key=lambda r: (r["Date"], r["SourceIdentifier"])))

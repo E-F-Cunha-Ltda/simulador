@@ -68,6 +68,18 @@ def _alerts(client: Any) -> dict[str, Any]:
     raise AssertionError("no project of the estate answers alerts")
 
 
+def _error_groups(client: Any) -> dict[str, Any]:
+    """``gcp_collector.py:618-627``: ``groupStats().list(projectName, timeRange.period=PERIOD_1_DAY, order=COUNT_DESC, pageSize=20)``.
+
+    The consumer spells the range ``timeRange=`` (rejected by googleapiclient, see ``test_phase3_block4.py``); the wire request of the
+    corrected call is the one made here.
+    """
+    estate = client.app.state.estate
+    by_uuid = {r.identity.uuid: r for r in estate.resources}
+    project = by_uuid[estate.gcp_error_groups[0].resource_uuid].parent_scope_id
+    params = {"timeRange.period": "PERIOD_1_DAY", "order": "COUNT_DESC", "pageSize": 20}
+    return client.get(f"/v1beta1/projects/{project}/groupStats", params=params, headers=_AUTH).json()  # type: ignore[no-any-return]
+
 def _drift(client: Any) -> dict[str, Any]:
     name = project_drift_views(client.app.state.estate).gcp_resource_drifts[0].name
     parts = name.split("/")
@@ -109,6 +121,7 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-drift", "resourceDrifts", ("name",), pins=("resourceDrifts",)), _drift),
     (Contract("gcp-time-series", "timeSeries", ("metric.type", "points", "resource.type"), absent=("metric.labels.check_id",), pins=("check_id", "list_time_series")), _get("/v3/projects/{p}/timeSeries")),
     (Contract("gcp-instances-nonrunning", "value", ("name", "status", "zone"), pins=("status",)), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
+    (Contract("gcp-error-reporting", "errorGroupStats", ("count", "affectedUsersCount"), absent=("representativeError", "groupId"), pins=("groupStats", "errorGroupStats", "representativeError", "affectedUsersCount", "serviceContext", "groupId")), _error_groups),
     (Contract("gcp-logging-entries", "entries", ("insertId", "logName", "resource", "timestamp"), pins=("entries", "logName")), _logging),
     (
         Contract(
