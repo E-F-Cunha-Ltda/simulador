@@ -1402,3 +1402,47 @@ GCP_COMMITMENT_SHAPES = {"gcp-ce-e2-standard-2": ("GENERAL_PURPOSE_E2", 2, 8192)
 # Terms in years of the two documented plans, in the order of ``GCP_COMMITMENT_PLANS``.
 GCP_COMMITMENT_PLAN_YEARS = (1, 3)# The estate ``resource_type`` -> the AWS service whose Reserved Instance covers it.
 AWS_RESERVABLE_TYPES = {"ec2_instance": "ec2", "rds_instance": "rds"}
+
+# ── Phase 3, Block 2: ElastiCache, Amazon MQ and SNS ─────────────────────────
+#
+# Three AWS service families the consumer discovers (``cloud_obs/service_discovery.py``
+# ``_discover_elasticache_sync`` / ``_discover_mq_sync`` / ``_discover_sns_sync``) and the
+# base catalog never carried. They live in their OWN table, appended after the base one by the
+# builder, and are NOT rows of ``AWS_SERVICES``: the base resources are laid out by
+# ``services[n % len(services)]``, so a sixteenth row would move every existing resource.
+#
+# ``TODO-verificar`` (every price): the three ``list price`` values below are ILLUSTRATIVE
+# catalog rates, exactly like the rest of this catalog (see ``FOCUS_SERVICE_DESCRIPTIONS``): the
+# provider's price list was not read for these SKUs, and the CUR ``line_item_usage_type`` of the
+# three services is not modelled by any renderer (``cur2_aws`` leaves it empty for every
+# service), so no usage-type string is emitted either.
+#
+#   resource_type, service_name, service_category, sku_id, unit, list price per unit
+AWS_EXTENSION_SERVICES = (
+    # ElastiCache nodes are billed per node-hour: a cache.m5.large node.
+    ("elasticache_cluster", "Amazon ElastiCache", "Databases", "aws-elasticache-m5-large", "Hours", Decimal("0.156000")),
+    # An Amazon MQ broker is billed per broker-instance-hour: an mq.m5.large instance.
+    ("mq_broker", "Amazon MQ", "Integration", "aws-mq-m5-large", "Hours", Decimal("0.288000")),
+    # SNS bills per request; the estate bills a million of them at a time so the six-decimal
+    # price/quantity grid keeps a faithful unit price (0.50 per 1M requests).
+    ("sns_topic", "Amazon Simple Notification Service", "Integration", "aws-sns-publish-1m", "1M-Requests", Decimal("0.500000")),
+)
+# ElastiCache node type, MQ host instance type and the SKU they price: the one shape the
+# extension catalog models per service, so SKU, node type and billed hours agree.
+AWS_EXTENSION_NODE_TYPE = {
+    "aws-elasticache-m5-large": "cache.m5.large",
+    "aws-mq-m5-large": "mq.m5.large",
+}
+# What each AWS account of the estate holds of the three services (a fixed, small estate shape):
+# one Redis replication group of two members, one two-node Memcached cluster, one ActiveMQ and
+# one RabbitMQ broker, and two SNS topics.
+AWS_EXTENSION_REDIS_MEMBERS = 2
+AWS_EXTENSION_MEMCACHED_NODES = 2
+AWS_EXTENSION_SNS_TOPICS = 2
+# Name stems (the user-chosen part of an identifier). The builder appends a short hash of the
+# account, so an identifier is unique across the estate: one aws-sim endpoint serves every account.
+AWS_EXTENSION_NAME_STEMS = ("orders", "sessions", "catalog", "checkout", "ratelimit", "inventory", "billing", "alerts")
+# SNS fan-out: how many subscriptions of the standard topic a published message reaches.
+AWS_EXTENSION_SNS_FANOUT = (1, 2, 3)
+# Hours billed per node-day (the metering grain is hourly).
+AWS_EXTENSION_HOURS_PER_DAY = 24

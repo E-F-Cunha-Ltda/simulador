@@ -423,9 +423,10 @@ def test_resource_columns_project_the_resource_and_empty_without_one(
         assert row["product_location"] == resource.region_name
         assert row["product_product_family"] == resource.service_category
         # The description is the CATALOG's template filled with the row's own values.
-        _subcategory, template = table[resource.resource_type]
-        assert row["line_item_line_item_description"] == template.format(
-            service_name=line.service_name, sku_id=resource.sku_id
+        # A type the catalog table does not describe (Phase 3 / Block 2: Amazon MQ, SNS) emits an EMPTY column.
+        _subcategory, template = table.get(resource.resource_type, ("", ""))
+        assert row["line_item_line_item_description"] == (
+            template.format(service_name=line.service_name, sku_id=resource.sku_id) if template else ""
         )
         described += 1
     assert resource_less, "the AWS estate must carry its billing-only lines"

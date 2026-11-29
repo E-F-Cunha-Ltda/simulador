@@ -215,6 +215,8 @@ RDS = QueryWire("rds", "http://rds.amazonaws.com/doc/2014-10-31/")
 ELBV2 = QueryWire("elbv2", "http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/")
 IAM = QueryWire("iam", "http://iam.amazonaws.com/doc/2010-05-08/")
 EC2 = EC2Wire("ec2", "http://ec2.amazonaws.com/doc/2016-11-15/")
+ELASTICACHE = QueryWire("elasticache", "http://elasticache.amazonaws.com/doc/2015-02-02/")
+SNS = QueryWire("sns", "http://sns.amazonaws.com/doc/2010-03-31/")
 
 SERVICE = CLOUDFORMATION.service
 NAMESPACE = CLOUDFORMATION.namespace

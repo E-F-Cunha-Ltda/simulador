@@ -65,13 +65,16 @@ def test_two_builds_are_identical(built: tuple[int, CanonicalEstate]) -> None:
 def test_nothing_that_existed_before_moves(built: tuple[int, CanonicalEstate]) -> None:
     seed, estate = built
     reservation_commitments = {c.identity.uuid for c in estate.commitments if c.kind == "reservation"}
-    resources = _digest(sorted(r.identity.uuid for r in estate.resources))
+    # Block 2 appended ElastiCache / MQ / SNS resources (and their lines): they are not what existed before.
+    new_types = {"elasticache_cluster", "mq_broker", "sns_topic"}
+    new_uuids = {r.identity.uuid for r in estate.resources if r.resource_type in new_types}
+    resources = _digest(sorted(r.identity.uuid for r in estate.resources if r.identity.uuid not in new_uuids))
     lines = _digest(
         sorted(
             f"{line.line_id}|{line.billed_cost}|{line.effective_cost}|{line.charge_category}|"
             f"{line.commitment_discount_id}|{line.invoice_id}"
             for line in estate.billing_lines
-            if line.commitment_discount_id not in reservation_commitments
+            if line.commitment_discount_id not in reservation_commitments and line.resource_uuid not in new_uuids
         )
     )
     commitments = _digest(

@@ -44,6 +44,10 @@ same slice in AWS's vocabulary, no wider.
   depend on the cadence — it buckets whatever the estate carries — which is exactly why
   the estate had to move to the consumer's grain rather than the reverse.
 
+**Phase 3 / Block 2 adds three namespaces.** `AWS/ElastiCache` (dimensions `CacheClusterId` + `CacheNodeId`), `AWS/AmazonMQ` (`Broker`) and `AWS/SNS` (`TopicName`) are served from the estate's ElastiCache, MQ and SNS resources.
+Their series carry the CloudWatch `MetricName` verbatim (`generate/aws_extension.py` lists the documented names), the dimensions come from the resource's profile, and the rows are scoped to the account and region
+of the request's SigV4 credential (`aws_sim.request_scope`). `ListMetrics` matches a dimension filter without a `Value` against any value, and `GetMetricData` matches the whole dimension set.
+
 **Alarms are absent, by the estate's construction, not by omission.** The canonical model
 carries no alarm entity at all: there is no ``Alarm`` in ``tools/synthetic_clouds/model``.
 So :func:`alarms` answers ``[]``, and there is no field on an alarm this module could
@@ -62,6 +66,7 @@ from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
 from aws_sim import ids, scope
+from aws_sim.request_scope import RequestScope
 
 #: estate ``(resource_type, metric_name)`` -> ``(CloudWatch namespace, dimension name)``.
 #:
@@ -95,6 +100,20 @@ _NAMED_STATISTICS = ("Average", "Sum", "Minimum", "Maximum", "SampleCount")
 _STATUS_COMPLETE = "Complete"
 
 
+#: ``(name, value)`` pairs of one CloudWatch metric's dimensions.
+Dimensions = tuple[tuple[str, str], ...]
+#: One row of the metric catalogue: ``(namespace, metric name, dimensions, points)``.
+_Row = tuple[str, str, Dimensions, tuple[Any, ...]]
+
+#: Phase 3, Block 2: the namespace of each type whose series carry the CloudWatch ``MetricName`` verbatim
+#: (``generate/aws_extension.py``). Their dimensions come from the type's profile, see :func:`_extension_dimensions`.
+_EXTENSION_NAMESPACE: dict[str, str] = {
+    "elasticache_cluster": "AWS/ElastiCache",
+    "mq_broker": "AWS/AmazonMQ",
+    "sns_topic": "AWS/SNS",
+}
+
+
 def _identity(resource: Resource, metric_name: str) -> tuple[str, str, str] | None:
     """``(namespace, dimension_name, dimension_value)`` for a series, or ``None``.
 
@@ -110,18 +129,56 @@ def _identity(resource: Resource, metric_name: str) -> tuple[str, str, str] | No
     return namespace, dimension_name, ids.resource_id(resource)
 
 
-def _series(estate: CanonicalEstate) -> list[tuple[str, str, str, str, tuple[Any, ...]]]:
-    """Every metric row the estate supports, as ``(namespace, metric, dim, value, points)``.
+def _extension_dimensions(estate: CanonicalEstate) -> dict[str, tuple[str, Any]]:
+    """``resource uuid`` -> ``(namespace, profile)`` of the ElastiCache / MQ / SNS resources."""
+    out: dict[str, tuple[str, Any]] = {}
+    for profile in estate.aws_cache_clusters:
+        out[profile.resource_uuid] = ("AWS/ElastiCache", profile)
+    for broker in estate.aws_mq_brokers:
+        out[broker.resource_uuid] = ("AWS/AmazonMQ", broker)
+    for topic in estate.aws_sns_topics:
+        out[topic.resource_uuid] = ("AWS/SNS", topic)
+    return out
+
+
+def _extension_row_dimensions(namespace: str, profile: Any, node_id: str | None) -> Dimensions:
+    """The documented dimensions a metric of that namespace is published with.
+
+    ElastiCache: ``CacheClusterId`` and ``CacheNodeId`` ("each metric is calculated at the cache node
+    level"); Amazon MQ: ``Broker`` (ActiveMQ: the name with the ``-1`` suffix of a single-instance
+    broker); SNS: ``TopicName``.
+    """
+    if namespace == "AWS/ElastiCache":
+        return (("CacheClusterId", profile.cache_cluster_id), ("CacheNodeId", node_id or profile.node_ids[0]))
+    if namespace == "AWS/AmazonMQ":
+        return (("Broker", profile.cloudwatch_broker_dimension),)
+    return (("TopicName", profile.topic_name),)
+
+
+def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) -> list[_Row]:
+    """Every metric row the estate supports, as ``(namespace, metric, dimensions, points)``.
 
     Sorted, so two calls about the same estate answer in the same order — the pagination
-    ``list_metrics`` clients do would otherwise be non-deterministic.
+    ``list_metrics`` clients do would otherwise be non-deterministic. ``request_scope`` narrows only
+    the Block 2 namespaces (regional and per-account in AWS); the EC2/RDS/CWAgent rows are answered
+    for the whole estate, as they always were.
     """
     index = scope.resource_index(estate)
-    rows: list[tuple[str, str, str, str, tuple[Any, ...]]] = []
+    extension = _extension_dimensions(estate)
+    rows: list[_Row] = []
     for series in estate.metrics:
         resource = index.get(series.resource_uuid)
         if resource is None:
             continue  # a non-AWS (or unknown) resource's series is not this endpoint's
+        owner = extension.get(series.resource_uuid)
+        if owner is not None:
+            namespace, profile = owner
+            if request_scope is not None and not request_scope.admits(resource):
+                continue
+            rows.append(
+                (namespace, series.metric_name, _extension_row_dimensions(namespace, profile, series.node_id), series.points)
+            )
+            continue
         metric_name = _METRIC_NAME.get(series.metric_name)
         if metric_name is None:
             continue
@@ -129,22 +186,31 @@ def _series(estate: CanonicalEstate) -> list[tuple[str, str, str, str, tuple[Any
         if identity is None:
             continue
         namespace, dimension_name, dimension_value = identity
-        rows.append((namespace, metric_name, dimension_name, dimension_value, series.points))
-    return sorted(rows, key=lambda row: (row[0], row[1], row[2], row[3]))
+        rows.append((namespace, metric_name, ((dimension_name, dimension_value),), series.points))
+    return sorted(rows, key=lambda row: (row[0], row[1], row[2]))
 
 
-def _matches_dimensions(dimensions: Sequence[Mapping[str, Any]] | None, name: str, value: str) -> bool:
-    """Whether a requested dimension filter names this row's single dimension.
-
-    CloudWatch filters by the dimensions the caller names; the estate carries exactly one
-    dimension per metric, so a filter naming a different dimension (or a different value)
-    selects nothing.
-    """
+def _filter_matches(dimensions: Sequence[Mapping[str, Any]] | None, row_dimensions: Dimensions) -> bool:
+    """``ListMetrics`` filter: every requested dimension is on the row (a missing ``Value`` matches any)."""
     if not dimensions:
         return True
-    return all(
-        str(dimension.get("Name")) == name and str(dimension.get("Value")) == value for dimension in dimensions
-    )
+    have = dict(row_dimensions)
+    for dimension in dimensions:
+        name = str(dimension.get("Name"))
+        if name not in have:
+            return False
+        value = dimension.get("Value")
+        if value is not None and str(value) != have[name]:
+            return False
+    return True
+
+
+def _exact_matches(dimensions: Sequence[Mapping[str, Any]] | None, row_dimensions: Dimensions) -> bool:
+    """``GetMetricData``: the requested dimension set IS the row's (none requested keeps the old leniency)."""
+    if not dimensions:
+        return True
+    requested = {(str(d.get("Name")), str(d.get("Value"))) for d in dimensions}
+    return requested == set(row_dimensions)
 
 
 def metrics(
@@ -153,25 +219,25 @@ def metrics(
     namespace: str | None = None,
     metric_name: str | None = None,
     dimensions: Sequence[Mapping[str, Any]] | None = None,
+    request_scope: RequestScope | None = None,
 ) -> list[dict[str, Any]]:
     """The ``ListMetrics`` rows the estate supports, filtered by the request."""
     rows: list[dict[str, Any]] = []
-    for row_namespace, row_metric, dimension_name, dimension_value, _points in _series(estate):
+    for row_namespace, row_metric, row_dimensions, _points in _series(estate, request_scope):
         if namespace and row_namespace != namespace:
             continue
         if metric_name and row_metric != metric_name:
             continue
-        if not _matches_dimensions(dimensions, dimension_name, dimension_value):
+        if not _filter_matches(dimensions, row_dimensions):
             continue
         rows.append(
             {
                 "Namespace": row_namespace,
                 "MetricName": row_metric,
-                "Dimensions": [{"Name": dimension_name, "Value": dimension_value}],
+                "Dimensions": [{"Name": name, "Value": value} for name, value in row_dimensions],
             },
         )
     return rows
-
 
 def alarms(estate: CanonicalEstate) -> list[dict[str, Any]]:
     """The ``DescribeAlarms`` rows: none, because the estate models no alarm."""
@@ -244,15 +310,16 @@ def _bucketed(
 def _metric_for_series(
     estate: CanonicalEstate,
     metric: Mapping[str, Any],
+    request_scope: RequestScope | None = None,
 ) -> tuple[Any, ...] | None:
     """The estate's series named by a ``MetricStat.Metric``, or ``None`` if it has none."""
     namespace = str(metric.get("Namespace") or "")
     metric_name = str(metric.get("MetricName") or "")
     dimensions = metric.get("Dimensions") or []
-    for row_namespace, row_metric, dimension_name, dimension_value, points in _series(estate):
+    for row_namespace, row_metric, row_dimensions, points in _series(estate, request_scope):
         if row_namespace != namespace or row_metric != metric_name:
             continue
-        if not _matches_dimensions(dimensions, dimension_name, dimension_value):
+        if not _exact_matches(dimensions, row_dimensions):
             continue
         return points
     return None
@@ -264,6 +331,7 @@ def metric_data(
     queries: Sequence[Mapping[str, Any]],
     start: datetime,
     end: datetime,
+    request_scope: RequestScope | None = None,
 ) -> list[dict[str, Any]]:
     """The ``GetMetricData`` results for ``queries``, in request order.
 
@@ -287,7 +355,7 @@ def metric_data(
         period = int(metric_stat.get("Period") or 60)
         stat = str(metric_stat.get("Stat") or "Average")
         requested_label = query.get("Label")
-        points = _metric_for_series(estate, metric)
+        points = _metric_for_series(estate, metric, request_scope)
         timestamps: list[datetime] = []
         values: list[float] = []
         if points is not None:

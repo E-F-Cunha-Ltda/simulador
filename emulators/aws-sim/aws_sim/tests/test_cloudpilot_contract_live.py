@@ -35,16 +35,18 @@ class Ctx:
     client: Any
     app: Any
 
-    def auth(self, account: str, service: str) -> dict[str, str]:
+    def auth(self, account: str, service: str, region: str = "us-east-1") -> dict[str, str]:
         return {
             "Authorization": (
                 "AWS4-HMAC-SHA256 "
-                f"Credential={sts.access_key_for_account(account)}/20260101/us-east-1/{service}/aws4_request, "
+                f"Credential={sts.access_key_for_account(account)}/20260101/{region}/{service}/aws4_request, "
                 "SignedHeaders=host;x-amz-date, Signature=deadbeef"
             )
         }
 
-    def call(self, service: str, operation: str, account: str | None = None, **params: Any) -> dict[str, Any]:
+    def call(
+        self, service: str, operation: str, account: str | None = None, region: str = "us-east-1", **params: Any
+    ) -> dict[str, Any]:
         """The request botocore serializes for ``operation``; the answer botocore parses."""
         model = _SESSION.get_service_model(service)
         protocol = "json" if model.protocol == "smithy-rpc-v2-cbor" else model.protocol
@@ -58,7 +60,7 @@ class Ctx:
             prefix = "GraniteServiceVersion20100801" if service == "cloudwatch" else model.metadata["targetPrefix"]
             headers = {"X-Amz-Target": f"{prefix}.{operation}", "Content-Type": f"application/x-amz-json-{version}"}
         if account:
-            headers.update(self.auth(account, model.endpoint_prefix))
+            headers.update(self.auth(account, model.endpoint_prefix, region))
         response = self.client.request(
             request["method"],
             request["url_path"],
@@ -301,6 +303,27 @@ def _savings_plans(c: Ctx) -> dict[str, Any]:
     return c.call("savingsplans", "DescribeSavingsPlans", _sp_account(c))
 
 
+def _extension_scope(c: Ctx, profiles: Any) -> tuple[str, str]:
+    """``(account, region)`` of the first Block 2 resource of a kind: the scope a real caller signs with."""
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    resource = index[sorted(profiles, key=lambda p: p.resource_uuid)[0].resource_uuid]
+    return resource.parent_scope_id, resource.region_id
+
+
+def _elasticache(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_cache_clusters)
+    return c.call("elasticache", "DescribeCacheClusters", account, region, ShowCacheNodeInfo=True)
+
+
+def _mq_brokers(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_mq_brokers)
+    return c.call("mq", "ListBrokers", account, region)
+
+
+def _sns_topics(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_sns_topics)
+    return c.call("sns", "ListTopics", account, region)
+
 # (contract, request builder). Keys are pinned from READS[row].cloudpilot_ref (see module docstring).
 _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  # map_savings_plan :454
 _AWS_COMMIT_MAPPER_RI = _AWS_COMMIT_MAPPER  # map_ec2_reserved_instance :295 / map_rds_reserved_db_instance :375
@@ -344,7 +367,9 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-sts", "", ("Account", "Arn", "Credentials")), _sts),
     (Contract("aws-sso-role-credentials", "roleCredentials", ("accessKeyId", "secretAccessKey", "sessionToken")), _sso_credentials),
     (Contract("aws-sso-oidc", "", ("clientId", "clientSecret")), _sso_register),
-    (Contract("aws-cw-alarms", "MetricAlarms", empty=True), _cloudwatch_json("DescribeAlarms")),
+    (Contract("aws-elasticache", "CacheClusters", ("CacheClusterId", "Engine", "CacheNodes"), pins=("CacheClusters", "CacheClusterId", "Engine", "CacheNodes", "CacheNodeId", "describe_cache_clusters", "ShowCacheNodeInfo")), _elasticache),
+    (Contract("aws-mq", "BrokerSummaries", ("BrokerId", "BrokerName", "EngineType"), pins=("BrokerSummaries", "BrokerId", "BrokerName", "EngineType", "list_brokers")), _mq_brokers),
+    (Contract("aws-sns", "Topics", ("TopicArn",), pins=("Topics", "TopicArn", "list_topics")), _sns_topics),    (Contract("aws-cw-alarms", "MetricAlarms", empty=True), _cloudwatch_json("DescribeAlarms")),
     (Contract("aws-cw-metrics", "Metrics", ("MetricName", "Dimensions")), _cloudwatch_json("ListMetrics")),
     (Contract("aws-health-events", "events", empty=True), lambda c: c.call("health", "DescribeEvents")),
     (Contract("aws-cfn-drift", "StackResourceDrifts", ("ResourceType", "PhysicalResourceId", "LogicalResourceId", "StackResourceDriftStatus")), _cfn_drifts),

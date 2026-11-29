@@ -73,6 +73,11 @@ _TYPE_ARNS: dict[str, ArnShape] = {
     "lambda_function": ArnShape("lambda", "function:{id}"),
     "application_lb": ArnShape("elasticloadbalancing", "loadbalancer/app/{id}/{digest}"),
     "cloudwatch_logs": ArnShape("logs", "log-group:{id}"),
+    # Phase 3, Block 2. `cluster:<id>` is the ElastiCache ARN form (`CacheCluster.ARN`), `broker:<name>:<id>`the
+    # Amazon MQ one (the id arrives from `ids.resource_id`) and an SNS ARN ends in the topic name.
+    "elasticache_cluster": ArnShape("elasticache", "cluster:{id}"),
+    "mq_broker": ArnShape("mq", "broker:{id}"),
+    "sns_topic": ArnShape("sns", "{id}"),
 }
 
 

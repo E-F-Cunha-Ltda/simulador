@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
 from tools.synthetic_clouds.model.audit import AwsAuditPosture, AwsVpcFlowLog
+from tools.synthetic_clouds.model.aws_services import AwsCacheClusterProfile, AwsMqBrokerProfile, AwsSnsTopicProfile
 from tools.synthetic_clouds.model.azure import AzurePolicyAssignment
 from tools.synthetic_clouds.model.billing import (
     BillingLine,
@@ -164,6 +165,11 @@ class CanonicalEstate:
     aws_reservations: tuple[AwsReservation, ...] = ()
     aws_route_tables: tuple[AwsRouteTable, ...] = ()
     gcp_region_commitments: tuple[GcpRegionCommitment, ...] = ()
+    # Phase 3, Block 2: the ElastiCache clusters, Amazon MQ brokers and SNS topics of the AWS accounts
+    # (`model/aws_services.py`); each profile is keyed by the uuid of its `Resource`.
+    aws_cache_clusters: tuple[AwsCacheClusterProfile, ...] = ()
+    aws_mq_brokers: tuple[AwsMqBrokerProfile, ...] = ()
+    aws_sns_topics: tuple[AwsSnsTopicProfile, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

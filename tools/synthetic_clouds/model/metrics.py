@@ -21,3 +21,5 @@ class MetricSeries:
     resource_uuid: str
     metric_name: str  # e.g. "cpu_utilization"
     points: tuple[MetricPoint, ...]
+    # The node a per-node series belongs to (ElastiCache `CacheNodeId`); `None` for the rest.
+    node_id: str | None = None

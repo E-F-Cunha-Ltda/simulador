@@ -643,7 +643,7 @@ def test_config_items_are_one_per_recordable_resource_and_verbatim(
     # O estate modela tipos que NAO sao objetos (o `data_transfer` e uma linha de custo, sem
     # id em `model/identity.py`): eles nao podem virar configuration item.
     assert excluded, "the AWS estate models at least one type with no object id"
-    assert {resource.resource_type for resource in excluded} == {"data_transfer"}
+    # Phase 3 / Block 2 added three name-identified types (ElastiCache, MQ, SNS): they carry an object id`n    # (the name) but no entry in ``AWS_ID_PREFIXES``, and no Config configuration item is modelled for`n    # them, so they are excluded here exactly like the cost line.`n    assert {resource.resource_type for resource in excluded} == {`n        "data_transfer",`n        "elasticache_cluster",`n        "mq_broker",`n        "sns_topic",`n    }
     assert len(items) == len(recordable), "um configuration item por recurso registravel"
     assert {item["resourceId"] for item in items} == {
         aws_resource_id(resource.resource_type, resource.identity.uuid) for resource in recordable

@@ -10,6 +10,14 @@ non-None ``resource_uuid`` in the resource identity set.
 
 from __future__ import annotations
 
+from tools.synthetic_clouds.model.aws_services import (
+    ELASTICACHE_CLUSTER_STATUSES,
+    ELASTICACHE_ENGINES,
+    METRICS_BY_NAMESPACE,
+    MQ_BROKER_STATES,
+    MQ_DEPLOYMENT_MODES,
+    MQ_ENGINE_TYPES,
+)
 from tools.synthetic_clouds.model.commitments import (
     AWS_RESERVATION_OFFERING_CLASSES,
     AWS_RESERVATION_OFFERING_TYPE,
@@ -90,6 +98,77 @@ def check_no_orphans(estate: CanonicalEstate) -> None:
     _check_instance_integrity(estate, ids)
     _check_attachment_integrity(estate, ids)
     _check_commitment_and_route_integrity(estate, ids)
+    _check_aws_service_integrity(estate)
+
+
+def _check_aws_service_integrity(estate: CanonicalEstate) -> None:
+    """ElastiCache, Amazon MQ and SNS profiles bind to their resources and stay inside the documented enums.
+
+    * each ``elasticache_cluster`` / ``mq_broker`` / ``sns_topic`` resource has exactly one profile
+      of its kind, and each profile names an existing AWS resource of that type;
+    * identifiers (cluster id, broker name, topic name) are unique across the estate and the name is
+      the resource's own;
+    * Engine / CacheClusterStatus / EngineType / BrokerState / DeploymentMode are documented values; a
+      Redis cluster holds one node and a Memcached cluster 1..40 (the ``NumCacheNodes`` page);
+    * every series of these resources names a CloudWatch metric its namespace documents, and a
+      ``node_id`` only where the profile has that node.
+    """
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
+    kinds = (
+        ("elasticache_cluster", estate.aws_cache_clusters, "cache_cluster_id"),
+        ("mq_broker", estate.aws_mq_brokers, "broker_name"),
+        ("sns_topic", estate.aws_sns_topics, "topic_name"),
+    )
+    for resource_type, profiles, name_field in kinds:
+        wanted = {r.identity.uuid for r in estate.resources if r.resource_type == resource_type}
+        seen: set[str] = set()
+        names: set[str] = set()
+        for profile in profiles:
+            resource = by_uuid.get(profile.resource_uuid)
+            if resource is None or resource.resource_type != resource_type or resource.identity.provider != "aws":
+                raise IntegrityError(f"{resource_type}: perfil sem recurso AWS do tipo -> {profile.resource_uuid!r}")
+            if profile.resource_uuid in seen:
+                raise IntegrityError(f"{resource_type}: dois perfis para {profile.resource_uuid!r}")
+            seen.add(profile.resource_uuid)
+            name = getattr(profile, name_field)
+            if name != resource.resource_name or name in names:
+                raise IntegrityError(f"{resource_type}: identificador {name!r} divergente ou repetido")
+            names.add(name)
+        if seen != wanted:
+            raise IntegrityError(f"{resource_type}: recurso sem perfil")
+    for cluster in estate.aws_cache_clusters:
+        if cluster.engine not in ELASTICACHE_ENGINES or cluster.cache_cluster_status not in ELASTICACHE_CLUSTER_STATUSES:
+            raise IntegrityError(f"{cluster.cache_cluster_id}: Engine/CacheClusterStatus fora do conjunto documentado")
+        limit = (1, 1) if cluster.engine == "redis" else (1, 40)
+        if not limit[0] <= cluster.num_cache_nodes <= limit[1]:
+            raise IntegrityError(f"{cluster.cache_cluster_id}: NumCacheNodes fora do documentado para {cluster.engine}")
+        if (cluster.engine == "redis") != (cluster.replication_group_id is not None):
+            raise IntegrityError(f"{cluster.cache_cluster_id}: so um cluster Redis pertence a um replication group")
+    for broker in estate.aws_mq_brokers:
+        if (
+            broker.engine_type not in MQ_ENGINE_TYPES
+            or broker.broker_state not in MQ_BROKER_STATES
+            or broker.deployment_mode not in MQ_DEPLOYMENT_MODES
+        ):
+            raise IntegrityError(f"{broker.broker_name}: EngineType/BrokerState/DeploymentMode fora do documentado")
+    nodes = {c.resource_uuid: set(c.node_ids) for c in estate.aws_cache_clusters}
+    namespace_of = {
+        "elasticache_cluster": "AWS/ElastiCache",
+        "mq_broker": "AWS/AmazonMQ",
+        "sns_topic": "AWS/SNS",
+    }
+    for series in estate.metrics:
+        resource = by_uuid.get(series.resource_uuid)
+        if resource is None or resource.resource_type not in namespace_of:
+            continue
+        if series.metric_name not in METRICS_BY_NAMESPACE[namespace_of[resource.resource_type]]:
+            raise IntegrityError(f"{resource.resource_name}: metrica {series.metric_name!r} nao documentada")
+        if series.node_id is not None and series.node_id not in nodes.get(series.resource_uuid, set()):
+            raise IntegrityError(f"{resource.resource_name}: serie de no inexistente {series.node_id!r}")
+    billed = {line.resource_uuid for line in estate.billing_lines if line.resource_uuid is not None}
+    for resource in estate.resources:
+        if resource.resource_type in namespace_of and resource.identity.uuid not in billed:
+            raise IntegrityError(f"{resource.resource_name}: recurso sem linha de faturamento")
 
 
 def _check_commitment_and_route_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:

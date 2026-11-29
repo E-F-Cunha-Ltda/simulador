@@ -25,6 +25,7 @@ from tools.synthetic_clouds.model.estate import CanonicalEstate
 
 from aws_sim import smithy_rpc
 from aws_sim.projections import cloudwatch
+from aws_sim.request_scope import RequestScope
 from aws_sim.smithy_rpc import SmithyRpcError
 
 #: The JSON-1.0 framing. This is the one the installed botocore sends for CloudWatch:
@@ -87,7 +88,12 @@ def _timestamp(value: Any, key: str) -> datetime:
     raise SmithyRpcError(_CODE_INVALID_PARAMETER, f"{key} is not a valid timestamp: {value!r}.")
 
 
-def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> dict[str, Any]:
+def dispatch(
+    estate: CanonicalEstate,
+    operation: str,
+    body: dict[str, Any],
+    request_scope: RequestScope | None = None,
+) -> dict[str, Any]:
     """Answer one CloudWatch request, returning the result dict."""
     if operation == "ListMetrics":
         return {
@@ -96,6 +102,7 @@ def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> d
                 namespace=body.get("Namespace"),
                 metric_name=body.get("MetricName"),
                 dimensions=body.get("Dimensions"),
+                request_scope=request_scope,
             ),
         }
     if operation == "DescribeAlarms":
@@ -109,7 +116,9 @@ def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> d
         start = _timestamp(_required(body, "StartTime"), "StartTime")
         end = _timestamp(_required(body, "EndTime"), "EndTime")
         try:
-            results = cloudwatch.metric_data(estate, queries=queries, start=start, end=end)
+            results = cloudwatch.metric_data(
+                estate, queries=queries, start=start, end=end, request_scope=request_scope
+            )
         except ValueError as exc:
             # The projection refuses what it cannot evaluate (a math expression, an
             # unknown statistic); the wire reports it instead of answering empty.
