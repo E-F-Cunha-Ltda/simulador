@@ -41,9 +41,44 @@ def _aggregated(path: str, key: str) -> Any:
     return build
 
 
+def _with_data(path: str, key: str) -> Any:
+    """The aggregated list of the first project whose answer carries rows (not every project holds each resource)."""
+
+    def build(client: Any) -> dict[str, Any]:
+        for project in client.get("/v1/projects", headers=_AUTH).json()["projects"]:
+            body = client.get(path.format(p=project["projectId"]), headers=_AUTH).json()
+            flat = _flatten(body.get("items", {}), key)
+            if flat:
+                return {"value": flat}
+        raise AssertionError(f"no project of the estate answers rows for {path}")
+
+    return build
+
+
 def _get(path: str) -> Any:
     return lambda client: client.get(path.format(p=_project(client)), headers=_AUTH).json()
 
+
+def _alerts(client: Any) -> dict[str, Any]:
+    """``gcp_collector.py:50-76``: ``projects().alerts().list(parent, pageSize=1000)`` of the first project holding alerts."""
+    for project in client.get("/v1/projects", headers=_AUTH).json()["projects"]:
+        body = client.get(f"/v3/projects/{project['projectId']}/alerts", params={"pageSize": 1000}, headers=_AUTH).json()
+        if body["alerts"]:
+            return body  # type: ignore[no-any-return]
+    raise AssertionError("no project of the estate answers alerts")
+
+
+def _error_groups(client: Any) -> dict[str, Any]:
+    """``gcp_collector.py:618-627``: ``groupStats().list(projectName, timeRange.period=PERIOD_1_DAY, order=COUNT_DESC, pageSize=20)``.
+
+    The consumer spells the range ``timeRange=`` (rejected by googleapiclient, see ``test_phase3_block4.py``); the wire request of the
+    corrected call is the one made here.
+    """
+    estate = client.app.state.estate
+    by_uuid = {r.identity.uuid: r for r in estate.resources}
+    project = by_uuid[estate.gcp_error_groups[0].resource_uuid].parent_scope_id
+    params = {"timeRange.period": "PERIOD_1_DAY", "order": "COUNT_DESC", "pageSize": 20}
+    return client.get(f"/v1beta1/projects/{project}/groupStats", params=params, headers=_AUTH).json()  # type: ignore[no-any-return]
 
 def _drift(client: Any) -> dict[str, Any]:
     name = project_drift_views(client.app.state.estate).gcp_resource_drifts[0].name
@@ -74,19 +109,30 @@ _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
     (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb", "users"), pins=("size_gb", "users")), _attached_disks),
-    (Contract("gcp-compute-addresses", "value", empty=True, pins=("aggregated_list",)), _aggregated("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
+    (Contract("gcp-compute-addresses", "value", ("name", "address", "status", "selfLink", "users"), pins=("aggregated_list", "self_link", "address", "status", "users", "name")), _with_data("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
     (Contract("gcp-compute-global-addresses", "items", empty=True, pins=("GlobalAddresses",)), _get("/compute/v1/projects/{p}/global/addresses")),
     (Contract("gcp-sqladmin", "items", ("name", "state", "region", "databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
     (Contract("gcp-storage-buckets", "items", ("name", "location", "storageClass", "labels"), pins=("location", "storage_class")), _get("/storage/v1/b?project={p}")),
     (Contract("gcp-functions", "functions", ("name", "status", "labels"), pins=("functions",)), _get("/v1/projects/{p}/locations/-/functions")),
     (Contract("gcp-firewalls", "items", ("name", "direction", "allowed", "sourceRanges", "disabled", "priority"), pins=("source_ranges", "allowed", "direction")), _get("/compute/v1/projects/{p}/global/firewalls")),
     (Contract("gcp-scc-findings", "listFindingsResults", ("finding.category", "finding.severity", "finding.resourceName", "finding.state", "finding.name"), pins=("category", "severity", "resource_name", "state")), _get("/v1/projects/{p}/sources/-/findings")),
-    (Contract("gcp-commitments", "value", empty=True, pins=("regionCommitments", "commitments")), _aggregated("/compute/v1/projects/{p}/aggregated/commitments", "commitments")),
+    (Contract("gcp-commitments", "value", ("name", "region", "status", "type", "startTimestamp", "endTimestamp", "resources"), pins=("name", "region", "status", "type", "startTimestamp", "endTimestamp", "resources", "amount"), source="backend/app/services/providers/gcp/commitment_mapper.py"), _with_data("/compute/v1/projects/{p}/aggregated/commitments", "commitments")),
     (Contract("gcp-crm-projects", "projects", ("projectId", "name", "lifecycleState"), pins=("projects",)), _get("/v1/projects")),
     (Contract("gcp-drift", "resourceDrifts", ("name",), pins=("resourceDrifts",)), _drift),
     (Contract("gcp-time-series", "timeSeries", ("metric.type", "points", "resource.type"), absent=("metric.labels.check_id",), pins=("check_id", "list_time_series")), _get("/v3/projects/{p}/timeSeries")),
     (Contract("gcp-instances-nonrunning", "value", ("name", "status", "zone"), pins=("status",)), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
+    (Contract("gcp-error-reporting", "errorGroupStats", ("count", "affectedUsersCount"), absent=("representativeError", "groupId"), pins=("groupStats", "errorGroupStats", "representativeError", "affectedUsersCount", "serviceContext", "groupId")), _error_groups),
     (Contract("gcp-logging-entries", "entries", ("insertId", "logName", "resource", "timestamp"), pins=("entries", "logName")), _logging),
+    (
+        Contract(
+            "gcp-health-alerts",
+            "alerts",
+            ("name", "state", "openTime", "resource.type", "resource.labels", "metric.type"),
+            absent=("policy.displayName", "policy.severity"),
+            pins=("alerts", "openTime", "displayName", "severity", "nextPageToken", "labels"),
+        ),
+        _alerts,
+    ),
     (Contract("gcp-service-health", "events", empty=True, pins=("events",)), _get("/v1/projects/{p}/locations/global/events")),
     (Contract("gcp-recommender", "recommendations", ("name", "stateInfo.state"), pins=("recommendations",)), _get(f"/v1/projects/{{p}}/locations/global/recommenders/{_RECOMMENDER}/recommendations")),
     (Contract("gcp-gke-get", "", ("name", "selfLink", "location"), absent=("nodePools",), pins=("nodePools", "autoprovisioned")), _gke_get),

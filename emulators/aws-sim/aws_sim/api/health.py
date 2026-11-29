@@ -31,8 +31,11 @@ written, ``aws_collector.py (modulo do consumidor):294-301``.)
 **Both operations answer an EMPTY page, and that is the estate's own answer.** The
 canonical estate models no health entity at all: ``tools/synthetic_clouds/model`` and
 ``generate`` name no incident, no maintenance window, no event category and no affected
-service — the only similar surface, CloudWatch alarms, is absent by the same
-construction (see :mod:`aws_sim.projections.cloudwatch`). So there is nothing to project
+service — the only similar surface, CloudWatch alarms, has a source since
+Phase 3 / Block 3 (a threshold crossing of the customer's own metric series, see
+:mod:`aws_sim.projections.cloudwatch`), but that is not an AWS-side Health event: the Event page only
+exemplifies ``eventTypeCode`` and no published code describes a customer metric crossing, so nothing is
+emitted (unverified, blocking limitation). So there is nothing to project
 and nothing is invented. This is the one place where inventing a row would be worse than
 an empty list: the collector turns each event into a ``HealthEvent`` carrying a severity,
 a recommended action and affected resources, so a synthesized "outage" would raise a

@@ -61,11 +61,11 @@ def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> d
             search_string=str(body.get("SearchString") or ""),
         )
     if operation in _DATA_UNAVAILABLE:
-        # The page documents ``DataUnavailableException`` (HTTP 400) for these three. The
-        # estate has no reservation, and its only AWS commitments are placeholder-sized Savings
-        # Plans with a binary Used/Unused status: no utilization or coverage figure can be
-        # DERIVED from that, and inventing a percentage is what this refuses. The consumer
-        # already treats the exception as "Cost Explorer has no answer" (commitments.py:242).
+        # The page documents ``DataUnavailableException`` (HTTP 400) for these three. Phase 3 /
+        # Block 6 re-measured the estate (tests/test_phase3_block6_ce_decision.py): the plan
+        # commitment is a placeholder, plan coverage flags services a Compute plan does not cover,
+        # and a covered instance's daily hours exceed 24, so no coverage or utilization figure can
+        # be DERIVED, and inventing a percentage is what this refuses. The consumer
         raise JsonApiError("DataUnavailableException", f"{operation}: the requested data is unavailable.")
     if operation == "GetSavingsPlansPurchaseRecommendation":
         # Every member of the response is an object whose values are AWS-computed estimates

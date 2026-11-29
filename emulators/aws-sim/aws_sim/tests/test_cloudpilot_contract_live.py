@@ -35,16 +35,18 @@ class Ctx:
     client: Any
     app: Any
 
-    def auth(self, account: str, service: str) -> dict[str, str]:
+    def auth(self, account: str, service: str, region: str = "us-east-1") -> dict[str, str]:
         return {
             "Authorization": (
                 "AWS4-HMAC-SHA256 "
-                f"Credential={sts.access_key_for_account(account)}/20260101/us-east-1/{service}/aws4_request, "
+                f"Credential={sts.access_key_for_account(account)}/20260101/{region}/{service}/aws4_request, "
                 "SignedHeaders=host;x-amz-date, Signature=deadbeef"
             )
         }
 
-    def call(self, service: str, operation: str, account: str | None = None, **params: Any) -> dict[str, Any]:
+    def call(
+        self, service: str, operation: str, account: str | None = None, region: str = "us-east-1", **params: Any
+    ) -> dict[str, Any]:
         """The request botocore serializes for ``operation``; the answer botocore parses."""
         model = _SESSION.get_service_model(service)
         protocol = "json" if model.protocol == "smithy-rpc-v2-cbor" else model.protocol
@@ -58,7 +60,7 @@ class Ctx:
             prefix = "GraniteServiceVersion20100801" if service == "cloudwatch" else model.metadata["targetPrefix"]
             headers = {"X-Amz-Target": f"{prefix}.{operation}", "Content-Type": f"application/x-amz-json-{version}"}
         if account:
-            headers.update(self.auth(account, model.endpoint_prefix))
+            headers.update(self.auth(account, model.endpoint_prefix, region))
         response = self.client.request(
             request["method"],
             request["url_path"],
@@ -104,20 +106,37 @@ def _estate_bucket(c: Ctx) -> str:
     raise AssertionError("no estate bucket answers GetBucketAcl")
 
 
+def _nat_route_tables(c: Ctx) -> dict[str, Any]:
+    """The call ``_collect_nat_gateway`` makes (resources.py:564): the route tables naming one NAT gateway."""
+    for gateway in c.call("ec2", "DescribeNatGateways")["NatGateways"]:
+        answer = c.call(
+            "ec2",
+            "DescribeRouteTables",
+            Filters=[{"Name": "route.nat-gateway-id", "Values": [gateway["NatGatewayId"]]}],
+        )
+        if answer["RouteTables"]:
+            return answer
+    raise AssertionError("no NAT gateway of the estate is the target of a route table")
+
+
 def _s3(operation: str) -> Any:
     return lambda c: c.call("s3", operation, Bucket=_estate_bucket(c))
 
 
-def _s3_not_configured(operation: str, code: str) -> Any:
-    """Every estate bucket answers the documented "not configured" error: the estate has no such config."""
+def _s3_with_setting(operation: str) -> Any:
+    """The first estate bucket that carries the setting; the others answer the documented NoSuch* code."""
 
     def build(c: Ctx) -> dict[str, Any]:
         answers = [c.call("s3", operation, Bucket=b["Name"]) for b in c.call("s3", "ListBuckets")["Buckets"]]
-        assert {a["Error"]["Code"] for a in answers} == {code}
-        return answers[0]
+        served = [a for a in answers if "Error" not in a]
+        assert served, f"{operation}: no estate bucket carries the setting"
+        assert {a["Error"]["Code"] for a in answers if "Error" in a} <= {
+            "NoSuchPublicAccessBlockConfiguration",
+            "NoSuchBucketPolicy",
+        }
+        return served[0]
 
     return build
-
 
 def _s3_ok(operation: str) -> Any:
     def build(c: Ctx) -> dict[str, Any]:
@@ -284,9 +303,162 @@ def _savings_plans(c: Ctx) -> dict[str, Any]:
     return c.call("savingsplans", "DescribeSavingsPlans", _sp_account(c))
 
 
+def _extension_scope(c: Ctx, profiles: Any) -> tuple[str, str]:
+    """``(account, region)`` of the first Block 2 resource of a kind: the scope a real caller signs with."""
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    resource = index[sorted(profiles, key=lambda p: p.resource_uuid)[0].resource_uuid]
+    return resource.parent_scope_id, resource.region_id
+
+
+def _elasticache(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_cache_clusters)
+    return c.call("elasticache", "DescribeCacheClusters", account, region, ShowCacheNodeInfo=True)
+
+
+def _mq_brokers(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_mq_brokers)
+    return c.call("mq", "ListBrokers", account, region)
+
+
+def _sns_topics(c: Ctx) -> dict[str, Any]:
+    account, region = _extension_scope(c, c.estate.aws_sns_topics)
+    return c.call("sns", "ListTopics", account, region)
+
+
+_DI = "backend/app/services/database_insights"
+
+
+def _pi_case(c: Ctx) -> tuple[Any, str, str, str]:
+    """``(telemetry, DbiResourceId, account, region)`` of the first RDS instance with Performance Insights telemetry."""
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    item = sorted(c.estate.aws_rds_telemetry, key=lambda t: t.resource_uuid)[0]
+    resource = index[item.resource_uuid]
+    return item, item.dbi_resource_id, resource.parent_scope_id, resource.region_id
+
+
+def _pi_window(item: Any) -> dict[str, Any]:
+    return {"StartTime": item.load[30].ts, "EndTime": item.load[36].ts}
+
+
+def _pi_metrics(c: Ctx) -> dict[str, Any]:
+    """``pi_get_resource_metrics`` (client.py:303-326): db.load.avg grouped by wait event, MaxResults 25."""
+    item, dbi, account, region = _pi_case(c)
+    return c.call(
+        "pi", "GetResourceMetrics", account, region, ServiceType="RDS", Identifier=dbi, **_pi_window(item),
+        MetricQueries=[{"Metric": "db.load.avg", "GroupBy": {"Group": "db.wait_event", "Limit": 10}}], PeriodInSeconds=3600, MaxResults=25,
+    )
+
+
+def _pi_dimensions(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListAvailableResourceDimensions", account, region, ServiceType="RDS", Identifier=dbi, Metrics=["db.load"])
+
+
+def _pi_metric_names(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListAvailableResourceMetrics", account, region, ServiceType="RDS", Identifier=dbi, MetricTypes=["db.sql_tokenized.stats"])
+
+
+def _pi_key_details(c: Ctx) -> dict[str, Any]:
+    """``pi_get_dimension_key_details`` (db_load.py:703) with the TOKENIZED id of a Top SQL row, group db.sql."""
+    item, dbi, account, region = _pi_case(c)
+    tokenized_id = dict(item.keys_of("db.sql_tokenized")[0].dimensions)["db.sql_tokenized.id"]
+    return c.call(
+        "pi", "GetDimensionKeyDetails", account, region, ServiceType="RDS", Identifier=dbi, Group="db.sql",
+        GroupIdentifier=tokenized_id, RequestedDimensions=["db.sql.statement"],
+    )
+
+
+def _pi_reports(c: Ctx) -> dict[str, Any]:
+    _item, dbi, account, region = _pi_case(c)
+    return c.call("pi", "ListPerformanceAnalysisReports", account, region, ServiceType="RDS", Identifier=dbi, MaxResults=25)
+
+
+def _log_scope(c: Ctx) -> tuple[Any, str, str]:
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    group = sorted(c.estate.aws_log_groups, key=lambda g: g.resource_uuid)[0]
+    resource = index[group.resource_uuid]
+    return group, resource.parent_scope_id, resource.region_id
+
+
+def _log_events(c: Ctx) -> dict[str, Any]:
+    """``logs_filter_events`` (client.py:573-609): window in ms, ``limit`` <= 10000, ``interleaved``, ``nextToken`` loop."""
+    group, account, region = _log_scope(c)
+    cpu = next(m for m in c.estate.metrics if m.resource_uuid == group.source_uuid and m.metric_name == "cpu_utilization")
+    return c.call(
+        "logs", "FilterLogEvents", account, region, logGroupName=group.log_group_name,
+        startTime=int(cpu.points[48].ts.timestamp() * 1000), endTime=int(cpu.points[96].ts.timestamp() * 1000), limit=200, interleaved=True,
+    )
+
+
+def _rds_prefix_log_groups(c: Ctx) -> dict[str, Any]:
+    """``logs_describe_log_groups`` (client.py:563) with the prefix ``_log_bases`` builds for an estate RDS instance."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+
+    return c.call("logs", "DescribeLogGroups", account, region, logGroupNamePrefix=f"/aws/rds/instance/{ids.resource_id(index[item.resource_uuid])}/")
+
+
+def _rds_clusters(c: Ctx) -> dict[str, Any]:
+    _item, _dbi, account, region = _pi_case(c)
+    return c.call("rds", "DescribeDBClusters", account, region)
+
+
+def _rds_events(c: Ctx) -> dict[str, Any]:
+    """``describe_events`` (client.py:615-649): SourceType db-instance + SourceIdentifier with StartTime/EndTime."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+    from datetime import UTC, datetime, timedelta
+
+    end = datetime.combine(c.estate.sim_now, datetime.min.time(), tzinfo=UTC) + timedelta(hours=12)
+    return c.call(
+        "rds", "DescribeEvents", account, region, SourceType="db-instance", SourceIdentifier=ids.resource_id(index[item.resource_uuid]),
+        StartTime=end - timedelta(days=1), EndTime=end, MaxRecords=100,
+    )
+
+
+def _db_load(c: Ctx) -> dict[str, Any]:
+    """``get_db_load`` (client.py:158-232): DBLoad and DBLoadRelativeToNumVCPUs, Average, ``DBInstanceIdentifier`` dimension."""
+    item, _dbi, account, region = _pi_case(c)
+    index = {r.identity.uuid: r for r in c.estate.resources}
+    from aws_sim import ids
+
+    identifier = ids.resource_id(index[item.resource_uuid])
+    queries = [
+        {"Id": f"{prefix}0", "MetricStat": {"Metric": {"Namespace": "AWS/RDS", "MetricName": name, "Dimensions": [{"Name": "DBInstanceIdentifier", "Value": identifier}]}, "Period": 300, "Stat": "Average"}, "ReturnData": True}
+        for prefix, name in (("a", "DBLoad"), ("r", "DBLoadRelativeToNumVCPUs"))
+    ]
+    return c.call("cloudwatch", "GetMetricData", account, region, MetricDataQueries=queries, **_pi_window(item), ScanBy="TimestampAscending")
+
 # (contract, request builder). Keys are pinned from READS[row].cloudpilot_ref (see module docstring).
 _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  # map_savings_plan :454
+_AWS_COMMIT_MAPPER_RI = _AWS_COMMIT_MAPPER  # map_ec2_reserved_instance :295 / map_rds_reserved_db_instance :375
 _INSTANCE = ("InstanceId", "InstanceType", "State", "LaunchTime")
+def _xray_summaries(c: Ctx) -> dict[str, Any]:
+    """``_xray_summaries_sync`` (cloud_traces.py:205): ``StartTime``/``EndTime`` of the 7-day cap, in a region of an estate EC2 instance."""
+    from datetime import timedelta
+
+    from tools.synthetic_clouds.model import xray as xray_model
+    from tools.synthetic_clouds.model.signals import observation_instant
+
+    resource = xray_model.entries(c.estate)[0].resource
+    end = observation_instant(c.estate.sim_now)
+    return c.call("xray", "GetTraceSummaries", resource.parent_scope_id, resource.region_id, StartTime=end - timedelta(days=7), EndTime=end)
+
+
+def _price_list(c: Ctx) -> dict[str, Any]:
+    """``PriceListClient._get_products`` (iac/plan_estimate/pricing.py:193): the LITERAL EC2 filters, ``MaxResults=1``."""
+    fields = {
+        "regionCode": "us-east-1", "productFamily": "Compute Instance", "instanceType": "m5.large", "operatingSystem": "Linux",
+        "tenancy": "Shared", "preInstalledSw": "NA", "capacitystatus": "Used",
+    }
+    return c.call(
+        "pricing", "GetProducts", ServiceCode="AmazonEC2",
+        Filters=[{"Type": "TERM_MATCH", "Field": k, "Value": v} for k, v in fields.items()], MaxResults=1,
+    )
+
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-regions", "Regions", ("RegionName",)), lambda c: c.call("ec2", "DescribeRegions")),
     (Contract("aws-ec2-instances", "Reservations", (*_INSTANCE, "VpcId", "SubnetId"), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
@@ -296,13 +468,13 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-addresses", "Addresses", ("AllocationId", "PublicIp", "Domain")), lambda c: c.call("ec2", "DescribeAddresses")),
     (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted", "Attachments")), _attached_volumes),
     (Contract("aws-ec2-nat-gateways", "NatGateways", ("NatGatewayId", "State", "VpcId", "SubnetId", "NatGatewayAddresses"), absent=("NatGatewayAddresses.AllocationId", "NatGatewayAddresses.PublicIp"), pins=("VpcId", "SubnetId", "NatGatewayAddresses", "AllocationId", "PublicIp", "PrivateIp")), lambda c: c.call("ec2", "DescribeNatGateways")),
-    (Contract("aws-ec2-route-tables", "RouteTables", empty=True), lambda c: c.call("ec2", "DescribeRouteTables")),
+    (Contract("aws-ec2-route-tables", "RouteTables", ("RouteTableId", "VpcId", "Routes"), pins=("RouteTableId", "VpcId", "Routes", "DestinationCidrBlock", "NatGatewayId", "State", "describe_route_tables")), _nat_route_tables),
     (Contract("aws-ec2-instance-status", "InstanceStatuses", ("InstanceId",)), lambda c: c.call("ec2", "DescribeInstanceStatus")),
     (Contract("aws-eks-nodes-ec2", "Reservations", ("InstanceId",), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
     (Contract("aws-s3-list-buckets", "Buckets", ("Name", "CreationDate")), lambda c: c.call("s3", "ListBuckets")),
-    (Contract("aws-s3-public-access-block", "", ("Error",), absent=("PublicAccessBlockConfiguration",)), _s3_not_configured("GetPublicAccessBlock", "NoSuchPublicAccessBlockConfiguration")),
+    (Contract("aws-s3-public-access-block", "PublicAccessBlockConfiguration", ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")), _s3_with_setting("GetPublicAccessBlock")),
     (Contract("aws-s3-acl", "", ("Grants", "Owner")), _s3("GetBucketAcl")),
-    (Contract("aws-s3-policy", "", ("Error",), absent=("Policy",)), _s3_not_configured("GetBucketPolicy", "NoSuchBucketPolicy")),
+    (Contract("aws-s3-policy", "", ("Policy",)), _s3_with_setting("GetBucketPolicy")),
     (Contract("aws-s3-location", "", ()), _s3_ok("GetBucketLocation")),
     (Contract("aws-rds-instances", "DBInstances", ("DBInstanceIdentifier", "DBInstanceStatus", "Engine", "DBInstanceClass", "MultiAZ")), lambda c: c.call("rds", "DescribeDBInstances")),
     (Contract("aws-rds-instances-obs", "DBInstances", ("DBInstanceIdentifier", "AvailabilityZone")), lambda c: c.call("rds", "DescribeDBInstances")),
@@ -326,22 +498,36 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-sts", "", ("Account", "Arn", "Credentials")), _sts),
     (Contract("aws-sso-role-credentials", "roleCredentials", ("accessKeyId", "secretAccessKey", "sessionToken")), _sso_credentials),
     (Contract("aws-sso-oidc", "", ("clientId", "clientSecret")), _sso_register),
-    (Contract("aws-cw-alarms", "MetricAlarms", empty=True), _cloudwatch_json("DescribeAlarms")),
+    (Contract("aws-elasticache", "CacheClusters", ("CacheClusterId", "Engine", "CacheNodes"), pins=("CacheClusters", "CacheClusterId", "Engine", "CacheNodes", "CacheNodeId", "describe_cache_clusters", "ShowCacheNodeInfo")), _elasticache),
+    (Contract("aws-mq", "BrokerSummaries", ("BrokerId", "BrokerName", "EngineType"), pins=("BrokerSummaries", "BrokerId", "BrokerName", "EngineType", "list_brokers")), _mq_brokers),
+    (Contract("aws-sns", "Topics", ("TopicArn",), pins=("Topics", "TopicArn", "list_topics")), _sns_topics),
+    (Contract("aws-cw-alarms", "MetricAlarms", ("AlarmName", "StateReason", "MetricName", "Namespace", "Dimensions", "Threshold", "ComparisonOperator", "EvaluationPeriods")), _cloudwatch_json("DescribeAlarms")),
     (Contract("aws-cw-metrics", "Metrics", ("MetricName", "Dimensions")), _cloudwatch_json("ListMetrics")),
     (Contract("aws-health-events", "events", empty=True), lambda c: c.call("health", "DescribeEvents")),
     (Contract("aws-cfn-drift", "StackResourceDrifts", ("ResourceType", "PhysicalResourceId", "LogicalResourceId", "StackResourceDriftStatus")), _cfn_drifts),
     (Contract("aws-tagging", "ResourceTagMappingList", ("Tags",)), lambda c: c.call("resourcegroupstaggingapi", "GetResources")),
     (Contract("aws-ecs", "", ("clusterArns", "serviceArns")), _ecs),
     (Contract("aws-dynamodb", "", ("TableNames",)), lambda c: c.call("dynamodb", "ListTables")),
-    (Contract("aws-commit-ri", "ReservedInstances", empty=True), lambda c: c.call("ec2", "DescribeReservedInstances")),
-    (Contract("aws-commit-rds-ri", "ReservedDBInstances", empty=True), lambda c: c.call("rds", "DescribeReservedDBInstances")),
+    (Contract("aws-commit-ri", "ReservedInstances", ("ReservedInstancesId", "Scope", "InstanceType", "InstanceCount", "Start", "End", "State", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "ProductDescription", "InstanceTenancy"), pins=("ReservedInstancesId", "Scope", "AvailabilityZone", "InstanceType", "InstanceCount", "Start", "End", "State", "FixedPrice", "UsagePrice", "Duration", "CurrencyCode", "ProductDescription", "InstanceTenancy"), source=_AWS_COMMIT_MAPPER_RI), lambda c: c.call("ec2", "DescribeReservedInstances")),
+    (Contract("aws-commit-rds-ri", "ReservedDBInstances", ("ReservedDBInstanceId", "DBInstanceClass", "MultiAZ", "ProductDescription", "DBInstanceCount", "StartTime", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "State"), pins=("ReservedDBInstanceId", "DBInstanceClass", "MultiAZ", "ProductDescription", "DBInstanceCount", "StartTime", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "State"), source=_AWS_COMMIT_MAPPER_RI), lambda c: c.call("rds", "DescribeReservedDBInstances")),
     (Contract("aws-commit-sp", "savingsPlans", ("savingsPlanId", "state", "currency", "savingsPlanType"), absent=("region", "termDurationInSeconds", "ec2InstanceFamily", "end"), source=_AWS_COMMIT_MAPPER), _savings_plans),
     (Contract("aws-ce-sp-coverage", "", ("Error",), absent=("SavingsPlansCoverages",)), _ce("GetSavingsPlansCoverage")),
     (Contract("aws-ce-sp-utilization", "", ("Error",), absent=("SavingsPlansUtilization",)), _ce("GetSavingsPlansUtilization")),
     (Contract("aws-ce-ri-utilization", "", ("Error",), absent=("UtilizationsByTime",)), _ce("GetReservationUtilization")),
     (Contract("aws-ce-sp-recommendation", "", absent=("SavingsPlansPurchaseRecommendation",)), lambda c: c.call("ce", "GetSavingsPlansPurchaseRecommendation", SavingsPlansType="COMPUTE_SP", TermInYears="ONE_YEAR", PaymentOption="NO_UPFRONT", LookbackPeriodInDays="THIRTY_DAYS")),
     (Contract("aws-ce-ri-recommendation", "Recommendations", empty=True), lambda c: c.call("ce", "GetReservationPurchaseRecommendation", Service="Amazon Relational Database Service")),
-    (Contract("cost-aws-ce-costs", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="DAILY", Metrics=["UnblendedCost"])),
+    (Contract("aws-rds-pi", "MetricList", ("Key", "DataPoints", "Key.Metric"), pins=("DataPoints", "Key", "Dimensions", "Timestamp", "Value", "db.load.avg"), source=f"{_DI}/db_load.py"), _pi_metrics),
+    (Contract("aws-rds-pi-dimensions", "MetricDimensions", ("Groups", "Metric"), pins=("MetricDimensions",)), _pi_dimensions),
+    (Contract("aws-rds-pi-metrics", "Metrics", ("Metric",), pins=("Metric", "Unit"), source=f"{_DI}/db_load.py"), _pi_metric_names),
+    (Contract("aws-rds-pi-key-details", "Dimensions", ("Dimension", "Status"), absent=("Value",), pins=("Dimensions", "Value"), source=f"{_DI}/db_load.py"), _pi_key_details),
+    (Contract("aws-rds-pi-reports", "AnalysisReports", empty=True, pins=("list_performance_analysis_reports",)), _pi_reports),
+    (Contract("aws-cw-logs", "events", ("timestamp", "message", "logStreamName", "eventId"), pins=("timestamp", "message", "logStreamName", "eventId"), source=f"{_DI}/telemetry.py"), _log_events),
+    (Contract("aws-cw-log-groups", "logGroups", empty=True, pins=("logGroupName",), source=f"{_DI}/telemetry.py"), _rds_prefix_log_groups),
+    (Contract("aws-rds-clusters", "DBClusters", empty=True, pins=("DBClusters", "describe_db_clusters")), _rds_clusters),
+    (Contract("aws-rds-events", "Events", empty=True, pins=("Events", "describe_events")), _rds_events),
+    (Contract("aws-cw-db-load", "MetricDataResults", ("Id", "Timestamps", "Values"), pins=("MetricDataResults", "Timestamps", "Values", "DBLoad", "DBLoadRelativeToNumVCPUs")), _db_load),
+    (Contract("aws-xray", "TraceSummaries", ("Id", "StartTime", "Duration", "Http", "EntryPoint", "ServiceIds", "HasError", "HasFault", "HasThrottle"), pins=("TraceSummaries", "Id", "StartTime", "Duration", "HttpURL", "EntryPoint", "ServiceIds", "HasError", "HasFault", "HasThrottle")), _xray_summaries),
+    (Contract("aws-pricing", "PriceList", empty=True, pins=("PriceList", "get_products", "pricePerUnit")), _price_list),    (Contract("cost-aws-ce-costs", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="DAILY", Metrics=["UnblendedCost"])),
     (Contract("cost-aws-ce-health", "ResultsByTime", ("TimePeriod", "Total")), _ce("GetCostAndUsage", Granularity="MONTHLY", Metrics=["UnblendedCost"])),
 )
 

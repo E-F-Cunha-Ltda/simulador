@@ -423,9 +423,10 @@ def test_resource_columns_project_the_resource_and_empty_without_one(
         assert row["product_location"] == resource.region_name
         assert row["product_product_family"] == resource.service_category
         # The description is the CATALOG's template filled with the row's own values.
-        _subcategory, template = table[resource.resource_type]
-        assert row["line_item_line_item_description"] == template.format(
-            service_name=line.service_name, sku_id=resource.sku_id
+        # A type the catalog table does not describe (Phase 3 / Block 2: Amazon MQ, SNS) emits an EMPTY column.
+        _subcategory, template = table.get(resource.resource_type, ("", ""))
+        assert row["line_item_line_item_description"] == (
+            template.format(service_name=line.service_name, sku_id=resource.sku_id) if template else ""
         )
         described += 1
     assert resource_less, "the AWS estate must carry its billing-only lines"
@@ -571,30 +572,40 @@ def test_savings_plan_columns_project_the_covering_commitment(
     assert covered, "the estate must cover usage with an AWS Savings Plan"
 
 
-def test_no_aws_row_carries_a_reserved_instance_lease(
+def test_only_reserved_instance_fee_rows_carry_a_reserved_instance_lease(
     estate: CanonicalEstate, rows: list[dict[str, str]]
 ) -> None:
-    """The reservation group is empty because no AWS line names a reservation.
+    """The reservation group is filled by the rows that name a reservation, and by no other row.
 
-    ``constants.COMMITMENT_KIND`` gives AWS a Savings Plan, so the reserved-instance
-    group has no line to describe. Asserting it here makes the emptiness a measured fact
-    of the ESTATE rather than a claim in a docstring -- and it is what would break first
-    if a scenario ever emitted an AWS Reserved Instance.
+    The estate holds Reserved Instances (``AwsReservation``), each with a ``reservation``-kind
+    commitment; only their ``RIFee`` lines name one. Asserting it here keeps the group a measured
+    fact of the ESTATE: a row that names no reservation commitment must leave it empty.
     """
-    all_commitments = list(estate.commitments)
-    assert all_commitments, "the estate carries commitments"
-    assert all(commitment.kind != "reservation" for commitment in all_commitments)
-    for row in rows:
-        for column in (
-            "reservation_reservation_a_r_n",
-            "reservation_start_time",
-            "reservation_end_time",
-            "reservation_total_reserved_units",
-            "reservation_unused_quantity",
-            "reservation_availability_zone",
-        ):
-            assert row[column] == "", column
-
+    reservations = {c.identity.uuid: c for c in estate.commitments if c.kind == "reservation"}
+    assert reservations, "the estate carries Reserved Instances"
+    named = 0
+    for line, row in _bound_rows(estate, rows):
+        commitment = reservations.get(line.commitment_discount_id or "")
+        if commitment is None:
+            for column in (
+                "reservation_reservation_a_r_n",
+                "reservation_start_time",
+                "reservation_end_time",
+                "reservation_availability_zone",
+                "reservation_total_reserved_units",
+                "reservation_unused_quantity",
+            ):
+                assert row[column] == "", column
+            continue
+        named += 1
+        assert row["line_item_line_item_type"] == "RIFee"
+        assert row["reservation_reservation_a_r_n"] == commitment.identity.uuid
+        assert row["reservation_start_time"] == commitment.period_start.isoformat()
+        assert row["reservation_end_time"] == commitment.period_end.isoformat()
+        assert row["reservation_total_reserved_units"] == focus_aws._money(commitment.quantity)
+        # a fee line has no Unused status (none is asserted), so no unused quantity is projected
+        assert row["reservation_unused_quantity"] == ""
+    assert named, "the RIFee rows reach the CUR 2.0 export"
 
 def test_account_columns_are_projected_unmarked(
     estate: CanonicalEstate, rows: list[dict[str, str]]

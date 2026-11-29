@@ -49,8 +49,17 @@ from tools.synthetic_clouds.generate.estate_builder import (
     build_estate,
 )
 from tools.synthetic_clouds.model.estate import CanonicalEstate
-from tools.synthetic_clouds.model.metrics import MetricPoint
+from tools.synthetic_clouds.model.metrics import MetricPoint, MetricSeries
 from tools.synthetic_clouds.model.resource import Resource
+
+#: Phase 3 / Block 2 resources carry CloudWatch-named series (`generate/aws_extension.py`) of their own;
+#: this module pins the original CPU / memory metering, so it reads the series of the other types.
+_BLOCK2_TYPES = frozenset({"elasticache_cluster", "mq_broker", "sns_topic"})
+
+
+def _base_metrics(estate: CanonicalEstate) -> tuple[MetricSeries, ...]:
+    index = {r.identity.uuid: r for r in estate.resources}
+    return tuple(s for s in estate.metrics if index[s.resource_uuid].resource_type not in _BLOCK2_TYPES)
 
 _SEED = 123
 _PROFILE = "small"
@@ -62,7 +71,7 @@ def _index(estate: CanonicalEstate) -> dict[str, Resource]:
 
 def _types_with_series(estate: CanonicalEstate) -> set[str]:
     index = _index(estate)
-    return {index[series.resource_uuid].resource_type for series in estate.metrics}
+    return {index[series.resource_uuid].resource_type for series in _base_metrics(estate)}
 
 
 def test_aws_types_that_the_cloudwatch_shim_can_name_are_metered() -> None:
@@ -87,7 +96,7 @@ def test_every_series_belongs_to_a_metered_resource() -> None:
     estate = build_estate(_SEED, _PROFILE, "USD")
     index = _index(estate)
 
-    assert {series.metric_name for series in estate.metrics} == {_CPU_UTILIZATION, _MEMORY_UTILIZATION}
+    assert {series.metric_name for series in _base_metrics(estate)} == {_CPU_UTILIZATION, _MEMORY_UTILIZATION}
     assert _types_with_series(estate) == {
         "virtual_machine",
         "sql_database",
@@ -98,8 +107,8 @@ def test_every_series_belongs_to_a_metered_resource() -> None:
     }
 
     metered = [r for r in estate.resources if r.resource_type in _types_with_series(estate)]
-    cpu_series = [s for s in estate.metrics if s.metric_name == _CPU_UTILIZATION]
-    memory_series = [s for s in estate.metrics if s.metric_name == _MEMORY_UTILIZATION]
+    cpu_series = [s for s in _base_metrics(estate) if s.metric_name == _CPU_UTILIZATION]
+    memory_series = [s for s in _base_metrics(estate) if s.metric_name == _MEMORY_UTILIZATION]
     # Every metered resource carries CPU; only the memory-metered types carry memory, and
     # every one of those carries exactly one memory series.
     assert {s.resource_uuid for s in cpu_series} == {r.identity.uuid for r in metered}
@@ -108,9 +117,9 @@ def test_every_series_belongs_to_a_metered_resource() -> None:
     assert len(memory_series) == len(
         [r for r in metered if r.resource_type in _MEMORY_METERED_RESOURCE_TYPES],
     )
-    assert len(estate.metrics) == len(metered) + len(memory_series)
+    assert len(_base_metrics(estate)) == len(metered) + len(memory_series)
     # Every series resolves to a real resource: no orphan (F2 in validate/integrity.py).
-    assert all(series.resource_uuid in index for series in estate.metrics)
+    assert all(series.resource_uuid in index for series in _base_metrics(estate))
 
 
 def test_types_no_consumer_can_name_carry_no_series() -> None:
@@ -120,7 +129,7 @@ def test_types_no_consumer_can_name_carry_no_series() -> None:
     unmetered_aws = {"s3_bucket", "lambda_function", "application_lb", "ecs_cluster", "dynamodb_table"}
 
     assert unmetered_aws <= {r.resource_type for r in estate.resources}
-    assert not (unmetered_aws & {index[s.resource_uuid].resource_type for s in estate.metrics})
+    assert not (unmetered_aws & {index[s.resource_uuid].resource_type for s in _base_metrics(estate)})
 
 
 def _expected_points(
@@ -183,10 +192,10 @@ def test_series_values_come_from_the_per_resource_stream() -> None:
     exactly the coupling the per-resource key removes.
     """
     estate = build_estate(_SEED, _PROFILE, "USD")
-    assert estate.metrics
-    assert {series.metric_name for series in estate.metrics} == {_CPU_UTILIZATION, _MEMORY_UTILIZATION}
+    assert _base_metrics(estate)
+    assert {series.metric_name for series in _base_metrics(estate)} == {_CPU_UTILIZATION, _MEMORY_UTILIZATION}
 
-    for series in estate.metrics:
+    for series in _base_metrics(estate):
         timestamps = tuple(point.ts for point in series.points)
         assert series.points == _expected_points(series.resource_uuid, series.metric_name, timestamps)
 
@@ -195,7 +204,7 @@ def test_two_resources_of_one_type_do_not_share_a_value() -> None:
     """A shared per-type stream would give every instance the same series; this one does not."""
     estate = build_estate(_SEED, _PROFILE, "USD")
     index = _index(estate)
-    ec2 = [s for s in estate.metrics if index[s.resource_uuid].resource_type == "ec2_instance"]
+    ec2 = [s for s in _base_metrics(estate) if index[s.resource_uuid].resource_type == "ec2_instance"]
 
     assert len(ec2) > 1
     assert len({s.points for s in ec2}) == len(ec2)
@@ -213,7 +222,7 @@ def test_points_land_on_every_hour_of_the_window() -> None:
     estate = build_estate(_SEED, _PROFILE, "USD")
     expected_days = (estate.sim_now - estate.sim_start).days + 1
 
-    for series in estate.metrics:
+    for series in _base_metrics(estate):
         assert len(series.points) == expected_days * _METRIC_HOURS_PER_DAY
         assert [point.ts.date() for point in series.points] == [
             date.fromordinal(estate.sim_start.toordinal() + offset)
@@ -254,7 +263,7 @@ def test_the_daily_cycle_shapes_the_day_without_lifting_a_peak_out_of_its_band()
     # hour a sample is taken in genuinely shapes the day.
     assert max(_METRIC_INTRADAY_SHAPE) / min(_METRIC_INTRADAY_SHAPE) > 1.5
 
-    for series in estate.metrics:
+    for series in _base_metrics(estate):
         low, high = _expected_band(series.resource_uuid, series.metric_name, len(series.points))
         values = [point.value for point in series.points]
         peak = max(values)
@@ -308,7 +317,7 @@ def test_metering_one_type_does_not_move_another_types_values() -> None:
     wanted = {"virtual_machine": "azure", "compute_instance": "gcp", "ec2_instance": "aws"}
     checked: set[str] = set()
 
-    for series in estate.metrics:
+    for series in _base_metrics(estate):
         resource = index[series.resource_uuid]
         if wanted.get(resource.resource_type) != resource.identity.provider:
             continue
@@ -345,8 +354,8 @@ def test_cpu_utilization_samples_are_percentages_on_both_sides_of_the_detector_t
     ceilings (``analyzer.py (modulo do consumidor)``).
     """
     estate = build_estate(_SEED, _PROFILE, "USD")
-    samples = [point.value for series in estate.metrics for point in series.points]
-    peaks = [max(point.value for point in series.points) for series in estate.metrics]
+    samples = [point.value for series in _base_metrics(estate) for point in series.points]
+    peaks = [max(point.value for point in series.points) for series in _base_metrics(estate)]
     flagged = [peak for peak in peaks if peak < 20.0]
 
     assert samples, "the estate meters resources, so there are samples to check"

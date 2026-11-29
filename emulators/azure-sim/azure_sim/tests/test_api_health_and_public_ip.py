@@ -1,7 +1,8 @@
 """Resource Health and Alerts Management reads (documented envelope, no invented rows) and the Public IP read.
 
-FEAT-003. The estate carries no health state, no service-health event and no fired alert, so
-those reads answer the published envelope with an empty ``value`` (see ``api/health.py``). The
+FEAT-003. The estate carries no service-health event, so that read answers the published envelope
+with an empty ``value`` (see ``api/health.py``); the alerts read is valued since Phase 3 / Block 3
+(``test_phase3_block3.py``). The
 public IP read serves the estate's ``PublicIpProfile`` rows (Phase 2 / Block 2).
 """
 from __future__ import annotations
@@ -12,7 +13,6 @@ _SUB = "/subscriptions/0de2e68d-bb29-52ac-9934-b4d930c33902"
 
 _CASES = (
     (f"{_SUB}/providers/Microsoft.ResourceHealth/events", "2022-10-01"),
-    (f"{_SUB}/providers/Microsoft.AlertsManagement/alerts", "2019-03-01"),
 )
 _PUBLIC_IP = f"{_SUB}/providers/Microsoft.Network/publicIPAddresses"
 _AVAILABILITY = f"{_SUB}/providers/Microsoft.ResourceHealth/availabilityStatuses"

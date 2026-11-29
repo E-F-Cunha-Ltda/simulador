@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
 from tools.synthetic_clouds.model.audit import AwsAuditPosture, AwsVpcFlowLog
+from tools.synthetic_clouds.model.aws_services import AwsCacheClusterProfile, AwsMqBrokerProfile, AwsSnsTopicProfile
 from tools.synthetic_clouds.model.azure import AzurePolicyAssignment
 from tools.synthetic_clouds.model.billing import (
     BillingLine,
@@ -20,7 +21,14 @@ from tools.synthetic_clouds.model.billing import (
     DailyConsumption,
     ListPrice,
 )
-from tools.synthetic_clouds.model.commitments import AzureReservation, Commitment, Credit, Tax
+from tools.synthetic_clouds.model.commitments import (
+    AwsReservation,
+    AzureReservation,
+    Commitment,
+    Credit,
+    GcpRegionCommitment,
+    Tax,
+)
 from tools.synthetic_clouds.model.compute import InstanceProfile
 from tools.synthetic_clouds.model.hierarchy import AwsOrg, AzureMgmtGroup, BillingAccount, GcpOrg
 from tools.synthetic_clouds.model.iac import IacStateSnapshot, InventoryAsset
@@ -33,6 +41,7 @@ from tools.synthetic_clouds.model.native import (
     NativeRecommendation,
 )
 from tools.synthetic_clouds.model.network import (
+    AwsRouteTable,
     AwsSecurityGroup,
     GcpFirewallRule,
     NetworkFlow,
@@ -41,7 +50,9 @@ from tools.synthetic_clouds.model.network import (
 )
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
+from tools.synthetic_clouds.model.signals import Signal
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
+from tools.synthetic_clouds.model.telemetry import AwsLogGroupProfile, GcpErrorGroupProfile, RdsTelemetry
 
 
 @dataclass(slots=True, frozen=True)
@@ -150,6 +161,24 @@ class CanonicalEstate:
     eks_nodegroup_profiles: tuple[EksNodegroupProfile, ...] = ()
     # As reservas ``Microsoft.Capacity`` da Azure (``model/commitments.py::AzureReservation``).
     azure_reservations: tuple[AzureReservation, ...] = ()
+    # As reservas EC2/RDS da AWS (``model/commitments.py::AwsReservation``), as tabelas de rota
+    # por VPC (``model/network.py::AwsRouteTable``) e os compromissos regionais de recurso da
+    # GCP (``model/commitments.py::GcpRegionCommitment``).
+    aws_reservations: tuple[AwsReservation, ...] = ()
+    aws_route_tables: tuple[AwsRouteTable, ...] = ()
+    gcp_region_commitments: tuple[GcpRegionCommitment, ...] = ()
+    # Phase 3, Block 2: the ElastiCache clusters, Amazon MQ brokers and SNS topics of the AWS accounts
+    # (`model/aws_services.py`); each profile is keyed by the uuid of its `Resource`.
+    aws_cache_clusters: tuple[AwsCacheClusterProfile, ...] = ()
+    aws_mq_brokers: tuple[AwsMqBrokerProfile, ...] = ()
+    aws_sns_topics: tuple[AwsSnsTopicProfile, ...] = ()
+    # Phase 3, Block 3: runs of the metric series above the synthetic threshold (`model/signals.py`).
+    signals: tuple[Signal, ...] = ()
+    # Phase 3, Block 4: Performance Insights state per RDS instance, log groups of the billed cloudwatch_logs
+    # resources and the Error Reporting group of each GCP compute/Cloud SQL resource (`model/telemetry.py`).
+    aws_rds_telemetry: tuple[RdsTelemetry, ...] = ()
+    aws_log_groups: tuple[AwsLogGroupProfile, ...] = ()
+    gcp_error_groups: tuple[GcpErrorGroupProfile, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

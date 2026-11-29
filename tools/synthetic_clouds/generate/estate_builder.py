@@ -24,6 +24,7 @@ from typing import Any
 
 from tools.synthetic_clouds.clock import SimClock, export_time_for
 from tools.synthetic_clouds.determinism import stream_rng
+from tools.synthetic_clouds.generate import aws_extension as ext_series
 from tools.synthetic_clouds.generate import constants as const
 from tools.synthetic_clouds.generate.constants import S3RegionalAccessSpec
 from tools.synthetic_clouds.generate.consumption import daily_quantity
@@ -40,6 +41,15 @@ from tools.synthetic_clouds.model.audit import (
     AwsSecurityHubEnrollment,
     AwsVpcFlowLog,
 )
+from tools.synthetic_clouds.model.aws_services import (
+    ELASTICACHE_ENGINE_MEMCACHED,
+    ELASTICACHE_ENGINE_REDIS,
+    MQ_ENGINE_ACTIVEMQ,
+    MQ_ENGINE_RABBITMQ,
+    AwsCacheClusterProfile,
+    AwsMqBrokerProfile,
+    AwsSnsTopicProfile,
+)
 from tools.synthetic_clouds.model.azure import (
     POLICY_EFFECT_DISABLED,
     AzurePolicyAssignment,
@@ -52,7 +62,17 @@ from tools.synthetic_clouds.model.billing import (
     ListPrice,
 )
 from tools.synthetic_clouds.model.capacity import CapacityReservation
-from tools.synthetic_clouds.model.commitments import AzureReservation, Commitment, Credit, Tax
+from tools.synthetic_clouds.model.commitments import (
+    AWS_RESERVATION_OFFERING_CLASSES,
+    AWS_RESERVATION_OFFERING_TYPE,
+    GCP_COMMITMENT_PLANS,
+    AwsReservation,
+    AzureReservation,
+    Commitment,
+    Credit,
+    GcpRegionCommitment,
+    Tax,
+)
 from tools.synthetic_clouds.model.compute import STATE_RUNNING, STATE_STOPPED, InstanceProfile
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.hierarchy import (
@@ -94,6 +114,7 @@ from tools.synthetic_clouds.model.native import (
 from tools.synthetic_clouds.model.network import (
     AWS_DEFAULT_SECURITY_GROUP_DESCRIPTION,
     AWS_DEFAULT_SECURITY_GROUP_NAME,
+    AWS_LOCAL_GATEWAY_ID,
     DECISION_ALLOWED,
     DECISION_DENIED,
     DIRECTION_EGRESS,
@@ -102,6 +123,8 @@ from tools.synthetic_clouds.model.network import (
     GCP_FIREWALL_LOG_INCLUDE_ALL,
     AwsIpPermission,
     AwsIpRange,
+    AwsRoute,
+    AwsRouteTable,
     AwsSecurityGroup,
     GcpFirewallEntry,
     GcpFirewallRule,
@@ -113,6 +136,7 @@ from tools.synthetic_clouds.model.network import (
 )
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
+from tools.synthetic_clouds.model.signals import derive_signals
 from tools.synthetic_clouds.model.storage import (
     AwsAclOwner,
     AwsBucketGrant,
@@ -121,6 +145,16 @@ from tools.synthetic_clouds.model.storage import (
     AwsPolicyStatement,
     AwsPublicAccessBlock,
     AwsRegionalAccessBlock,
+)
+from tools.synthetic_clouds.model.telemetry import (
+    ERROR_RESOURCE_TYPES,
+    AwsLogGroupProfile,
+    GcpErrorGroupProfile,
+    RdsTelemetry,
+    build_rds_telemetry,
+    error_group_id,
+    error_message,
+    log_group_name,
 )
 from tools.synthetic_clouds.render.markers import (
     FICTIONAL_DOMAIN,
@@ -1245,6 +1279,83 @@ def _aws_vpc_flow_logs(seed: int, resources: Sequence[Resource]) -> tuple[AwsVpc
     return tuple(configuracoes)
 
 
+def _aws_route_tables(
+    seed: int,
+    segments: Sequence[NetworkSegment],
+    interfaces: Sequence[NetworkInterface],
+    resources: Sequence[Resource],
+) -> tuple[AwsRouteTable, ...]:
+    """The route tables of each AWS VPC: its main table plus one table per NAT gateway.
+
+    A VPC is a ``NetworkSegment`` of an AWS scope (``segment_id`` is the ``VpcId`` the NAT gateway
+    and security group reads already publish). Every VPC has the MAIN table AWS creates with it,
+    carrying the local route and the implicit main association. The estate models no internet
+    gateway, peering, transit or VPN gateway, so the only target a route can name is a NAT gateway
+    of the estate: each NAT gateway of a VPC gets a custom table with the local route and
+    ``0.0.0.0/0`` -> that gateway. The custom table has no subnet association, because the estate
+    does not say which subnet routes through the gateway (the NAT's own subnet cannot).
+    Ids are the AWS shapes (``rtb-`` and ``rtbassoc-`` plus 17 hex) minted from the seed and the
+    segment, so a build reproduces them and no existing id moves.
+    """
+    segment_of = {interface.resource_uuid: interface.segment_uuid for interface in interfaces}
+    nat_by_segment: dict[str, list[Resource]] = {}
+    for resource in resources:
+        if resource.identity.provider == const.PROVIDER_KEY_AWS and resource.resource_type == "nat_gateway":
+            segment_uuid = segment_of.get(resource.identity.uuid)
+            if segment_uuid is not None:
+                nat_by_segment.setdefault(segment_uuid, []).append(resource)
+
+    def _hex17(label: str) -> str:
+        return hashlib.sha256(f"{seed}:{label}".encode()).hexdigest()[:17]
+
+    tables: list[AwsRouteTable] = []
+    for segment in sorted(
+        (item for item in segments if item.provider == SCOPE_PROVIDER_AWS),
+        key=lambda item: (item.scope_id, item.region_id, item.segment_uuid),
+    ):
+        cidrs = const.AWS_ROUTE_TABLE_VPC_CIDRS
+        cidr = cidrs[int(hashlib.sha256(f"{seed}:vpc-cidr:{segment.segment_uuid}".encode()).hexdigest()[:8], 16) % len(cidrs)]
+        local = AwsRoute(
+            destination_cidr_block=cidr,
+            origin="CreateRouteTable",
+            state="active",
+            gateway_id=AWS_LOCAL_GATEWAY_ID,
+        )
+        tables.append(
+            AwsRouteTable(
+                route_table_id=f"rtb-{_hex17(f'rtb-main:{segment.segment_uuid}')}",
+                association_id=f"rtbassoc-{_hex17(f'rtbassoc-main:{segment.segment_uuid}')}",
+                segment_uuid=segment.segment_uuid,
+                scope_id=segment.scope_id,
+                region_id=segment.region_id,
+                vpc_id=segment.segment_id,
+                is_main=True,
+                routes=(local,),
+            )
+        )
+        for nat in sorted(nat_by_segment.get(segment.segment_uuid, []), key=lambda item: item.identity.uuid):
+            tables.append(
+                AwsRouteTable(
+                    route_table_id=f"rtb-{_hex17(f'rtb-nat:{nat.identity.uuid}')}",
+                    association_id=None,
+                    segment_uuid=segment.segment_uuid,
+                    scope_id=segment.scope_id,
+                    region_id=segment.region_id,
+                    vpc_id=segment.segment_id,
+                    is_main=False,
+                    routes=(
+                        local,
+                        AwsRoute(
+                            destination_cidr_block=const.AWS_ROUTE_TABLE_DEFAULT_DESTINATION,
+                            origin="CreateRoute",
+                            state="active",
+                            nat_gateway_uuid=nat.identity.uuid,
+                        ),
+                    ),
+                )
+            )
+    return tuple(tables)
+
 def _aws_bucket_postures(seed: int, resources: Sequence[Resource]) -> tuple[AwsBucketPosture, ...]:
     """A POSTURA dos buckets S3 -- ACL, bucket policy e public access block.
 
@@ -1663,6 +1774,22 @@ class _ScopedResource:
     sku_id: str
     unit: str
     list_unit_price: Decimal
+
+
+@dataclass(slots=True, frozen=True)
+class _AwsExtension:
+    """What the Phase 3 / Block 2 pass adds: the resources and everything bound to them."""
+
+    scoped: list[_ScopedResource]
+    cache_clusters: list[AwsCacheClusterProfile]
+    mq_brokers: list[AwsMqBrokerProfile]
+    sns_topics: list[AwsSnsTopicProfile]
+    metrics: list[MetricSeries]
+    consumption: list[DailyConsumption]
+    lines: list[BillingLine]
+    list_prices: list[ListPrice]
+    contracted: list[ContractedPrice]
+    inventory: list[InventoryAsset]
 
 
 class EstateBuilder:
@@ -2684,6 +2811,408 @@ class EstateBuilder:
             )
         return reservations
 
+    def _build_aws_reservations(
+        self, scoped: list[_ScopedResource]
+    ) -> tuple[list[AwsReservation], list[Commitment], list[BillingLine]]:
+        """The EC2 and RDS Reserved Instances, their commitments and their ``RIFee`` lines.
+
+        Which instances a reservation covers is decided PER INSTANCE by the hash of its uuid
+        (``const.AWS_RESERVATION_COVERAGE``), so a resource keeps its verdict whatever else the
+        estate holds. EC2: one reservation per (account, region, SKU) over the covered instances.
+        RDS: one reservation per covered instance -- an RDS reservation matches class, engine and
+        deployment together, and the estate's instances of one class differ in engine.
+
+        Each reservation gets a ``Commitment(kind="reservation")`` (the CUR/FOCUS commitment
+        columns resolve it by id) and one ``Purchase`` billing line per day naming it: the
+        recurring fee a ``No Upfront`` Reserved Instance bills (CUR ``RIFee``). The covered
+        instances' own usage lines are NOT relabelled (``DiscountedUsage``): pre-existing lines
+        never change, so the fee is additional spend and the covered usage keeps its price.
+        """
+        groups: dict[tuple[str, str, str, str, str], list[_ScopedResource]] = {}
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            service = const.AWS_RESERVABLE_TYPES.get(sr.resource.resource_type) if sr.provider == "aws" else None
+            if service is None:
+                continue
+            draw = stream_rng(self.seed, f"aws-reservation-cover/{sr.resource.identity.uuid}").random()
+            if draw >= const.AWS_RESERVATION_COVERAGE:
+                continue
+            res = sr.resource
+            # RDS: the instance's own uuid in the key makes each instance its own group.
+            member = res.identity.uuid if service == "rds" else ""
+            groups.setdefault((service, res.parent_scope_id, res.region_id, sr.sku_id, member), []).append(sr)
+        start_day = self.clock.sim_start
+        start = datetime.combine(start_day, time(0, 0), tzinfo=UTC)
+        reservations: list[AwsReservation] = []
+        commitments: list[Commitment] = []
+        lines: list[BillingLine] = []
+        for (service, scope_id, region_id, sku_id, _member), members in sorted(groups.items()):
+            key = f"aws-reservation/{service}/{scope_id}/{region_id}/{sku_id}/{_member}"
+            reservation_uuid = self.identity.uuid_for(key)
+            digest = hashlib.sha256(reservation_uuid.encode()).digest()
+            duration = const.AWS_RESERVATION_DURATIONS[digest[0] % len(const.AWS_RESERVATION_DURATIONS)]
+            offering_class = AWS_RESERVATION_OFFERING_CLASSES[digest[1] % len(AWS_RESERVATION_OFFERING_CLASSES)]
+            first = members[0]
+            hourly = _q(first.list_unit_price * const.CONTRACTED_DISCOUNT)
+            count = len(members)
+            identity = self._path(f"aws/reservation/{service}/{scope_id}/{region_id}/{sku_id}/{_member}", "aws")
+            hours = Decimal(count * 24) * Decimal(len(self.clock.days()))
+            commitments.append(
+                Commitment(
+                    identity=identity,
+                    kind="reservation",
+                    scope_id=scope_id,
+                    period_start=start_day,
+                    period_end=self.clock.sim_now,
+                    committed_amount=_q(hourly * count),
+                    status="Used",
+                    name=synth_name(f"Reserved Instances {service.upper()} {scope_id} {sku_id}"),
+                    quantity=_q(hours),
+                    unit=const.COMMITMENT_UNIT["reservation"],
+                    plan_type=None,
+                )
+            )
+            reservations.append(
+                AwsReservation(
+                    reservation_uuid=reservation_uuid,
+                    commitment_uuid=identity.uuid,
+                    service=service,
+                    scope_id=scope_id,
+                    region_id=region_id,
+                    sku_id=sku_id,
+                    resource_uuids=tuple(sorted(item.resource.identity.uuid for item in members)),
+                    start=start,
+                    duration_seconds=duration,
+                    offering_class=offering_class,
+                    offering_type=AWS_RESERVATION_OFFERING_TYPE,
+                    hourly_recurring_amount=hourly,
+                )
+            )
+            fee = _q(hourly * Decimal(count * 24))
+            for day in self.clock.days():
+                lines.append(self._reservation_fee_line(first, identity.uuid, day, fee, count))
+        return reservations, commitments, lines
+
+    def _reservation_fee_line(
+        self, sr: _ScopedResource, commitment_uuid: str, day: date, fee: Decimal, count: int
+    ) -> BillingLine:
+        """One day of a reservation's recurring fee: a ``Purchase`` line with no resource."""
+        line_id = self.identity.uuid_for(f"line/{commitment_uuid}/{day.isoformat()}/RIFee")
+        charge_start = datetime.combine(day, _MIDDAY, tzinfo=UTC)
+        quantity = _q(Decimal(count * 24))
+        return BillingLine(
+            line_id=line_id,
+            resource_uuid=None,
+            billing_account_id=sr.billing_account_id,
+            sub_account_id=sr.resource.parent_scope_id,
+            invoice_id=None,
+            service_name=sr.service_name,
+            service_category=sr.service_category,
+            charge_category="Purchase",
+            charge_period_start=charge_start,
+            charge_period_end=charge_start + timedelta(days=1),
+            billing_period_start=day.replace(day=1),
+            billing_period_end=_month_end(day),
+            export_time=export_time_for(day),
+            is_restatement=False,
+            restates_date=None,
+            billed_cost=fee,
+            effective_cost=fee,
+            list_cost=_q(sr.list_unit_price * quantity),
+            contracted_cost=fee,
+            pricing_quantity=quantity,
+            pricing_unit=sr.unit,
+            pricing_category="Committed",
+            region_id=sr.resource.region_id,
+            region_name=sr.resource.region_name,
+            tags=(),
+            commitment_discount_id=commitment_uuid,
+            # FOCUS: the status of a recurring fee is not "used" or "unused" -- the fee is the whole
+            # commitment, not a consumption of it -- so none is asserted.
+            commitment_discount_status=None,
+            currency=self.currency,
+            service_provider_name=const.FOCUS_PROVIDER_NAME[sr.provider],
+            is_duplicate=False,
+            source_fingerprint=source_fingerprint(line_id),
+        )
+
+    def _build_gcp_region_commitments(self, scoped: list[_ScopedResource]) -> list[GcpRegionCommitment]:
+        """One regional resource-based commitment per (project, region, machine series).
+
+        It sizes the project's instances of that series in that region (``const.GCP_COMMITMENT_COVERAGE``
+        decides, per instance, by the hash of its uuid, whether the instance counts), from the
+        machine type's published shape. State-only: the billing export carries no line for it.
+        """
+        groups: dict[tuple[str, str, str], list[_ScopedResource]] = {}
+        for sr in sorted(scoped, key=lambda item: item.resource.identity.uuid):
+            if sr.provider != SCOPE_PROVIDER_GCP or sr.resource.resource_type != "compute_instance":
+                continue
+            if sr.sku_id not in const.GCP_COMMITMENT_SHAPES:
+                continue
+            draw = stream_rng(self.seed, f"gcp-commitment-cover/{sr.resource.identity.uuid}").random()
+            if draw >= const.GCP_COMMITMENT_COVERAGE:
+                continue
+            groups.setdefault((sr.resource.parent_scope_id, sr.resource.region_id, sr.sku_id), []).append(sr)
+        start = self.clock.sim_start
+        commitments: list[GcpRegionCommitment] = []
+        for (scope_id, region_id, sku_id), members in sorted(groups.items()):
+            series, vcpus, memory_mb = const.GCP_COMMITMENT_SHAPES[sku_id]
+            commitment_uuid = self.identity.uuid_for(f"gcp-region-commitment/{scope_id}/{region_id}/{sku_id}")
+            index = hashlib.sha256(commitment_uuid.encode()).digest()[0] % len(GCP_COMMITMENT_PLANS)
+            years = const.GCP_COMMITMENT_PLAN_YEARS[index]
+            try:
+                end = start.replace(year=start.year + years)
+            except ValueError:  # Feb 29 -> Feb 28
+                end = start.replace(year=start.year + years, day=28)
+            commitments.append(
+                GcpRegionCommitment(
+                    commitment_uuid=commitment_uuid,
+                    scope_id=scope_id,
+                    region_id=region_id,
+                    machine_series=series,
+                    plan=GCP_COMMITMENT_PLANS[index],
+                    start=start,
+                    end=end,
+                    vcpus=vcpus * len(members),
+                    memory_mb=memory_mb * len(members),
+                    resource_uuids=tuple(sorted(item.resource.identity.uuid for item in members)),
+                )
+            )
+        return commitments
+    def _build_aws_service_extension(self, scopes: list[tuple[str, str, str]]) -> _AwsExtension:
+        """ElastiCache, Amazon MQ and SNS resources for every AWS account (Phase 3, Block 2).
+
+        Built AFTER everything else and from its own sub-seeded streams, so no pre-existing
+        resource, line, series or draw moves: the resources are appended to the base resource
+        list rather than rows of ``AWS_SERVICES`` (a row there would shift ``n % len(services)``).
+        Per account: one Redis replication group of two members (``<group>-001``/``-002``, one node
+        each), one two-node Memcached cluster, one ActiveMQ and one RabbitMQ broker and two SNS
+        topics. Identifiers carry a short account hash so they are unique across the estate (one
+        aws-sim endpoint serves every account).
+
+        Billing is coherent with the metering: ElastiCache bills 24 h x nodes a day, an MQ broker 24 h,
+        and an SNS topic bills the messages its ``NumberOfMessagesPublished`` series counted that
+        day (in millions, the catalog unit). Findings, recommendations, IaC and network objects are
+        NOT created for these resources (no read of this block needs them).
+        """
+        catalog = {entry[0]: entry for entry in const.AWS_EXTENSION_SERVICES}
+        regions = const.PROVIDER_REGIONS[const.PROVIDER_KEY_AWS]
+        grid = _metric_grid(self.clock.days())
+        days = self.clock.days()
+        scoped: list[_ScopedResource] = []
+        cache_profiles: list[AwsCacheClusterProfile] = []
+        broker_profiles: list[AwsMqBrokerProfile] = []
+        topic_profiles: list[AwsSnsTopicProfile] = []
+        series: list[MetricSeries] = []
+        sns_daily: dict[str, list[Decimal]] = {}
+        stems = const.AWS_EXTENSION_NAME_STEMS
+
+        def make(scope_id: str, ba: str, resource_type: str, ordinal: int, name: str, region_label: str) -> _ScopedResource:
+            _t, service_name, category, sku_id, unit, price = catalog[resource_type]
+            region_id, region_name = regions[
+                int(ext_series.short_hash(self.seed, f"aws-ext-region/{scope_id}/{region_label}", 8), 16) % len(regions)
+            ]
+            ident = self._path(f"aws/{scope_id}/{resource_type}/{ordinal:04d}", const.PROVIDER_KEY_AWS)
+            return _ScopedResource(
+                resource=Resource(
+                    identity=ident,
+                    parent_scope_id=scope_id,
+                    service_name=service_name,
+                    service_category=category,
+                    resource_type=resource_type,
+                    resource_name=name,
+                    region_id=region_id,
+                    region_name=region_name,
+                    tags=tuple((k, f"{k}-{scope_id}") for k in const.STANDARD_TAG_KEYS),
+                    sku_id=sku_id,
+                    capacity_reservation=None,
+                ),
+                billing_account_id=ba,
+                provider=const.PROVIDER_KEY_AWS,
+                service_name=service_name,
+                service_category=category,
+                sku_id=sku_id,
+                unit=unit,
+                list_unit_price=price,
+            )
+
+        for index, (provider, scope_id, ba) in enumerate(scopes):
+            if provider != const.PROVIDER_KEY_AWS:
+                continue
+            tail = ext_series.short_hash(self.seed, f"aws-ext/{scope_id}")
+            node_type = const.AWS_EXTENSION_NODE_TYPE["aws-elasticache-m5-large"]
+            mq_type = const.AWS_EXTENSION_NODE_TYPE["aws-mq-m5-large"]
+            # Redis replication group: members share the group's region and engine.
+            group_id = f"{stems[index % len(stems)]}-cache-{tail}"
+            for member in range(1, const.AWS_EXTENSION_REDIS_MEMBERS + 1):
+                sr = make(scope_id, ba, "elasticache_cluster", member, f"{group_id}-{member:03d}", "redis")
+                profile = AwsCacheClusterProfile(
+                    resource_uuid=sr.resource.identity.uuid,
+                    cache_cluster_id=sr.resource.resource_name,
+                    replication_group_id=group_id,
+                    engine=ELASTICACHE_ENGINE_REDIS,
+                    engine_version="7.1.0",
+                    cache_node_type=node_type,
+                    num_cache_nodes=1,
+                )
+                scoped.append(sr)
+                cache_profiles.append(profile)
+                series.extend(
+                    ext_series.cache_series(self.seed, profile.resource_uuid, profile.engine, profile.node_ids, grid)
+                )
+            sr = make(
+                scope_id,
+                ba,
+                "elasticache_cluster",
+                const.AWS_EXTENSION_REDIS_MEMBERS + 1,
+                f"{stems[(index + 1) % len(stems)]}-memcache-{tail}",
+                "memcached",
+            )
+            profile = AwsCacheClusterProfile(
+                resource_uuid=sr.resource.identity.uuid,
+                cache_cluster_id=sr.resource.resource_name,
+                replication_group_id=None,
+                engine=ELASTICACHE_ENGINE_MEMCACHED,
+                engine_version="1.6.22",
+                cache_node_type=node_type,
+                num_cache_nodes=const.AWS_EXTENSION_MEMCACHED_NODES,
+            )
+            scoped.append(sr)
+            cache_profiles.append(profile)
+            series.extend(ext_series.cache_series(self.seed, profile.resource_uuid, profile.engine, profile.node_ids, grid))
+            for ordinal, (engine, label) in enumerate(((MQ_ENGINE_ACTIVEMQ, "activemq"), (MQ_ENGINE_RABBITMQ, "rabbitmq")), 1):
+                sr = make(scope_id, ba, "mq_broker", ordinal, f"{stems[(index + 2) % len(stems)]}-{label}-{tail}", label)
+                broker = AwsMqBrokerProfile(
+                    resource_uuid=sr.resource.identity.uuid,
+                    broker_name=sr.resource.resource_name,
+                    engine_type=engine,
+                    engine_version="5.18" if engine == MQ_ENGINE_ACTIVEMQ else "3.13",
+                    host_instance_type=mq_type,
+                )
+                scoped.append(sr)
+                broker_profiles.append(broker)
+                series.extend(ext_series.broker_series(self.seed, broker.resource_uuid, engine, grid))
+            for ordinal in range(1, const.AWS_EXTENSION_SNS_TOPICS + 1):
+                sr = make(scope_id, ba, "sns_topic", ordinal, f"{stems[(index + 2 + ordinal) % len(stems)]}-events-{tail}", f"sns{ordinal}")
+                fanout = const.AWS_EXTENSION_SNS_FANOUT
+                topic = AwsSnsTopicProfile(
+                    resource_uuid=sr.resource.identity.uuid,
+                    topic_name=sr.resource.resource_name,
+                    subscription_count=fanout[
+                        int(ext_series.short_hash(self.seed, f"sns-fanout/{sr.resource.identity.uuid}", 4), 16) % len(fanout)
+                    ],
+                )
+                topic_series, published = ext_series.topic_series(
+                    self.seed, topic.resource_uuid, topic.subscription_count, grid
+                )
+                scoped.append(sr)
+                topic_profiles.append(topic)
+                series.extend(topic_series)
+                per_hour = const.AWS_EXTENSION_HOURS_PER_DAY
+                sns_daily[topic.resource_uuid] = [
+                    _q(Decimal(str(sum(published[d * per_hour : (d + 1) * per_hour]))) / Decimal(1_000_000))
+                    for d in range(len(days))
+                ]
+        profile_by_uuid = {item.resource_uuid: item for item in cache_profiles}
+        consumption: list[DailyConsumption] = []
+        lines: list[BillingLine] = []
+        for sr in scoped:
+            uuid = sr.resource.identity.uuid
+            contracted_unit = _q(sr.list_unit_price * const.CONTRACTED_DISCOUNT)
+            for day_index, day in enumerate(days):
+                if sr.resource.resource_type == "sns_topic":
+                    qty = sns_daily[uuid][day_index]
+                elif sr.resource.resource_type == "elasticache_cluster":
+                    qty = Decimal(const.AWS_EXTENSION_HOURS_PER_DAY * profile_by_uuid[uuid].num_cache_nodes)
+                else:
+                    qty = Decimal(const.AWS_EXTENSION_HOURS_PER_DAY)
+                export_time = export_time_for(day)
+                consumption.append(
+                    DailyConsumption(
+                        resource_uuid=uuid,
+                        usage_date=day,
+                        export_time=export_time,
+                        quantity=_q(qty),
+                        unit=sr.unit,
+                        is_restatement=False,
+                        restates_date=None,
+                    )
+                )
+                lines.append(
+                    self._billing_line(
+                        sr=sr,
+                        day=day,
+                        qty=qty,
+                        contracted_unit=contracted_unit,
+                        export_time=export_time,
+                        commitment=None,
+                    )
+                )
+        list_prices, contracted = self._build_prices(scoped)
+        return _AwsExtension(
+            scoped=scoped,
+            cache_clusters=cache_profiles,
+            mq_brokers=broker_profiles,
+            sns_topics=topic_profiles,
+            metrics=series,
+            consumption=consumption,
+            lines=lines,
+            list_prices=list_prices,
+            contracted=contracted,
+            inventory=self._build_inventory(scoped),
+        )
+    def _build_telemetry(
+        self,
+        scoped: list[_ScopedResource],
+        metrics: Sequence[MetricSeries],
+        sql_profiles: Sequence[SqlInstanceProfile],
+    ) -> tuple[tuple[RdsTelemetry, ...], tuple[AwsLogGroupProfile, ...], tuple[GcpErrorGroupProfile, ...]]:
+        """Phase 3, Block 4: Performance Insights state, log groups and Error Reporting groups.
+
+        Pure functions of the resources and series the estate already holds (``model/telemetry.py``): no stream is
+        drawn, so nothing built before moves. Log groups are the billed ``cloudwatch_logs`` resources; each is bound
+        to an EC2 instance of the same account (round robin over the instances sorted by uuid) whose CPU series
+        shapes its events.
+        """
+        cpu = {s.resource_uuid: s.points for s in metrics if s.metric_name == _CPU_UTILIZATION}
+        database_version = {p.resource_uuid: p.database_version for p in sql_profiles}
+        rds: list[RdsTelemetry] = []
+        groups: list[AwsLogGroupProfile] = []
+        errors: list[GcpErrorGroupProfile] = []
+        instances_by_account: dict[str, list[str]] = {}
+        for sr in scoped:
+            if sr.provider == const.PROVIDER_KEY_AWS and sr.resource.resource_type == "ec2_instance":
+                instances_by_account.setdefault(sr.resource.parent_scope_id, []).append(sr.resource.identity.uuid)
+        ordinal: dict[str, int] = {}
+        for sr in scoped:
+            resource = sr.resource
+            uuid = resource.identity.uuid
+            if resource.resource_type == "rds_instance" and uuid in cpu:
+                rds.append(build_rds_telemetry(uuid, resource.sku_id, cpu[uuid]))
+            elif resource.resource_type == "cloudwatch_logs" and instances_by_account.get(resource.parent_scope_id):
+                candidates = sorted(instances_by_account[resource.parent_scope_id])
+                account = resource.parent_scope_id
+                index = ordinal.get(account, 0)
+                ordinal[account] = index + 1
+                groups.append(
+                    AwsLogGroupProfile(
+                        resource_uuid=uuid,
+                        log_group_name=log_group_name(resource.resource_name),
+                        streams=("app-01", "app-02"),
+                        source_uuid=candidates[index % len(candidates)],
+                    )
+                )
+            elif resource.resource_type in ERROR_RESOURCE_TYPES and uuid in cpu:
+                errors.append(
+                    GcpErrorGroupProfile(
+                        resource_uuid=uuid,
+                        group_id=error_group_id(uuid),
+                        service=resource.resource_name,
+                        version="1.0.0",
+                        resource_type=ERROR_RESOURCE_TYPES[resource.resource_type],
+                        message=error_message(resource.resource_type, database_version.get(uuid)),
+                    )
+                )
+        return tuple(rds), tuple(groups), tuple(errors)
     def _build_eks_nodegroup_profiles(
         self, scoped: list[_ScopedResource], profiles: list[InstanceProfile]
     ) -> list[EksNodegroupProfile]:
@@ -2959,6 +3488,12 @@ class EstateBuilder:
             )
         )
 
+        # The AWS Reserved Instances come last, so the lines above (and the seeded duplicates drawn
+        # over them) are byte-identical to a build without reservations.
+        aws_reservations, reservation_commitments, reservation_lines = self._build_aws_reservations(scoped)
+        billing.extend(reservation_lines)
+        extension = self._build_aws_service_extension(scopes)
+        billing.extend(extension.lines)
         billing = self._stamp_invoice_ids(billing)
         inventory = self._build_inventory(scoped)
         findings = self._build_findings(scoped)
@@ -2971,7 +3506,12 @@ class EstateBuilder:
         public_ip_profiles = self._build_public_ip_profiles(scoped, instance_profiles)
         sql_profiles = self._build_sql_profiles(scoped)
         eks_nodegroup_profiles = self._build_eks_nodegroup_profiles(scoped, instance_profiles)
+        aws_rds_telemetry, aws_log_groups, gcp_error_groups = self._build_telemetry(scoped, metrics, sql_profiles)
         azure_reservations = self._build_azure_reservations(scoped)
+        aws_route_tables = _aws_route_tables(
+            self.seed, network_segments, network_interfaces, [item.resource for item in scoped]
+        )
+        gcp_region_commitments = self._build_gcp_region_commitments(scoped)
         aws_security_groups = _aws_security_groups(
             [item.resource for item in scoped], network_segments
         )
@@ -3012,19 +3552,19 @@ class EstateBuilder:
             azure_mgmt_groups=mgmt_groups,
             gcp_orgs=orgs,
             aws_orgs=aws_orgs,
-            resources=tuple(sr.resource for sr in scoped),
-            consumption=tuple(consumption),
+            resources=tuple(sr.resource for sr in scoped) + tuple(sr.resource for sr in extension.scoped),
+            consumption=tuple(consumption) + tuple(extension.consumption),
             billing_lines=tuple(billing),
-            list_prices=tuple(list_prices),
-            contracted_prices=tuple(contracted),
-            commitments=tuple(commitments),
+            list_prices=tuple(list_prices) + tuple(extension.list_prices),
+            contracted_prices=tuple(contracted) + tuple(extension.contracted),
+            commitments=tuple(commitments) + tuple(reservation_commitments),
             credits=tuple(credits_),
             taxes=tuple(taxes),
             invoices=tuple(invoices),
-            inventory=tuple(inventory),
+            inventory=tuple(inventory) + tuple(extension.inventory),
             findings=tuple(findings),
             recommendations=tuple(recommendations),
-            metrics=tuple(metrics),
+            metrics=tuple(metrics) + tuple(extension.metrics),
             iac_snapshots=tuple(iac),
             scenario_ids=(),
             network_segments=tuple(network_segments),
@@ -3044,6 +3584,16 @@ class EstateBuilder:
             sql_profiles=tuple(sql_profiles),
             eks_nodegroup_profiles=tuple(eks_nodegroup_profiles),
             azure_reservations=tuple(azure_reservations),
+            aws_reservations=tuple(aws_reservations),
+            aws_route_tables=aws_route_tables,
+            gcp_region_commitments=tuple(gcp_region_commitments),
+            aws_cache_clusters=tuple(extension.cache_clusters),
+            aws_mq_brokers=tuple(extension.mq_brokers),
+            aws_sns_topics=tuple(extension.sns_topics),
+            signals=derive_signals(tuple(metrics) + tuple(extension.metrics)),
+            aws_rds_telemetry=aws_rds_telemetry,
+            aws_log_groups=aws_log_groups,
+            gcp_error_groups=gcp_error_groups,
         )
 
 

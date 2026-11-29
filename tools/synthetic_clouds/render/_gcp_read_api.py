@@ -22,9 +22,11 @@ https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/li
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 from typing import Any
 
 from tools.synthetic_clouds.model.attachment import DiskProfile
+from tools.synthetic_clouds.model.commitments import GcpRegionCommitment
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import SqlInstanceProfile
@@ -156,3 +158,138 @@ def sql_instances_list(estate: CanonicalEstate, project_id: str) -> dict[str, An
             sql_instance_row(r, profiles.get(r.identity.uuid)) for r in resources_of(estate, CLOUD_SQL, project_id)
         ],
     }
+
+# --- Compute addresses and regional commitments (phase 3, block 1) --------------------------
+#
+# ``addresses.aggregatedList`` and ``regionCommitments.aggregatedList`` answer, in the emulator,
+# from the functions below. Official pages consulted 2026-11-28 (documentation, not discovery):
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/addresses (``Address``: ``address``,
+# ``status`` RESERVING | RESERVED | IN_USE, ``users[]``, ``addressType`` INTERNAL | EXTERNAL,
+# ``ipVersion`` IPV4 | IPV6, ``region`` and ``selfLink`` URLs) and
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/regionCommitments (``Commitment``:
+# ``status`` NOT_YET_ACTIVE | ACTIVE | EXPIRED, ``plan`` TWELVE_MONTH | THIRTY_SIX_MONTH,
+# ``category`` MACHINE | LICENSE, ``type`` the machine series, ``resources[]`` with ``type`` VCPU |
+# MEMORY | LOCAL_SSD | ACCELERATOR and ``amount`` an int64 string; memory is in MB).
+#
+# Not emitted (the estate does not say): ``id``, ``creationTimestamp``, ``networkTier`` and
+# ``labels`` of an address; ``id``, ``creationTimestamp``, ``reservations[]`` and ``autoRenew`` of a
+# commitment. Global addresses stay empty: the estate has no load balancer or other global
+# address holder, and the status of a private-services-access range is not documented.
+COMPUTE_API = "https://www.googleapis.com/compute/v1"
+ADDRESS_KIND = "compute#address"
+ADDRESS_AGGREGATED_LIST_KIND = "compute#addressAggregatedList"
+ADDRESS_LIST_KIND = "compute#addressList"
+COMMITMENT_KIND = "compute#commitment"
+COMMITMENT_AGGREGATED_LIST_KIND = "compute#commitmentAggregatedList"
+ADDRESS_STATUS_IN_USE = "IN_USE"
+ADDRESS_TYPE_EXTERNAL = "EXTERNAL"
+IP_VERSION_V4 = "IPV4"
+COMMITMENT_CATEGORY_MACHINE = "MACHINE"
+COMMITMENT_STATUS_NOT_YET_ACTIVE = "NOT_YET_ACTIVE"
+COMMITMENT_STATUS_ACTIVE = "ACTIVE"
+COMMITMENT_STATUS_EXPIRED = "EXPIRED"
+
+
+def _rfc1035(value: str) -> str:
+    """``value`` as an RFC1035 resource name (``[a-z]([-a-z0-9]*[a-z0-9])?``): lowercase, dashed."""
+    slug = "".join(ch if ch.isalnum() and ch.isascii() else "-" for ch in value.lower()).strip("-")
+    return slug if slug[:1].isalpha() else f"r-{slug}"
+
+
+def address_name(instance: Resource) -> str:
+    """The name of the static address an instance holds: its own name, as RFC1035, plus ``-ip``."""
+    return f"{_rfc1035(instance.resource_name)}-ip"
+
+
+def address_row(instance: Resource, address: str) -> dict[str, Any]:
+    """One regional external ``Address`` held (``IN_USE``) by an estate instance."""
+    name = address_name(instance)
+    region_url = f"{COMPUTE_API}/projects/{instance.parent_scope_id}/regions/{instance.region_id}"
+    zone = zone_of(instance)
+    return {
+        "kind": ADDRESS_KIND,
+        "name": name,
+        "address": address,
+        "addressType": ADDRESS_TYPE_EXTERNAL,
+        "ipVersion": IP_VERSION_V4,
+        "status": ADDRESS_STATUS_IN_USE,
+        "region": region_url,
+        "selfLink": f"{region_url}/addresses/{name}",
+        "users": [
+            f"{COMPUTE_API}/projects/{instance.parent_scope_id}/zones/{zone}/instances/{instance.resource_name}"
+        ],
+    }
+
+
+def aggregated_addresses(estate: CanonicalEstate, project_id: str) -> dict[str, Any]:
+    """``addresses.aggregatedList`` of one project: ``items`` keyed ``regions/<region>``.
+
+    One static external address per instance of the project whose ``InstanceProfile`` carries a
+    public IP (the address IS that IP); an instance with none has no address resource, and a region
+    with no address is absent from ``items``.
+    """
+    profiles = {profile.resource_uuid: profile for profile in estate.instance_profiles}
+    items: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for instance in resources_of(estate, "compute_instance", project_id):
+        profile = profiles.get(instance.identity.uuid)
+        if profile is None or profile.public_ip is None:
+            continue
+        items.setdefault(f"regions/{instance.region_id}", {"addresses": []})["addresses"].append(
+            address_row(instance, profile.public_ip)
+        )
+    for entry in items.values():
+        entry["addresses"].sort(key=lambda row: row["name"])
+    return {"kind": ADDRESS_AGGREGATED_LIST_KIND, "items": dict(sorted(items.items())), "nextPageToken": ""}
+
+
+def global_addresses(estate: CanonicalEstate, project_id: str) -> dict[str, Any]:
+    """``globalAddresses.list`` of one project: empty, the estate has no global address holder."""
+    return {"kind": ADDRESS_LIST_KIND, "items": [], "nextPageToken": ""}
+
+
+def commitment_status(commitment: GcpRegionCommitment, today: date) -> str:
+    """The ``Commitment.status`` the term implies on ``today``."""
+    if today < commitment.start:
+        return COMMITMENT_STATUS_NOT_YET_ACTIVE
+    if today >= commitment.end:
+        return COMMITMENT_STATUS_EXPIRED
+    return COMMITMENT_STATUS_ACTIVE
+
+
+def commitment_name(commitment: GcpRegionCommitment) -> str:
+    """The commitment's RFC1035 name: region, series and a 4-hex suffix of its id (unique per project)."""
+    return _rfc1035(f"commitment-{commitment.region_id}-{commitment.machine_series}-{commitment.commitment_uuid[:4]}")
+
+
+def commitment_row(commitment: GcpRegionCommitment, today: date) -> dict[str, Any]:
+    """One regional resource-based ``Commitment`` sizing the project's instances of one series."""
+    name = commitment_name(commitment)
+    region_url = f"{COMPUTE_API}/projects/{commitment.scope_id}/regions/{commitment.region_id}"
+    return {
+        "kind": COMMITMENT_KIND,
+        "name": name,
+        "region": region_url,
+        "selfLink": f"{region_url}/commitments/{name}",
+        "status": commitment_status(commitment, today),
+        "plan": commitment.plan,
+        "startTimestamp": f"{commitment.start.isoformat()}T00:00:00.000Z",
+        "endTimestamp": f"{commitment.end.isoformat()}T00:00:00.000Z",
+        "category": COMMITMENT_CATEGORY_MACHINE,
+        "type": commitment.machine_series,
+        "resources": [
+            {"type": "VCPU", "amount": str(commitment.vcpus)},
+            {"type": "MEMORY", "amount": str(commitment.memory_mb)},
+        ],
+    }
+
+
+def aggregated_commitments(estate: CanonicalEstate, project_id: str) -> dict[str, Any]:
+    """``regionCommitments.aggregatedList`` of one project: ``items`` keyed ``regions/<region>``."""
+    items: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for commitment in sorted(estate.gcp_region_commitments, key=lambda c: (c.region_id, commitment_name(c))):
+        if commitment.scope_id != project_id:
+            continue
+        items.setdefault(f"regions/{commitment.region_id}", {"commitments": []})["commitments"].append(
+            commitment_row(commitment, estate.sim_now)
+        )
+    return {"kind": COMMITMENT_AGGREGATED_LIST_KIND, "items": dict(sorted(items.items())), "nextPageToken": ""}

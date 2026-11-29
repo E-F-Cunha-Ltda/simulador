@@ -212,6 +212,27 @@ def render_access_control_policy(owner_canonical_id: str, *, owner_display_name:
     )
 
 
+def render_public_access_block(
+    *,
+    block_public_acls: bool,
+    ignore_public_acls: bool,
+    block_public_policy: bool,
+    restrict_public_buckets: bool,
+) -> str:
+    """``GetPublicAccessBlock`` -- ``<PublicAccessBlockConfiguration>`` with its four members."""
+
+    def flag(value: bool) -> str:
+        return "true" if value else "false"
+
+    return _document(
+        "PublicAccessBlockConfiguration",
+        _wrap("BlockPublicAcls", flag(block_public_acls))
+        + _wrap("IgnorePublicAcls", flag(ignore_public_acls))
+        + _wrap("BlockPublicPolicy", flag(block_public_policy))
+        + _wrap("RestrictPublicBuckets", flag(restrict_public_buckets)),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class S3Error:
     """One S3 error answer: its code, its message, and the HTTP status it travels with."""

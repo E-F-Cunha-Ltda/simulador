@@ -540,3 +540,50 @@ class GcpFirewallRule:
             and not self.disabled
             and GCP_FIREWALL_ANY_RANGE in self.source_ranges
         )
+
+#: ``Route.origin`` literals the EC2 ``Route`` page lists for a route the estate can state:
+#: created together with the table, or added by hand (``EnableVgwRoutePropagation`` is route
+#: propagation, which the estate does not model).
+AWS_ROUTE_ORIGINS = ("CreateRouteTable", "CreateRoute")
+#: ``Route.state`` literals (``active | blackhole``).
+AWS_ROUTE_STATES = ("active", "blackhole")
+#: The ``gatewayId`` the EC2 ``DescribeRouteTables`` sample publishes for the local route.
+AWS_LOCAL_GATEWAY_ID = "local"
+
+
+@dataclass(slots=True, frozen=True)
+class AwsRoute:
+    """One ``Route`` of an EC2 route table: a destination and exactly one target.
+
+    The target is ``gateway_id`` (the literal ``local`` for the route every table carries for the
+    VPC itself) or ``nat_gateway_uuid`` (FK to a ``nat_gateway`` resource of the estate, whose AWS
+    id is the one ``DescribeNatGateways`` answers) -- never both. The estate models no internet
+    gateway, virtual private gateway, peering or transit gateway, so no route targets one.
+    """
+
+    destination_cidr_block: str
+    origin: str  # AWS_ROUTE_ORIGINS
+    state: str  # AWS_ROUTE_STATES
+    gateway_id: str | None = None
+    nat_gateway_uuid: str | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class AwsRouteTable:
+    """An EC2 route table of one VPC (a ``NetworkSegment`` of an AWS scope).
+
+    ``vpc_id`` is the segment's id (the id ``DescribeNatGateways`` and ``DescribeSecurityGroups``
+    already publish as ``VpcId``). A main table carries the implicit association with the VPC
+    (``main`` true, no subnet); a custom table is the table of ONE NAT gateway of the VPC and is not
+    associated with any subnet, so it has no association (a route table with none is legal, and the
+    estate cannot say which subnet would use it).
+    """
+
+    route_table_id: str  # rtb-<17 hex>
+    association_id: str | None  # rtbassoc-<17 hex> for the main table, else None
+    segment_uuid: str  # FK -> NetworkSegment.segment_uuid
+    scope_id: str  # AWS account (the table's ``ownerId``)
+    region_id: str
+    vpc_id: str
+    is_main: bool
+    routes: tuple[AwsRoute, ...]

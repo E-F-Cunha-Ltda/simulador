@@ -39,7 +39,12 @@ def test_identity_threads_end_to_end() -> None:
 
 def test_null_resource_line_present_and_unique() -> None:
     estate = build_estate(seed=123, profile="small", currency="USD")
-    null_lines = [b for b in estate.billing_lines if b.resource_uuid is None]
+    # The Reserved Instances' RIFee lines are the other sanctioned resource-less lines: they name a
+    # ``reservation`` commitment and have no resource by design (a recurring fee, not a usage).
+    reservations = {c.identity.uuid for c in estate.commitments if c.kind == "reservation"}
+    null_lines = [
+        b for b in estate.billing_lines if b.resource_uuid is None and b.commitment_discount_id not in reservations
+    ]
     assert len(null_lines) == 1
     assert null_lines[0].charge_category == "Tax"
 

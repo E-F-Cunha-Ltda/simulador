@@ -32,6 +32,7 @@ from gcp_sim.routers import (
     cloudresourcemanager,
     compute,
     container,
+    errorreporting,
     functions,
     infra_manager,
     logging,
@@ -104,6 +105,8 @@ def create_app() -> FastAPI:
     app.include_router(budgets.router)
     app.include_router(recommender.router)
     app.include_router(monitoring.router)
+    # Cloud Error Reporting (`/v1beta1/{projectName}/groupStats`): concrete suffix, before the greedy CAI router.
+    app.include_router(errorreporting.router)
     app.include_router(scc.router)
     # Cloud Logging: the VPC Flow Logs read through the Logging v2 API. Its own prefix
     # (/v2) does not collide with anything below, and it carries no greedy {scope:path}.

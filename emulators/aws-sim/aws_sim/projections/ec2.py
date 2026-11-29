@@ -74,20 +74,29 @@ Three consequences of the model, stated because a reader will meet them:
   instance of the SAME account and region (the estate places volumes WITH instances, since EBS
   only attaches inside an Availability Zone). Attached = ``in-use`` + one attachment; a profile
   with no instance = ``available``, which IS the claim that the volume is idle.
-* ``DescribeRouteTables`` answers nothing at all: the estate has no route-table resource,
-  and a route table invented to point at a NAT gateway would hand
-  ``_collect_nat_gateway`` a fabricated dependency graph to report as fact.
-"""
+* ``DescribeRouteTables`` answers the estate's ``AwsRouteTable`` rows (``model/network.py``): the
+  main table AWS creates with each VPC (local route, implicit main association) and one custom
+  table per NAT gateway (local route + ``0.0.0.0/0`` -> that gateway, no subnet association). The
+  estate models no internet, virtual private or transit gateway, so no route names one; a route
+  table the estate does not carry is not invented. The ``VpcId`` of a table is the one
+  ``DescribeNatGateways`` already answers (the segment's VPC id)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
 from tools.synthetic_clouds.model.attachment import DiskProfile
+from tools.synthetic_clouds.model.commitments import AwsReservation
 from tools.synthetic_clouds.model.estate import CanonicalEstate
-from tools.synthetic_clouds.model.network import AwsSecurityGroup, NetworkInterface, NetworkSegment
+from tools.synthetic_clouds.model.network import (
+    AwsRoute,
+    AwsRouteTable,
+    AwsSecurityGroup,
+    NetworkInterface,
+    NetworkSegment,
+)
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
@@ -528,21 +537,98 @@ def addresses(
     )
 
 
+#: ``DescribeRouteTables`` filter names this projection evaluates (the EC2 page's names, consulted
+#: 2026-11-28). A filter outside this set is refused by the caller rather than ignored.
+ROUTE_TABLE_FILTERS: frozenset[str] = frozenset(
+    {"route.nat-gateway-id", "route.gateway-id", "vpc-id", "route-table-id", "owner-id", "association.main"}
+)
+#: ``RouteTableAssociationState.state`` the estate asserts (the table is in use from the start).
+ROUTE_TABLE_ASSOCIATION_STATE = "associated"
+
+
+def _route(route: AwsRoute, nat_ids: dict[str, str]) -> dict[str, Any]:
+    """One ``Routes`` entry: destination, exactly one target, ``Origin`` and ``State``."""
+    row: dict[str, Any] = {"DestinationCidrBlock": route.destination_cidr_block}
+    if route.gateway_id is not None:
+        row["GatewayId"] = route.gateway_id
+    if route.nat_gateway_uuid is not None:
+        row["NatGatewayId"] = nat_ids[route.nat_gateway_uuid]
+    row["Origin"] = route.origin
+    row["State"] = route.state
+    return row
+
+
+def _route_table(table: AwsRouteTable, nat_ids: dict[str, str]) -> dict[str, Any]:
+    """One ``RouteTables`` entry for an estate route table."""
+    row: dict[str, Any] = {
+        "RouteTableId": table.route_table_id,
+        "VpcId": table.vpc_id,
+        "OwnerId": table.scope_id,
+        "Routes": [_route(route, nat_ids) for route in table.routes],
+        "Associations": [],
+    }
+    if table.association_id is not None:
+        row["Associations"].append(
+            {
+                "Main": table.is_main,
+                "RouteTableAssociationId": table.association_id,
+                "RouteTableId": table.route_table_id,
+                "AssociationState": {"State": ROUTE_TABLE_ASSOCIATION_STATE},
+            }
+        )
+    return row
+
+
+def _route_table_matches(row: dict[str, Any], filters: Mapping[str, frozenset[str]]) -> bool:
+    """Whether a row satisfies every filter (AND across names, OR across a name's values)."""
+    for name, values in filters.items():
+        if name == "route.nat-gateway-id":
+            found = {route["NatGatewayId"] for route in row["Routes"] if "NatGatewayId" in route}
+        elif name == "route.gateway-id":
+            found = {route["GatewayId"] for route in row["Routes"] if "GatewayId" in route}
+        elif name == "vpc-id":
+            found = {row["VpcId"]}
+        elif name == "route-table-id":
+            found = {row["RouteTableId"]}
+        elif name == "owner-id":
+            found = {row["OwnerId"]}
+        else:  # association.main -- "Route tables that do not have an association ID are not returned"
+            found = {str(item["Main"]).lower() for item in row["Associations"]}
+        if not found & values:
+            return False
+    return True
+
+
 def route_tables(
     estate: CanonicalEstate,
     route_table_ids: Iterable[str] | None = None,
+    filters: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[dict[str, Any], ...]:
-    """Always empty: the estate models no route table.
+    """Every route table of the estate's AWS VPCs, ordered by route table id.
 
-    A route table exists to say where traffic goes, so inventing one would invent a route
-    from a subnet to a NAT gateway that no estate row records — a fabricated dependency
-    graph, which is a worse answer than none. Absence is the answer.
-
-    The selector is accepted and unused for the same reason the other projections take one:
-    every read has the same call shape, and there is no row here for a selector to narrow.
+    Official pages consulted 2026-11-28 (EC2 API reference): ``API_DescribeRouteTables`` (the
+    filter names and the sample response, whose local route carries ``gatewayId`` ``local`` and
+    origin ``CreateRouteTable``), ``API_RouteTable``, ``API_Route`` (``origin``
+    ``CreateRouteTable | CreateRoute | EnableVgwRoutePropagation``, ``state``
+    ``active | blackhole``) and ``API_RouteTableAssociation`` / ``API_RouteTableAssociationState``
+    (``associationState.state`` ``associating | associated | disassociating | disassociated |
+    failed``). ``filters`` maps a filter name to its accepted values.
     """
-    return ()
-
+    nat_ids = {
+        resource.identity.uuid: ids.resource_id(resource) for resource in _of_type(estate, NAT_GATEWAY)
+    }
+    selection = _selection(route_table_ids)
+    rows = (
+        _route_table(table, nat_ids)
+        for table in estate.aws_route_tables
+        if _kept(selection, table.route_table_id)
+    )
+    return tuple(
+        sorted(
+            (row for row in rows if _route_table_matches(row, filters or {})),
+            key=lambda row: row["RouteTableId"],
+        )
+    )
 
 def regions(
     estate: CanonicalEstate,
@@ -582,12 +668,86 @@ def vpc_attribute(estate: CanonicalEstate, vpc_id: str, attribute: str) -> dict[
     return None
 
 
-def reserved_instances(estate: CanonicalEstate, ids: Iterable[str] | None) -> tuple[dict[str, Any], ...]:
-    """``DescribeReservedInstances`` -- the estate holds no AWS reservation, so the set is empty.
+#: ``ReservedInstances.productDescription`` the estate's instances run under (a documented value:
+#: ``Linux/UNIX | Linux/UNIX (Amazon VPC) | Windows | Windows (Amazon VPC)``).
+RESERVED_INSTANCES_PRODUCT = "Linux/UNIX"
+#: ``ReservedInstances.scope`` (``Availability Zone | Region``). A reservation whose covered instances all
+#: share one zone is zonal and carries that ``availabilityZone``; the others are regional and carry none.
+RESERVED_INSTANCES_SCOPE_REGION = "Region"
+RESERVED_INSTANCES_SCOPE_ZONE = "Availability Zone"
+RECURRING_CHARGE_FREQUENCY = "Hourly"
+CURRENCY_USD = "USD"
 
-    The shared guard fails loudly the day the model gains reservations: an empty answer
-    then would contradict the estate (see :func:`_aws_read_api.aws_reservations`).
+
+def _zone_of_reservation(reservation: AwsReservation, by_uuid: Mapping[str, Resource]) -> str | None:
+    """The zone of a zonal reservation, or ``None`` for a regional one.
+
+    A zonal Reserved Instance reserves capacity in ONE Availability Zone, so the estate's
+    reservation is zonal exactly when every instance it covers sits in the same zone; one that
+    spans zones can only be regional. Read off the covered instances, not drawn.
     """
-    if read_api.aws_reservations(estate):
-        raise NotImplementedError("the estate carries AWS reservations; project them before serving this read")
-    return ()
+    zones = {_availability_zone(by_uuid[uuid]) for uuid in reservation.resource_uuids}
+    return next(iter(zones)) if len(zones) == 1 else None
+
+def _reserved_instances(
+    reservation: AwsReservation, state: str, currency: str, zone: str | None
+) -> dict[str, Any]:
+    """One ``ReservedInstances`` entry for an estate EC2 reservation (a ``No Upfront`` offering)."""
+    row: dict[str, Any] = {
+        "ReservedInstancesId": reservation.reservation_uuid,
+        "InstanceType": INSTANCE_TYPES_BY_SKU[reservation.sku_id],
+        "InstanceCount": reservation.count,
+        "Start": reservation.start,
+        "End": reservation.end,
+        "Duration": reservation.duration_seconds,
+        "FixedPrice": 0.0,
+        "UsagePrice": 0.0,
+        "InstanceTenancy": INSTANCE_TENANCY,
+        "OfferingClass": reservation.offering_class,
+        "OfferingType": reservation.offering_type,
+        "ProductDescription": RESERVED_INSTANCES_PRODUCT,
+        "RecurringCharges": [
+            {"Amount": float(reservation.hourly_recurring_amount), "Frequency": RECURRING_CHARGE_FREQUENCY}
+        ],
+        "Scope": RESERVED_INSTANCES_SCOPE_REGION if zone is None else RESERVED_INSTANCES_SCOPE_ZONE,
+        "State": state,
+    }
+    if zone is not None:
+        row["AvailabilityZone"] = zone
+    if currency == CURRENCY_USD:
+        row["CurrencyCode"] = CURRENCY_USD
+    return row
+
+
+def reserved_instances(estate: CanonicalEstate, reservation_ids: Iterable[str] | None = None) -> tuple[dict[str, Any], ...]:
+    """``DescribeReservedInstances`` -- the estate's EC2 Reserved Instances, ordered by id.
+
+    Official page consulted 2026-11-28: ``API_ReservedInstances`` (every member above; ``state``
+    ``payment-pending | active | payment-failed | retired | queued | queued-deleted``,
+    ``offeringClass`` ``standard | convertible``, ``offeringType`` ``Heavy Utilization | Medium
+    Utilization | Light Utilization | No Upfront | Partial Upfront | All Upfront``, ``scope``
+    ``Availability Zone | Region``, ``currencyCode`` ``USD``). ``CurrencyCode`` is omitted for an
+    estate generated in another currency (AWS supports USD only), and ``AvailabilityZone`` for a
+    regional reservation (a zonal one carries the zone of the first instance it covers). The prices are the estate's contracted hourly price for the covered
+    instance type, in ``RecurringCharges`` (``FixedPrice`` and ``UsagePrice`` are 0.0 for a
+    ``No Upfront`` offering).
+    """
+    selection = _selection(reservation_ids)
+    today = estate.sim_now
+    by_uuid = {resource.identity.uuid: resource for resource in _of_type(estate, INSTANCE)}
+
+    return tuple(
+        sorted(
+            (
+                _reserved_instances(
+                    reservation,
+                    read_api.reservation_state(reservation, today),
+                    estate.currency,
+                    _zone_of_reservation(reservation, by_uuid),
+                )
+                for reservation in read_api.aws_reservations(estate)
+                if reservation.service == "ec2" and _kept(selection, reservation.reservation_uuid)
+            ),
+            key=lambda row: row["ReservedInstancesId"],
+        )
+    )

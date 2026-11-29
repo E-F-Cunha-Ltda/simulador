@@ -71,10 +71,10 @@ def test_the_gate_refuses_an_attachment_across_regions(estate: CanonicalEstate) 
 
 def test_only_the_aws_savings_plan_carries_a_plan_type(estate: CanonicalEstate) -> None:
     for commitment in estate.commitments:
-        if commitment.identity.provider == "aws":
-            assert commitment.kind == "savings_plan"
+        if commitment.identity.provider == "aws" and commitment.kind == "savings_plan":
             assert commitment.plan_type == "Compute"
         else:
+            # A Reserved Instance (kind ``reservation``) is not a Savings Plan: no plan type.
             assert commitment.plan_type is None
 
 def test_public_ip_profiles_bind_to_a_vm_of_the_same_subscription_and_region(estate: CanonicalEstate) -> None:

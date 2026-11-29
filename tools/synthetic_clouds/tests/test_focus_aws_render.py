@@ -310,6 +310,11 @@ def test_commitment_columns_are_populated_from_the_commitment(estate: CanonicalE
         # The covered usage is what a savings plan actually pays for; the Unused rows
         # beside it are the scenario emitter's RIFee lines (A01), which is exactly the
         # partially-used commitment the scenario declares.
+        if commitment.kind == "reservation":
+            # A Reserved Instance's recurring fee (RIFee) is the whole commitment, not a consumption of
+            # it: no used/unused status is asserted for it.
+            assert row["ChargeCategory"] == "Purchase" and row["CommitmentDiscountStatus"] == ""
+            continue
         expected = "Used" if row["ChargeCategory"] == "Usage" else "Unused"
         assert row["CommitmentDiscountStatus"] == expected
     assert any(row["CommitmentDiscountStatus"] == "Unused" for row in covered), "A01's unused half"
@@ -359,6 +364,11 @@ def test_base_estate_usage_coverage_is_partial_and_derived() -> None:
     # benign duplicate copies are excluded: they restate usage the commitment already
     # counted, and the builder sizes each commitment before the duplicates are made.
     for commitment in base.commitments:
+        if commitment.kind == "reservation":
+            # A reservation commitment sizes the hours it reserves (its covered instances x 24 x days),
+            # not the usage lines of the scope: its fee lines are the RIFee lines the estate adds.
+            assert commitment.quantity > 0 and commitment.unit == const.COMMITMENT_UNIT["reservation"]
+            continue
         covered_quantity = sum(
             (
                 line.pricing_quantity
@@ -428,6 +438,7 @@ def test_descriptive_columns_are_projected_from_the_catalog(estate: CanonicalEst
     rows = _csv_rows(estate)
     assert rows
     described = 0
+    undescribed = 0
     for row in rows:
         if not row["ResourceId"]:
             # No resource -> no catalogued service -> both columns empty (asserted by
@@ -436,6 +447,11 @@ def test_descriptive_columns_are_projected_from_the_catalog(estate: CanonicalEst
             assert row["ChargeDescription"] == ""
             continue
         resource = resources[row["ResourceId"]]
+        if resource.resource_type not in table:
+            # Phase 3 / Block 2 (Amazon MQ, SNS): a type the catalog table does not describe emits EMPTY columns.
+            assert row["ServiceSubcategory"] == "" and row["ChargeDescription"] == ""
+            undescribed += 1
+            continue
         subcategory, template = table[resource.resource_type]
         assert row["ServiceSubcategory"] == subcategory
         assert row["ChargeDescription"] == template.format(service_name=row["ServiceName"], sku_id=resource.sku_id)
@@ -444,7 +460,7 @@ def test_descriptive_columns_are_projected_from_the_catalog(estate: CanonicalEst
     assert described, "no AWS row resolved a catalogued resource"
     # Exactly the resource-backed rows are described: a row with a resource always found
     # its catalog entry, and no resource-less row was described by accident.
-    assert described == len(rows) - len([row for row in rows if not row["ResourceId"]])
+    assert described == len(rows) - undescribed - len([row for row in rows if not row["ResourceId"]])
 
 
 def test_unlisted_service_emits_empty_descriptive_columns(estate: CanonicalEstate) -> None:

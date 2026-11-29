@@ -41,7 +41,7 @@ WHAT THE MODEL CANNOT SUPPORT (and therefore stays out)
   ``SavingsPlanUpfrontFee``, ``Discount``, ``BundledDiscount``, ``PrivateRateDiscount``,
   ``RIFee`` and ``FlatRateSubscription``: the estate folds a commitment's benefit into the
   line's ``billed_cost`` (there is no on-demand + negation pair, no upfront/recurring
-  split, no discount line item, no reservation-kind commitment), so emitting them would
+  split, no discount line item; the Reserved Instances of the estate bill a recurring fee only and the covered usage is not relabelled), so emitting them would
   assign a meaning the model does not have. ``Credit`` is mapped but the sample estate has
   no credit line.
 * ``reservation/*`` (applies to RI lines only), ``savingsPlan/*`` (the documentation lists
@@ -163,7 +163,8 @@ MODEL_GAPS: tuple[str, ...] = (
     "PrivateRateDiscount/FlatRateSubscription: the commitment benefit is folded into billed_cost; no negation pair, "
     "upfront/recurring split or discount line item in the model",
     "SavingsPlanRecurringFee for a savings-plan purchase line: the payment option (No/Partial/All Upfront) is not modelled",
-    "reservation/*: the estate has no reservation-kind commitment",
+    "reservation/*: only the RIFee lines of the estate's Reserved Instances carry reservation columns (id, start/end, "
+    "availability zone); the fee accounting, units and modification status are not modelled",
     "savingsPlan/*: documented line item types not produced by the model; SavingsPlanArn documented for SavingsPlanUpfrontFee only; "
     "start/end format unpublished",
     "splitLineItem/*, costCategory/*: no split allocation or Cost Category rules in the model",

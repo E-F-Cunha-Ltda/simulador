@@ -229,7 +229,15 @@ def test_aws_resources_do_carry_metric_series(endpoint_url: str) -> None:
     client = _client(endpoint_url)
     metrics = client.list_metrics()["Metrics"]
     assert metrics, "the estate meters AWS resources, so this cannot be empty"
-    assert {m["Namespace"] for m in metrics} <= {"AWS/EC2", "AWS/RDS", "CWAgent"}
+    # Phase 3 / Block 2 added the three namespaces of ElastiCache, Amazon MQ and SNS.
+    assert {m["Namespace"] for m in metrics} <= {
+        "AWS/EC2",
+        "AWS/RDS",
+        "CWAgent",
+        "AWS/ElastiCache",
+        "AWS/AmazonMQ",
+        "AWS/SNS",
+    }
 
 
 def test_memory_is_listed_in_the_agent_namespace_for_the_same_instance(endpoint_url: str) -> None:

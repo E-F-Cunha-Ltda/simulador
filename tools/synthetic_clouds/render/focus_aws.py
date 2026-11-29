@@ -413,6 +413,10 @@ _SERVICE_CODE: dict[str, str] = {
     "security_group": "AmazonVPC",
     "dynamodb_table": "AmazonDynamoDB",
     "ecs_cluster": "AmazonECS",
+    # Phase 3, Block 2 (the CUR/Price List service codes of the three services).
+    "elasticache_cluster": "AmazonElastiCache",
+    "mq_broker": "AmazonMQ",
+    "sns_topic": "AmazonSNS",
 }
 _OPERATION: dict[str, str] = {
     "ec2_instance": "RunInstances",
@@ -430,6 +434,10 @@ _OPERATION: dict[str, str] = {
     "security_group": "CreateSecurityGroup",
     "dynamodb_table": "CreateTable",
     "ecs_cluster": "CreateCluster",
+    # The API operations that create each resource (ElastiCache, Amazon MQ, SNS).
+    "elasticache_cluster": "CreateCacheCluster",
+    "mq_broker": "CreateBroker",
+    "sns_topic": "CreateTopic",
 }
 
 # The FOCUS ServiceSubcategory and ChargeDescription of every catalogued AWS resource

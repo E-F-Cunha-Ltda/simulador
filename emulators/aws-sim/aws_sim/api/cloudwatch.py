@@ -23,8 +23,9 @@ from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 
-from aws_sim import smithy_rpc
+from aws_sim import paging, smithy_rpc
 from aws_sim.projections import cloudwatch
+from aws_sim.request_scope import RequestScope
 from aws_sim.smithy_rpc import SmithyRpcError
 
 #: The JSON-1.0 framing. This is the one the installed botocore sends for CloudWatch:
@@ -87,7 +88,49 @@ def _timestamp(value: Any, key: str) -> datetime:
     raise SmithyRpcError(_CODE_INVALID_PARAMETER, f"{key} is not a valid timestamp: {value!r}.")
 
 
-def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> dict[str, Any]:
+def _describe_alarms(
+    estate: CanonicalEstate, body: dict[str, Any], request_scope: RequestScope | None
+) -> dict[str, Any]:
+    """``DescribeAlarms``: the estate's metric alarms, filtered and paged as the page documents.
+
+    https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_DescribeAlarms.html (2026-11-29).
+    Composite alarms stay empty (the estate defines none). ``ActionPrefix`` selects alarms with an action
+    starting with it; these alarms carry no action, so any value selects nothing.
+    """
+    state_value = body.get("StateValue")
+    if state_value is not None and state_value not in cloudwatch.ALARM_STATE_VALUES:
+        raise SmithyRpcError(_CODE_INVALID_PARAMETER, f"StateValue {state_value!r} is not one of OK, ALARM, INSUFFICIENT_DATA.")
+    max_records = body.get("MaxRecords")
+    if max_records is not None and not (isinstance(max_records, int) and 1 <= max_records <= cloudwatch.ALARM_MAX_RECORDS):
+        raise SmithyRpcError(_CODE_INVALID_PARAMETER, f"MaxRecords must be between 1 and {cloudwatch.ALARM_MAX_RECORDS}.")
+    alarm_types = body.get("AlarmTypes")
+    wants_metric_alarms = not alarm_types or "MetricAlarm" in alarm_types
+    rows = (
+        cloudwatch.alarms(
+            estate,
+            request_scope,
+            state_value=state_value,
+            alarm_names=body.get("AlarmNames"),
+            alarm_name_prefix=body.get("AlarmNamePrefix"),
+        )
+        if wants_metric_alarms and not body.get("ActionPrefix")
+        else []
+    )
+    try:
+        chunk, token = paging.page(rows, max_records or cloudwatch.ALARM_DEFAULT_RECORDS, body.get("NextToken"))
+    except paging.InvalidToken as exc:
+        raise SmithyRpcError("InvalidNextToken", "The next token specified is invalid.") from exc
+    result: dict[str, Any] = {"MetricAlarms": chunk, "CompositeAlarms": []}
+    if token is not None:
+        result["NextToken"] = token
+    return result
+
+def dispatch(
+    estate: CanonicalEstate,
+    operation: str,
+    body: dict[str, Any],
+    request_scope: RequestScope | None = None,
+) -> dict[str, Any]:
     """Answer one CloudWatch request, returning the result dict."""
     if operation == "ListMetrics":
         return {
@@ -96,20 +139,19 @@ def dispatch(estate: CanonicalEstate, operation: str, body: dict[str, Any]) -> d
                 namespace=body.get("Namespace"),
                 metric_name=body.get("MetricName"),
                 dimensions=body.get("Dimensions"),
+                request_scope=request_scope,
             ),
         }
     if operation == "DescribeAlarms":
-        # No filter is applied because there is nothing to filter: the estate models no
-        # alarm, so every filter — StateValue, AlarmNames, AlarmNamePrefix — selects from
-        # an empty set. ``MetricAlarms`` is always present so the paginator FinOps uses
-        # terminates on the first page instead of looking for a token.
-        return {"MetricAlarms": cloudwatch.alarms(estate), "CompositeAlarms": []}
+        return _describe_alarms(estate, body, request_scope)
     if operation == "GetMetricData":
         queries = _required(body, "MetricDataQueries")
         start = _timestamp(_required(body, "StartTime"), "StartTime")
         end = _timestamp(_required(body, "EndTime"), "EndTime")
         try:
-            results = cloudwatch.metric_data(estate, queries=queries, start=start, end=end)
+            results = cloudwatch.metric_data(
+                estate, queries=queries, start=start, end=end, request_scope=request_scope
+            )
         except ValueError as exc:
             # The projection refuses what it cannot evaluate (a math expression, an
             # unknown statistic); the wire reports it instead of answering empty.

@@ -31,8 +31,13 @@ one has to be derived.
 
 from __future__ import annotations
 
+from tools.synthetic_clouds.model.aws_services import aws_mq_broker_id
 from tools.synthetic_clouds.model.identity import aws_resource_id
 from tools.synthetic_clouds.model.resource import Resource
+
+
+#: Types whose AWS identifier is the user-chosen name (see `resource_id`).
+NAME_IDENTIFIED_TYPES = frozenset({"elasticache_cluster", "mq_broker", "sns_topic"})
 
 
 def resource_id(resource: Resource) -> str:
@@ -43,5 +48,13 @@ def resource_id(resource: Resource) -> str:
     ``FunctionName``, a cluster or table name, and the ARN built from one — asks here, so
     the same resource cannot end up with two identities in two answers.
     """
+    # ElastiCache, SNS and Amazon MQ identify an object by the NAME its owner chose (cluster id, topic
+    # name, broker name): the estate's `resource_name` IS that identifier and is unique across the
+    # estate for these types (`validate.integrity`), so the reused-name hazard above does not apply.
+    # A broker's ARN carries the name AND the broker id (`broker:<name>:<id>`).
+    if resource.resource_type in NAME_IDENTIFIED_TYPES:
+        if resource.resource_type == "mq_broker":
+            return f"{resource.resource_name}:{aws_mq_broker_id(resource.identity.uuid)}"
+        return resource.resource_name
     resource_id: str = aws_resource_id(resource.resource_type, resource.identity.uuid)
     return resource_id

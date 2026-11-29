@@ -156,9 +156,9 @@ fidelity the field rules forbid.
   split, its amortization, normalized units, the number of reservations in a
   subscription, payment option or modification status), and computing any of it here
   would be inventing a billing model, not projecting one. NOTE the estate's AWS
-  commitment is a SAVINGS PLAN (``constants.COMMITMENT_KIND``), so on today's AWS rows
-  this whole group is empty -- the projection exists because the model's ``kind`` domain
-  allows a reserved instance, and a reservation-kind commitment would populate it.
+  commitment is a SAVINGS PLAN (``constants.COMMITMENT_KIND``), but the estate also holds Reserved
+  Instances (``AwsReservation``), each with a ``reservation``-kind commitment: only the ``RIFee``
+  lines naming it populate this group, and the covered usage lines are not relabelled.
 * **Savings plan (17 columns).** The mirror image: a line covered by a commitment of
   kind ``savings_plan`` projects ``savings_plan_savings_plan_a_r_n`` (the commitment's
   id, ``TODO-verificar`` for the same reason), ``savings_plan_start_time``/``_end_time``

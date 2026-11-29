@@ -37,24 +37,25 @@ Five decisions, each one a place a plausible-looking alternative is wrong:
   carrying its ``OwnerId``). Filtering here would hide two thirds of the estate from the
   security scan that lists buckets and audits each one. An unsigned request falls back to
   the estate's first account, which is the fallback ``GetCallerIdentity`` already uses.
-* **Every bucket's ACL is the private default**, because the estate models no ACL. There
-  is no ACL, bucket-policy or public-access vocabulary anywhere in
-  ``tools/synthetic_clouds`` (``generate``, ``scenarios``, ``model``, ``seed`` all lack
-  it), and the one "public bucket" the estate does declare is a **GCP** finding
-  (``scenarios/emit.py::_apply_c09_findings`` binds it to a ``gcp`` resource), so there is
-  no AWS bucket the estate says is public and no grant to invent. What is answered is the
-  ACL S3 itself gives a bucket nobody has changed — the owner's ``FULL_CONTROL`` and
-  nothing else. S3 has no such thing as a bucket without an ACL, which is why this one is
-  derived rather than reported absent; the two *optional* settings below are the ones that
-  are absent.
-* **No bucket policy and no public access block exist**, so ``get_bucket_policy`` and
-  ``get_public_access_block`` answer ``NoSuchBucketPolicy`` and
-  ``NoSuchPublicAccessBlockConfiguration``. Those are not stubs: they are the two codes
-  the auditing call sites branch on deliberately
-  (``security.py (modulo do consumidor):218`` and ``:304``), they are what a real untouched bucket
-  answers, and the alternative — four invented ``true`` settings or a synthesized policy
-  document — would be this module asserting configuration the estate never expressed.
-
+* **Every bucket's ACL is still the private default.** The estate now carries the stored
+  ACL (``AwsBucketPosture.acl_grants`` / ``effective_grants()``), and the GCP "public bucket"
+  finding is unrelated to AWS; serving the posture's ACL on ``GetBucketAcl`` is a separate
+  read from the two settings below and is not changed here. What is answered is the ACL S3
+  gives a bucket nobody has changed: the owner's ``FULL_CONTROL`` and nothing else. S3 has no
+  such thing as a bucket without an ACL, which is why this one is derived rather than
+  reported absent; the two *optional* settings below are the ones that can be absent.* **Public access block and bucket policy are the estate's posture.** The estate carries
+  ``aws_bucket_postures`` (``model/storage.AwsBucketPosture``, built by
+  ``estate_builder._aws_bucket_postures``) and the two settings are served from it, joined
+  to the listed bucket through ``resource_uuid`` so the posture answered is the one of the
+  bucket whose id the caller holds. ``GetPublicAccessBlock`` answers the four documented
+  ``PublicAccessBlockConfiguration`` booleans; ``GetBucketPolicy`` answers the policy
+  document as the JSON string the operation documents. A bucket the estate carries no
+  posture for (the artefact bucket the uploader fills) and a bucket whose posture has no
+  policy keep ``NoSuchPublicAccessBlockConfiguration`` / ``NoSuchBucketPolicy``, the two
+  codes the auditing call sites branch on deliberately
+  (``security.py (modulo do consumidor):218`` and ``:304``). The policy's bucket ARNs are
+  rewritten from the estate's ``resource_name`` to the id the bucket is listed under, so
+  the policy never names a bucket the caller cannot address.
 The ACL's canonical user id is DERIVED, in the shape AWS uses: 64 hex characters, minted
 with ``arns.stable_digest`` from the account so that the same account reports the same id
 in the bucket owner and in every grant. ``TODO-verificar``: as with
@@ -64,10 +65,12 @@ not an official AWS identifier.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.storage import AwsBucketPolicy, AwsBucketPosture, AwsPolicyStatement
 
 from aws_sim import arns, ids, scope
 from aws_sim.projections import sts
@@ -156,3 +159,56 @@ def bucket_region(estate: CanonicalEstate, bucket: str) -> str | None:
         if bucket_name(resource) == bucket:
             return resource.region_id
     return None
+
+
+def posture(estate: CanonicalEstate, bucket: str) -> AwsBucketPosture | None:
+    """The estate's posture of the bucket listed under the name ``bucket``, if it has one.
+
+    The posture is keyed on the bucket resource's uuid; the listed name is the resource's id
+    (see the module docstring), so the join goes through the resource and never through
+    ``AwsBucketPosture.bucket_name`` (the estate's ``resource_name``, which is not addressable).
+    """
+    by_uuid = {item.resource_uuid: item for item in estate.aws_bucket_postures}
+    for resource in buckets(estate):
+        if bucket_name(resource) == bucket:
+            return by_uuid.get(resource.identity.uuid)
+    return None
+
+
+def _principal(principals: tuple[str, ...]) -> str | dict[str, str | list[str]]:
+    """The ``Principal`` element of one statement.
+
+    The IAM policy grammar writes the anonymous principal as the scalar ``"*"`` and any other
+    principal under its type key; the estate's principals are account-root ARNs, so they go
+    under ``AWS`` (the key ``GetBucketPolicy``'s sample response uses), scalar when single.
+    """
+    if principals == ("*",):
+        return "*"
+    return {"AWS": principals[0] if len(principals) == 1 else list(principals)}
+
+
+def _statement(statement: AwsPolicyStatement, *, estate_name: str, served_name: str) -> dict[str, object]:
+    """One statement; ``Sid`` is omitted when the estate gives none (it is optional)."""
+    rewritten = [
+        resource.replace(f"arn:aws:s3:::{estate_name}", f"arn:aws:s3:::{served_name}")
+        for resource in statement.resources
+    ]
+    record: dict[str, object] = {}
+    if statement.sid is not None:
+        record["Sid"] = statement.sid
+    record["Effect"] = statement.effect
+    record["Principal"] = _principal(statement.principals)
+    record["Action"] = list(statement.actions) if len(statement.actions) > 1 else statement.actions[0]
+    record["Resource"] = rewritten if len(rewritten) > 1 else rewritten[0]
+    return record
+
+
+def policy_document(policy: AwsBucketPolicy, *, estate_name: str, served_name: str) -> str:
+    """The ``Policy`` string ``GetBucketPolicy`` returns: the policy document as JSON text."""
+    document: dict[str, object] = {"Version": policy.version}
+    if policy.policy_id is not None:
+        document["Id"] = policy.policy_id
+    document["Statement"] = [
+        _statement(item, estate_name=estate_name, served_name=served_name) for item in policy.statements
+    ]
+    return json.dumps(document, separators=(",", ":"))
