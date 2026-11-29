@@ -1,11 +1,11 @@
-# aws-sim OCI image (Podman) — design sec. 6.1, FR-17.1.
+# aws-sim OCI image (Docker) — design sec. 6.1, FR-17.1.
 #
 # Build context = the WORKTREE ROOT (the dir containing both tools/ and services/),
 # NOT emulators/aws-sim. The Phase 1 generator is imported as the namespace path
 # ``tools.synthetic_clouds.*`` resolved via PYTHONPATH — never a wheel install — so
 # the image bakes both trees under /app and sets PYTHONPATH. Build from the worktree
 # root with:
-#   podman build -f emulators/aws-sim/Containerfile -t aws-sim .
+#   docker build -f emulators/aws-sim/Containerfile -t aws-sim .
 #
 # Multi-stage: the builder installs ONLY aws-sim's third-party deps into a venv (NOT
 # FinOps-synthetic-clouds); the runtime stage copies the venv + source and runs as

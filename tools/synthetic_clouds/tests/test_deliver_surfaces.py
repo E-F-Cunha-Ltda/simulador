@@ -133,7 +133,7 @@ def test_o_content_type_mente_menos_que_o_antigo() -> None:
 # --------------------------------------------------------------------------
 #
 # Os factos deste bloco foram medidos contra um **BigQuery emulator vivo**
-# (podman, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27). A medicao que os
+# (docker/Kiri, `ghcr.io/jjviscomi/bqemulator`, 2026-11-27). A medicao que os
 # forçou: a segunda execucao da entrega duplicava as linhas em silencio
 # (10 -> 20), porque o `insertAll` e *append-only* e nao reclama.
 
@@ -294,7 +294,7 @@ def _arvore_com_preco() -> Path:
 # a assinatura do Azurite
 # --------------------------------------------------------------------------
 #
-# Os factos deste bloco foram medidos contra um **Azurite vivo** (podman,
+# Os factos deste bloco foram medidos contra um **Azurite vivo** (docker/Kiri,
 # `mcr.microsoft.com/azure-storage/azurite`, 2026-11-27), e nao deduzidos: o
 # emulador regista no `--debug` a `StringToSign` que calculou, e a assinatura
 # que calcula e a que este codigo tem de produzir. Sem o emulador vivo, estes

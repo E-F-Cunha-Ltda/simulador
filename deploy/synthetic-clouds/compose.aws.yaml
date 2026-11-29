@@ -1,6 +1,6 @@
 # compose.aws.yaml -- AWS side of the synthetic-clouds simulator (Phase 6, Item 6).
 #
-# Podman-compatible. AWS services live in THEIR OWN file so the hardened azure and GCP
+# Docker compose. AWS services live in THEIR OWN file so the hardened azure and GCP
 # fragments are not re-opened; scripts/synthetic-clouds/up.ps1 brings all three up.
 #
 # HARD CONSTRAINTS (design sec. 2, sec. 6; DISCOVERY Spike):
@@ -9,7 +9,7 @@
 #     scripts/synthetic-clouds/aws-up.ps1, never a drive mount.
 #
 # S3 SUBSTITUTE -- MinIO is NOT obtainable, and that is a measured fact, not a preference.
-# The design named MinIO; `podman pull` for it fails on every official registry:
+# The design named MinIO; `docker pull` for it fails on every official registry:
 #   docker.io/minio/minio:latest  -> denied: requested access to the resource is denied
 #   quay.io/minio/minio:latest    -> unauthorized: access to the requested resource is not
 #                                    authorized
@@ -103,7 +103,7 @@ networks:
     driver: bridge
 
   # Shared network for the simulators. In this tree it is compose-OWNED (not
-  # `external: true`), so `podman compose up` creates it and the stack comes
+  # `external: true`), so `docker compose up` creates it and the stack comes
   # up standalone -- no other stack has to exist first.
   #
   # The per-service `aliases:` below is what registers the name the clients

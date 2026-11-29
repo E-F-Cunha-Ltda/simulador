@@ -7,7 +7,7 @@
 # calling the production client and the production hostnames.
 #
 # Run from this directory:
-#   podman compose -f compose.tls-front.yaml up -d
+#   docker compose -f compose.tls-front.yaml up -d
 #
 # The network is the CloudPilot bridge (created by the CloudPilot stack), so the
 # aliases below are what the CloudPilot containers resolve.

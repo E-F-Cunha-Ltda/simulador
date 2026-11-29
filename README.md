@@ -299,7 +299,7 @@ e um teste que passou.
 
 ## Emuladores
 
-A pilha sobe com `podman compose`. Cada plano tem o seu fragmento, e
+A pilha sobe com `docker compose`. Cada plano tem o seu fragmento, e
 `up.ps1` sequencia os tres planos de nuvem:
 
 | Compose | Servicos | Portas (host) |

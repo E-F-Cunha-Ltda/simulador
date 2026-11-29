@@ -7,35 +7,35 @@ sobrevive a restart/recriação de container.
 
 | Arquivo | Papel |
 |---|---|
-| `cold-start.ps1` | **começo frio em um comando**: sobe a máquina podman (limpando proxy órfão), a stack CloudPilot+CIP, os planos de nuvem sintética e a integração; tolera `already running`; no fim mostra endpoints e containers (`exit 0` ok, `1` problemas, `2` a máquina não subiu) |
-| `ensure-cloudpilot.ps1` | garante podman machine, containers dos emuladores (cria o `k8s-sim` a partir de `compose.k8s.yaml` quando falta), aliases DNS na rede do CloudPilot (incluindo o `k8s-sim`), CA confiável nos containers, folha do front (reassina com a mesma CA se o SAN estiver atrás dos aliases), janela do estate até o dia UTC atual e (com `-Smoke`) o probe do `k8s-sim` por dentro do backend + “Verificar Conexão” + `/costs/unified` (`exit 0` ok, `1` problemas, `2` podman indisponível) |
+| `cold-start.ps1` | **começo frio em um comando**: espera o motor Docker (Kiri) responder, sobe a stack CloudPilot+CIP, os planos de nuvem sintética e a integração; no fim mostra endpoints e containers (`exit 0` ok, `1` problemas, `2` o motor não respondeu) |
+| `ensure-cloudpilot.ps1` | garante o motor Docker, containers dos emuladores (cria o `k8s-sim` a partir de `compose.k8s.yaml` quando falta), aliases DNS na rede do CloudPilot (incluindo o `k8s-sim`), CA confiável nos containers, folha do front (reassina com a mesma CA se o SAN estiver atrás dos aliases), janela do estate até o dia UTC atual e (com `-Smoke`) o probe do `k8s-sim` por dentro do backend + “Verificar Conexão” + `/costs/unified` (`exit 0` ok, `1` problemas, `2` docker indisponível) |
 | `register-ensure-task.ps1` | registra a tarefa `CloudPilot-Simulator-Ensure` (logon + repetição a cada 30 min) via XML **por usuário**; `-RunNow` executa uma vez após registrar |
 | `run-ensure.cmd` | wrapper que a tarefa agendada executa |
 | `README.md` | este arquivo |
 
-## Começo frio (após `podman machine stop` ou reboot do Windows)
+## Começo frio (após o motor parar ou reboot do Windows)
 
-`podman machine stop` derruba **todos** os containers, e **nenhum volta sozinho** quando a
-máquina sobe — nem os que têm `restart=unless-stopped` (a política só vale enquanto o
-serviço vive). Use o cold start:
+O runtime local é o **Kiri** (WSL2), que fala a Docker Engine API — não há "máquina" de container
+para parar, e o motor sobe com a distribuição WSL2. O que ainda vale é o resto: depois de um
+reboot, **nenhum** container volta sozinho, nem os que têm `restart=unless-stopped` (a política só
+vale enquanto o serviço vive). Use o cold start:
 
 ```powershell
 .\deploy\synthetic-clouds\integration\cold-start.ps1
 ```
 
-A ordem interna é obrigatória: máquina → stack CloudPilot → simuladores → integração.
+A ordem interna é obrigatória: motor → stack CloudPilot → simuladores → integração.
 Os simuladores precisam da bridge `cloudpilot-deploy_cloudpilot_net` (criada pela stack
 CloudPilot), e a integração é o passo que **anexa** os emuladores a ela — sem ele o
 `tls-front` entra em crash-loop com `host not found in upstream "bigquery-emulator:9050"`.
 
-Opções: `-SkipSimulators`, `-SkipIntegration`, `-SkipMachine`.
+Opções: `-SkipSimulators`, `-SkipIntegration`, `-SkipEngine` (alias antigo: `-SkipMachine`).
 
-> **Três-controladores.** Neste host a máquina podman é disputada pelo GUI do Podman
-> Desktop, pela tarefa agendada `CloudPilot-Simulator-Ensure` e pelo CLI. Quando dois
-> iniciam ao mesmo tempo, o perdedor falha com
-> `unable to start "podman-machine-default": already running` (exit 125) — **inofensivo**
-> (a máquina está no ar), mas o GUI mostra um diálogo de erro vermelho. O `cold-start.ps1`
-> tolera esse erro; o GUI não.
+> **Sem corrida de "already running".** Na era Podman a máquina era disputada pelo GUI do Podman
+> Desktop, pela tarefa agendada `CloudPilot-Simulator-Ensure` e pelo CLI, e quem perdesse a corrida
+> falhava com `unable to start "podman-machine-default": already running` (exit 125). Com o motor
+> no WSL2 não há nada a iniciar: o passo é só uma espera de prontidão, e o `cold-start.ps1` não
+> compete com ninguém.
 
 ## Uso manual
 
@@ -65,13 +65,13 @@ Opções: `-SkipSimulators`, `-SkipIntegration`, `-SkipMachine`.
 | | `-LogPath` | caminho do log (padrão `%LOCALAPPDATA%\synthetic-clouds\integration.log`) |
 | `cold-start.ps1` | `-SkipSimulators` | sobe só a stack CloudPilot (sem os planos Azure/GCP/AWS). O plano **Kubernetes não é afetado**: ele sobe com a integração, que é o passo seguinte |
 | | `-SkipIntegration` | não roda o `ensure-cloudpilot.ps1` no fim (e então o `k8s-sim` **não** sobe) |
-| | `-SkipMachine` | assume a máquina podman já no ar |
+| | `-SkipEngine` | assume o motor Docker (Kiri) já no ar (alias antigo: `-SkipMachine`) |
 | `register-ensure-task.ps1` | `-TaskName` | nome da tarefa (padrão `CloudPilot-Simulator-Ensure`) |
 | | `-EveryMinutes` | intervalo da repetição (padrão 30; mínimo 5, máximo 1440) |
 | | `-RunNow` | executa a tarefa uma vez logo após registrar |
 
 Saída do `ensure-cloudpilot.ps1`: `0` = tudo OK; `1` = há problema (lista no fim e no log);
-`2` = podman indisponível. O log fica em
+`2` = docker indisponível. O log fica em
 `%LOCALAPPDATA%\synthetic-clouds\integration.log` por padrão.
 
 ## Agendamento
@@ -151,5 +151,5 @@ Para remover: `schtasks /Delete /TN CloudPilot-Simulator-Ensure /F`.
 Se a máquina reiniciar sem ninguém logar, a tarefa não roda até o próximo logon
 (ou o próximo disparo já agendado). Para o cenário “servidor sempre ligado sem
 sessão”, registre a mesma tarefa com um gatilho de inicialização em uma conta
-que tenha acesso à podman machine do usuário — isso é uma decisão de deployment
+que tenha acesso à distribuição WSL2 `kiri` do usuário — isso é uma decisão de deployment
 com privilégio, fora do que este script tenta fazer sozinho.

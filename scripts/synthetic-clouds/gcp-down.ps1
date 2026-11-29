@@ -20,6 +20,6 @@ $ComposeFile  = Join-Path $WorktreeRoot "deploy\synthetic-clouds\compose.gcp.yam
 # Default (no env) stays "synthetic-clouds" -> byte-identical to today's behaviour.
 $ComposeProject = if ($env:SYNTHCLOUDS_PROJECT) { $env:SYNTHCLOUDS_PROJECT } else { "synthetic-clouds" }
 
-Write-Host "==> podman compose down -v ($ComposeFile)"
-podman compose -p $ComposeProject -f $ComposeFile down -v
+Write-Host "==> docker compose down -v ($ComposeFile)"
+docker compose -p $ComposeProject -f $ComposeFile down -v
 Write-Host "==> GCP synthetic-clouds plane torn down."

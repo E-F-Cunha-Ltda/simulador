@@ -193,7 +193,7 @@ class TestRealClient:
 
         For billing period 2026-01 the estate delivered twice, and the later delivery is
         the one whose lines the reader must bill. The order comes from the execution
-        directory's own stamp, not from the copy's mtimes, so it survives ``podman cp``.
+        directory's own stamp, not from the copy's mtimes, so it survives ``docker cp``.
         """
         response = s3.list_objects_v2(Bucket=_BUCKET, Prefix=_PREFIX)
         by_key = {obj["Key"]: obj["LastModified"] for obj in response["Contents"]}

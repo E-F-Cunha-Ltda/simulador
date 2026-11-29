@@ -30,11 +30,11 @@ $ComposeFile  = Join-Path $WorktreeRoot "deploy\synthetic-clouds\compose.aws.yam
 $ComposeProject = if ($env:SYNTHCLOUDS_PROJECT) { $env:SYNTHCLOUDS_PROJECT } else { "synthetic-clouds" }
 
 if ($WhatIf) {
-    Write-Host "would run: podman compose -p $ComposeProject -f $ComposeFile down -v"
+    Write-Host "would run: docker compose -p $ComposeProject -f $ComposeFile down -v"
     exit 0
 }
 
 Write-Host "==> compose down -v ($ComposeFile)"
-podman compose -p $ComposeProject -f $ComposeFile down -v
+docker compose -p $ComposeProject -f $ComposeFile down -v
 if ($LASTEXITCODE -ne 0) { throw "compose down failed (exit $LASTEXITCODE)" }
 Write-Host "==> AWS synthetic-clouds plane removed (containers + named volumes)."
