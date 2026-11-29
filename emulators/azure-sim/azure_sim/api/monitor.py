@@ -27,8 +27,11 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request
+from tools.synthetic_clouds.model.signals import observation_instant
 
-from azure_sim.api.common import get_estate, require_api_version
+from azure_sim.api.common import CODE_INVALID_REQUEST, AzureApiError, get_estate, require_api_version, value_page
+from azure_sim.projections import activitylog
+from azure_sim.projections.activitylog import FilterError
 from azure_sim.projections.alerts import project_alert_rule_incidents, project_metric_alert_rules
 from azure_sim.projections.metrics import project_metric_definitions, project_metrics
 
@@ -71,3 +74,27 @@ async def alert_rule_incidents(
     """Return the firing incidents of ``rule_name`` (the caller passes the rule name)."""
     require_api_version(request, _ALERT_RULE_INCIDENTS_VERSIONS)
     return {"value": project_alert_rule_incidents(get_estate(request), rule_name)}
+
+_ACTIVITY_LOG_VERSIONS: frozenset[str] = frozenset({"2015-04-01"})
+
+
+async def _activity_log(request: Request, subscription_id: str) -> dict[str, Any]:
+    """``activityLogs.list``: the ``Alert`` events of the subscription (``projections/activitylog.py``)."""
+    require_api_version(request, _ACTIVITY_LOG_VERSIONS)
+    estate = get_estate(request)
+    try:
+        flt = activitylog.parse_filter(request.query_params.get("$filter"), observation_instant(estate.sim_now))
+        select = activitylog.parse_select(request.query_params.get("$select"))
+    except FilterError as exc:
+        raise AzureApiError(400, code=CODE_INVALID_REQUEST, message=str(exc)) from exc
+    return value_page(request, activitylog.events(estate, subscription_id, flt, select), token_field="$skiptoken")  # noqa: S106
+
+
+# The SDK builds the capitalised path; the ``nextLink`` the service returns spells the provider in lower case,
+# and the client follows it as is, so both spellings are served.
+router.add_api_route(
+    "/subscriptions/{subscription_id}/providers/Microsoft.Insights/eventtypes/management/values", _activity_log, methods=["GET"]
+)
+router.add_api_route(
+    "/subscriptions/{subscription_id}/providers/microsoft.insights/eventtypes/management/values", _activity_log, methods=["GET"]
+)

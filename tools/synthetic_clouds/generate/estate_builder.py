@@ -136,6 +136,7 @@ from tools.synthetic_clouds.model.network import (
 )
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
+from tools.synthetic_clouds.model.signals import derive_signals
 from tools.synthetic_clouds.model.storage import (
     AwsAclOwner,
     AwsBucketGrant,
@@ -3525,6 +3526,7 @@ class EstateBuilder:
             aws_cache_clusters=tuple(extension.cache_clusters),
             aws_mq_brokers=tuple(extension.mq_brokers),
             aws_sns_topics=tuple(extension.sns_topics),
+            signals=derive_signals(tuple(metrics) + tuple(extension.metrics)),
         )
 
 

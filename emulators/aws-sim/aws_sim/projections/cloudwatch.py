@@ -48,12 +48,13 @@ same slice in AWS's vocabulary, no wider.
 Their series carry the CloudWatch `MetricName` verbatim (`generate/aws_extension.py` lists the documented names), the dimensions come from the resource's profile, and the rows are scoped to the account and region
 of the request's SigV4 credential (`aws_sim.request_scope`). `ListMetrics` matches a dimension filter without a `Value` against any value, and `GetMetricData` matches the whole dimension set.
 
-**Alarms are absent, by the estate's construction, not by omission.** The canonical model
-carries no alarm entity at all: there is no ``Alarm`` in ``tools/synthetic_clouds/model``.
-So :func:`alarms` answers ``[]``, and there is no field on an alarm this module could
-honestly fill. A synthetic ``StateValue: "ALARM"`` row would hand
-``aws_collector.py (modulo do consumidor)`` a health finding for an alarm nobody declared.
-"""
+**Alarms (Phase 3 / Block 3) are derived from the estate's threshold crossings.** The canonical model carries
+no alarm entity, so an alarm exists here exactly where a metric series of the estate has a run above the
+synthetic threshold (``model/signals.py``): one ``MetricAlarm`` per such series, with the series' own
+``Namespace``/``MetricName``/``Dimensions`` (the rows ``ListMetrics`` reports) and the state as of the estate's
+observation instant. Members the docs mark optional and the estate does not hold (``AlarmDescription``,
+``StateReasonData``, ``AlarmConfigurationUpdatedTimestamp``) are omitted. Page:
+https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_MetricAlarm.html (2026-11-29)."""
 
 from __future__ import annotations
 
@@ -64,7 +65,9 @@ from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.signals import MIN_CONSECUTIVE_POINTS, Signal, is_open_at, observation_instant, started_by
 
+from aws_sim import arns as ids_arn
 from aws_sim import ids, scope
 from aws_sim.request_scope import RequestScope
 
@@ -155,17 +158,17 @@ def _extension_row_dimensions(namespace: str, profile: Any, node_id: str | None)
     return (("TopicName", profile.topic_name),)
 
 
-def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) -> list[_Row]:
-    """Every metric row the estate supports, as ``(namespace, metric, dimensions, points)``.
+def _keyed_rows(
+    estate: CanonicalEstate, request_scope: RequestScope | None = None
+) -> list[tuple[Resource, str, str | None, _Row]]:
+    """Every metric row with the series it comes from: ``(resource, estate metric name, node id, row)``.
 
-    Sorted, so two calls about the same estate answer in the same order — the pagination
-    ``list_metrics`` clients do would otherwise be non-deterministic. ``request_scope`` narrows only
-    the Block 2 namespaces (regional and per-account in AWS); the EC2/RDS/CWAgent rows are answered
-    for the whole estate, as they always were.
+    ``request_scope`` narrows only the Block 2 namespaces (regional and per-account in AWS); the
+    EC2/RDS/CWAgent rows are answered for the whole estate, as they always were.
     """
     index = scope.resource_index(estate)
     extension = _extension_dimensions(estate)
-    rows: list[_Row] = []
+    rows: list[tuple[Resource, str, str | None, _Row]] = []
     for series in estate.metrics:
         resource = index.get(series.resource_uuid)
         if resource is None:
@@ -175,9 +178,13 @@ def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) 
             namespace, profile = owner
             if request_scope is not None and not request_scope.admits(resource):
                 continue
-            rows.append(
-                (namespace, series.metric_name, _extension_row_dimensions(namespace, profile, series.node_id), series.points)
+            row: _Row = (
+                namespace,
+                series.metric_name,
+                _extension_row_dimensions(namespace, profile, series.node_id),
+                series.points,
             )
+            rows.append((resource, series.metric_name, series.node_id, row))
             continue
         metric_name = _METRIC_NAME.get(series.metric_name)
         if metric_name is None:
@@ -186,9 +193,19 @@ def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) 
         if identity is None:
             continue
         namespace, dimension_name, dimension_value = identity
-        rows.append((namespace, metric_name, ((dimension_name, dimension_value),), series.points))
-    return sorted(rows, key=lambda row: (row[0], row[1], row[2]))
+        rows.append(
+            (resource, series.metric_name, series.node_id, (namespace, metric_name, ((dimension_name, dimension_value),), series.points))
+        )
+    return rows
 
+
+def _series(estate: CanonicalEstate, request_scope: RequestScope | None = None) -> list[_Row]:
+    """Every metric row the estate supports, as ``(namespace, metric, dimensions, points)``.
+
+    Sorted, so two calls about the same estate answer in the same order — the pagination
+    ``list_metrics`` clients do would otherwise be non-deterministic.
+    """
+    return sorted((row for _, _, _, row in _keyed_rows(estate, request_scope)), key=lambda row: (row[0], row[1], row[2]))
 
 def _filter_matches(dimensions: Sequence[Mapping[str, Any]] | None, row_dimensions: Dimensions) -> bool:
     """``ListMetrics`` filter: every requested dimension is on the row (a missing ``Value`` matches any)."""
@@ -239,11 +256,101 @@ def metrics(
         )
     return rows
 
-def alarms(estate: CanonicalEstate) -> list[dict[str, Any]]:
-    """The ``DescribeAlarms`` rows: none, because the estate models no alarm."""
-    _ = estate
-    return []
+#: The documented ``MetricAlarm`` enum values this projection emits (each a subset of the published set).
+ALARM_STATE_VALUES: frozenset[str] = frozenset({"OK", "ALARM", "INSUFFICIENT_DATA"})
+ALARM_COMPARISON_OPERATOR = "GreaterThanThreshold"
+ALARM_STATISTIC = "Average"
+ALARM_TREAT_MISSING_DATA = "missing"  # the documented default when the parameter is omitted
+ALARM_UNIT = "Percent"
+#: ``Period`` of the alarm, in seconds: the estate's series are hourly.
+ALARM_PERIOD_SECONDS = 3600
+#: ``DescribeAlarms`` bounds: ``MaxRecords`` 1..100 (default 50 by the AWS docs' convention for paging).
+ALARM_MAX_RECORDS = 100
+ALARM_DEFAULT_RECORDS = 50
+_ALARM_TYPE_METRIC = "MetricAlarm"
 
+
+def _alarm_name(row: _Row) -> str:
+    """``<MetricName>-<kind>-<dimension values>``: unique per series, a pure function of its identity."""
+    _, metric, dimensions, _ = row
+    return "-".join(("high", metric, *(value for _, value in dimensions)))
+
+
+def _metric_alarm(resource: Resource, metric: str, row: _Row, signals: Sequence[Signal], now: datetime) -> dict[str, Any]:
+    """The ``MetricAlarm`` of one series: configuration is synthetic, the state is read off the signals."""
+    namespace, metric_name, dimensions, _ = row
+    latest = signals[-1]
+    firing = is_open_at(latest, now)
+    name = _alarm_name(row)
+    updated = latest.first_crossing if firing else latest.resolved_at
+    state_reason = (
+        f"Threshold Crossed: the {ALARM_STATISTIC} of {metric_name} over {ALARM_PERIOD_SECONDS} seconds "
+        f"was greater than the threshold ({latest.threshold})."
+        if firing
+        else f"Threshold not crossed: the {ALARM_STATISTIC} of {metric_name} over {ALARM_PERIOD_SECONDS} "
+        f"seconds is not greater than the threshold ({latest.threshold})."
+    )
+    return {
+        "AlarmName": name,
+        "AlarmArn": ids_arn.arn("cloudwatch", resource.region_id, resource.parent_scope_id, f"alarm:{name}"),
+        "ActionsEnabled": False,
+        "OKActions": [],
+        "AlarmActions": [],
+        "InsufficientDataActions": [],
+        "StateValue": "ALARM" if firing else "OK",
+        "StateReason": state_reason,
+        "StateUpdatedTimestamp": updated,
+        "StateTransitionedTimestamp": updated,
+        "MetricName": metric_name,
+        "Namespace": namespace,
+        "Statistic": ALARM_STATISTIC,
+        "Dimensions": [{"Name": n, "Value": v} for n, v in dimensions],
+        "Period": ALARM_PERIOD_SECONDS,
+        "EvaluationPeriods": MIN_CONSECUTIVE_POINTS,
+        "DatapointsToAlarm": MIN_CONSECUTIVE_POINTS,
+        "Threshold": latest.threshold,
+        "ComparisonOperator": ALARM_COMPARISON_OPERATOR,
+        "TreatMissingData": ALARM_TREAT_MISSING_DATA,
+        "Unit": ALARM_UNIT,
+    }
+
+
+def alarms(
+    estate: CanonicalEstate,
+    request_scope: RequestScope | None = None,
+    *,
+    state_value: str | None = None,
+    alarm_names: Sequence[str] | None = None,
+    alarm_name_prefix: str | None = None,
+) -> list[dict[str, Any]]:
+    """The ``MetricAlarm`` rows, one per metered series that has crossed its threshold as of the estate's `now`.
+
+    A signal is the evidence that the alarm exists in this estate (nothing else models one); the state is
+    ``ALARM`` while the latest run covers :func:`observation_instant` and ``OK`` once a healthy point
+    followed it. ``INSUFFICIENT_DATA`` is never emitted: the series are complete. Composite alarms stay
+    empty (the estate defines none). Ordered by ``AlarmName``.
+    """
+    now = observation_instant(estate.sim_now)
+    by_key: dict[tuple[str, str, str | None], list[Signal]] = {}
+    for signal in estate.signals:
+        if started_by(signal, now):
+            by_key.setdefault((signal.resource_uuid, signal.metric_name, signal.node_id), []).append(signal)
+    rows: list[dict[str, Any]] = []
+    for resource, metric, node_id, row in _keyed_rows(estate, request_scope):
+        found = by_key.get((resource.identity.uuid, metric, node_id))
+        if not found:
+            continue
+        if request_scope is not None and not request_scope.admits(resource):
+            continue
+        alarm = _metric_alarm(resource, metric, row, found, now)
+        if state_value and alarm["StateValue"] != state_value:
+            continue
+        if alarm_names and alarm["AlarmName"] not in alarm_names:
+            continue
+        if alarm_name_prefix and not str(alarm["AlarmName"]).startswith(alarm_name_prefix):
+            continue
+        rows.append(alarm)
+    return sorted(rows, key=lambda alarm: str(alarm["AlarmName"]))
 
 def _percentile(values: Sequence[float], percentile: float) -> float:
     """The nearest-rank percentile of ``values``.

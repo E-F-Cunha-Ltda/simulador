@@ -209,3 +209,8 @@ def last_point_timestamp(estate: CanonicalEstate) -> datetime | None:
             if newest is None or point.ts > newest:
                 newest = point.ts
     return newest
+
+
+def rule_arm_id(estate: CanonicalEstate, resource: Resource) -> str:
+    """The ARM id of the metric-alert rule that watches `resource` (the join key the alert instances carry)."""
+    return _rule_id(estate, resource, rule_name_for(resource.identity.uuid))

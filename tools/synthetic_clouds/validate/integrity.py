@@ -38,6 +38,7 @@ from tools.synthetic_clouds.model.network import (
     SECURITY_RULE_PROTOCOLS,
 )
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.signals import derive_signals
 
 
 class IntegrityError(Exception):
@@ -99,6 +100,7 @@ def check_no_orphans(estate: CanonicalEstate) -> None:
     _check_attachment_integrity(estate, ids)
     _check_commitment_and_route_integrity(estate, ids)
     _check_aws_service_integrity(estate)
+    _check_signal_integrity(estate)
 
 
 def _check_aws_service_integrity(estate: CanonicalEstate) -> None:
@@ -437,3 +439,17 @@ def check_resource_scoping(estate: CanonicalEstate) -> None:
             raise IntegrityError(
                 f"resource {resource.identity.uuid} has invalid parent_scope_id {resource.parent_scope_id!r}"
             )
+
+
+def _check_signal_integrity(estate: CanonicalEstate) -> None:
+    """Every signal names an existing resource and is exactly a run of its series above the threshold.
+
+    The signals are recomputed from the series (``derive_signals``) and must equal the stored ones; a
+    signal without a crossing, or a crossing without a signal, is an inconsistent estate.
+    """
+    ids = estate.resource_uuids()
+    for signal in estate.signals:
+        if signal.resource_uuid not in ids:
+            raise IntegrityError(f"orphan signal -> {signal.resource_uuid!r}")
+    if estate.signals != derive_signals(estate.metrics):
+        raise IntegrityError("signals diverge from a recomputation over the metric series")

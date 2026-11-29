@@ -100,7 +100,7 @@ def test_the_profiles_are_bound_and_the_gate_refuses_a_broken_binding(built: tup
     ):
         broken = replace(row, resource_uuid="missing")
         with pytest.raises(integrity.IntegrityError):
-            integrity.check_no_orphans(replace(estate, **{field: (broken, *getattr(estate, field)[1:])}))
+            integrity.check_no_orphans(replace(estate, **{field: (broken, *getattr(estate, field)[1:])}))  # type: ignore[arg-type]
     bad_engine = replace(estate.aws_cache_clusters[0], engine="valkey")
     with pytest.raises(integrity.IntegrityError, match="fora do conjunto documentado"):
         integrity.check_no_orphans(replace(estate, aws_cache_clusters=(bad_engine, *estate.aws_cache_clusters[1:])))
@@ -114,7 +114,8 @@ def test_the_profiles_are_bound_and_the_gate_refuses_a_broken_binding(built: tup
 def test_billing_is_coherent_with_the_metering(built: tuple[int, CanonicalEstate]) -> None:
     _seed, estate = built
     days = (estate.sim_now - estate.sim_start).days + 1
-    profile = {p.resource_uuid: p for p in (*estate.aws_cache_clusters, *estate.aws_mq_brokers, *estate.aws_sns_topics)}
+    profiles: tuple[Any, ...] = (*estate.aws_cache_clusters, *estate.aws_mq_brokers, *estate.aws_sns_topics)
+    profile: dict[str, Any] = {p.resource_uuid: p for p in profiles}
     published: dict[str, list[float]] = {}
     for s in estate.metrics:
         if s.metric_name == "NumberOfMessagesPublished":

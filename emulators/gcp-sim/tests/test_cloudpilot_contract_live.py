@@ -59,6 +59,15 @@ def _get(path: str) -> Any:
     return lambda client: client.get(path.format(p=_project(client)), headers=_AUTH).json()
 
 
+def _alerts(client: Any) -> dict[str, Any]:
+    """``gcp_collector.py:50-76``: ``projects().alerts().list(parent, pageSize=1000)`` of the first project holding alerts."""
+    for project in client.get("/v1/projects", headers=_AUTH).json()["projects"]:
+        body = client.get(f"/v3/projects/{project['projectId']}/alerts", params={"pageSize": 1000}, headers=_AUTH).json()
+        if body["alerts"]:
+            return body  # type: ignore[no-any-return]
+    raise AssertionError("no project of the estate answers alerts")
+
+
 def _drift(client: Any) -> dict[str, Any]:
     name = project_drift_views(client.app.state.estate).gcp_resource_drifts[0].name
     parts = name.split("/")
@@ -101,6 +110,16 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-time-series", "timeSeries", ("metric.type", "points", "resource.type"), absent=("metric.labels.check_id",), pins=("check_id", "list_time_series")), _get("/v3/projects/{p}/timeSeries")),
     (Contract("gcp-instances-nonrunning", "value", ("name", "status", "zone"), pins=("status",)), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
     (Contract("gcp-logging-entries", "entries", ("insertId", "logName", "resource", "timestamp"), pins=("entries", "logName")), _logging),
+    (
+        Contract(
+            "gcp-health-alerts",
+            "alerts",
+            ("name", "state", "openTime", "resource.type", "resource.labels", "metric.type"),
+            absent=("policy.displayName", "policy.severity"),
+            pins=("alerts", "openTime", "displayName", "severity", "nextPageToken", "labels"),
+        ),
+        _alerts,
+    ),
     (Contract("gcp-service-health", "events", empty=True, pins=("events",)), _get("/v1/projects/{p}/locations/global/events")),
     (Contract("gcp-recommender", "recommendations", ("name", "stateInfo.state"), pins=("recommendations",)), _get(f"/v1/projects/{{p}}/locations/global/recommenders/{_RECOMMENDER}/recommendations")),
     (Contract("gcp-gke-get", "", ("name", "selfLink", "location"), absent=("nodePools",), pins=("nodePools", "autoprovisioned")), _gke_get),

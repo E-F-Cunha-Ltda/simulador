@@ -50,6 +50,7 @@ from tools.synthetic_clouds.model.network import (
 )
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
+from tools.synthetic_clouds.model.signals import Signal
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
 
 
@@ -170,6 +171,8 @@ class CanonicalEstate:
     aws_cache_clusters: tuple[AwsCacheClusterProfile, ...] = ()
     aws_mq_brokers: tuple[AwsMqBrokerProfile, ...] = ()
     aws_sns_topics: tuple[AwsSnsTopicProfile, ...] = ()
+    # Phase 3, Block 3: runs of the metric series above the synthetic threshold (`model/signals.py`).
+    signals: tuple[Signal, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

@@ -88,6 +88,38 @@ def _incidents(client: Any, _app: Any) -> dict[str, Any]:
     return client.get(path).json()  # type: ignore[no-any-return]
 
 
+def _fired_alerts(_client: Any, _app: Any) -> dict[str, Any]:
+    """CloudPilot's request (``azure_collector.py:113``) against seed 1, whose estate holds runs still open at its observation instant."""
+    from fastapi.testclient import TestClient
+
+    from azure_sim.api.app import create_app
+    from azure_sim.config import load_settings
+    from azure_sim.projections import arm
+
+    app = create_app(load_settings(env={}, SEED="1", PROFILE="small", API_PAGE_SIZE=10000))
+    estate = app.state.estate
+    with TestClient(app) as client:
+        for label in sorted({r.parent_scope_id for r in estate.resources if r.identity.provider == "azure"}):
+            sub = f"/subscriptions/{arm.subscription_id(estate, label)}"
+            body = client.get(f"{sub}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&monitorCondition=Fired&timeRange=1d&pageCount=250").json()
+            if body["value"]:
+                return body  # type: ignore[no-any-return]
+    raise AssertionError("no Azure subscription of the seed-1 estate holds a fired alert")
+
+
+def _activity_logs(client: Any, app: Any) -> dict[str, Any]:
+    """The SDK's request (``azure_collector.py:508``): ``eventTimestamp ge '<since>'`` on the management event type."""
+    from datetime import timedelta
+
+    from tools.synthetic_clouds.model.signals import observation_instant
+
+    since = (observation_instant(app.state.estate.sim_now) - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return client.get(  # type: ignore[no-any-return]
+        f"{_SUB}/providers/Microsoft.Insights/eventtypes/management/values",
+        params={"api-version": "2015-04-01", "$filter": f"eventTimestamp ge '{since}'"},
+    ).json()
+
+
 _AZ_COMMIT_MAPPER = "backend/app/services/providers/azure/commitment_mapper.py"
 _ARM = ("id", "name", "location")
 CASES: tuple[tuple[Contract, Any], ...] = (
@@ -102,7 +134,25 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("azure-drift-whatif", "value", ("id", "type"), pins=("deploymentStacksWhatIfResults",)), _whatif),
     (Contract("azure-resourcehealth-availability", "value", ("id", "properties.availabilityState"), absent=("properties.region",), pins=("availabilityState", "region")), _get(f"{_SUB}/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=2022-10-01&$expand=recommendedactions")),
     (Contract("azure-resourcehealth-events", "value", empty=True), _get(f"{_SUB}/providers/Microsoft.ResourceHealth/events?api-version=2022-10-01&$filter=properties/status eq 'Active'")),
-    (Contract("azure-alerts-management", "value", empty=True), _get(f"{_SUB}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&monitorCondition=Fired&timeRange=1d&pageCount=250")),
+    (
+        Contract(
+            "azure-alerts-management",
+            "value",
+            tuple(f"properties.essentials.{key}" for key in ("monitorCondition", "alertRule", "targetResource", "severity", "startDateTime", "description", "monitorService", "signalType", "alertState")),
+            absent=("properties.essentials.targetResourceRegion",),
+            pins=("monitorCondition", "alertRule", "targetResource", "targetResourceRegion", "startDateTime", "severity"),
+        ),
+        _fired_alerts,
+    ),
+    (
+        Contract(
+            "azure-activity-logs",
+            "value",
+            ("level", "operationName.localizedValue", "category.value", "resourceId", "eventTimestamp", "description", "status.value"),
+            pins=("activity_logs", "operation_name", "localized_value", "event_timestamp", "resource_id", "description"),
+        ),
+        _activity_logs,
+    ),
     (Contract("azure-metric-alerts", "value", (*_ARM, "properties.enabled", "properties.severity", "properties.scopes", "properties.description"), pins=("metric_alerts", "scopes", "severity")), _get(f"{_SUB}/providers/Microsoft.Insights/metricAlerts?api-version=2018-03-01")),
     (Contract("azure-alert-incidents", "value", pins=("alert_rule_incidents", "is_active")), _incidents),
     (Contract("azure-vms-health", "value", ("id", "name", "properties.instanceView", "properties.instanceView.statuses"), pins=("instance_view", "virtual_machines")), _get(_VM + "&statusOnly=true")),
