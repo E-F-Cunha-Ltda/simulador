@@ -1,4 +1,4 @@
-# k8s-sim OCI image (Podman) — the OpenCost allocation contract.
+# k8s-sim OCI image (Docker) — the OpenCost allocation contract.
 #
 # Build context = emulators/k8s-sim (this package dir), NOT the worktree root. The
 # sibling sims bake tools/ and specs/ in because their Phase 1 generator is imported
@@ -7,7 +7,7 @@
 # ``k8s_sim.projections.allocation`` and the estate's clusters are DATA (the versioned
 # fixture ``k8s_sim/fixtures/clusters.json``). The service reads the fixture, it never
 # imports the generator — so this image bakes only this package. Build with:
-#   podman build -t k8s-sim emulators/k8s-sim
+#   docker build -t k8s-sim emulators/k8s-sim
 #
 # Multi-stage: the builder installs ONLY k8s-sim's third-party deps into a venv; the
 # runtime stage copies the venv + source and runs as a non-root user.

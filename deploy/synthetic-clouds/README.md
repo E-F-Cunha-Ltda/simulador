@@ -23,12 +23,14 @@ rede do CloudPilot** pelo `integration/ensure-cloudpilot.ps1`, que cria o alias 
 do CloudPilot chega ao contrato OpenCost, em **`https://opencost.synthetic-clouds.test`**
 (desde a S4b2-E) (ver [k8s-sim](#plano-kubernetes--k8s-sim)).
 
-> **Podman, não Docker.** Os compose usam o schema que `podman compose` aceita. Os comandos
-> abaixo assumem `podman compose`; troque por `podman-compose` se for o que a máquina tem.
+> **Docker, com o motor Kiri.** Os compose usam o schema que `docker compose` aceita. O runtime
+> local é o **Kiri** (WSL2), que fala a Docker Engine API: o `docker` do PATH é o cliente e o
+> motor vive na distribuição WSL2 `kiri` (contexto `kiri`). Não há "máquina" de container para
+> subir — o motor sobe com a distribuição WSL2.
 
 ## Pré-requisitos
 
-- Podman com a máquina rodando (`podman machine start`) e `podman compose`.
+- Docker no PATH, com o motor respondendo (`docker info`) e `docker compose`.
 - PowerShell 7 (`pwsh`) para os scripts de `scripts/synthetic-clouds/` e `integration/`.
 - O venv do repositório ativo: `gcp-up.ps1` chama **`python` puro** para gerar o estado na
   máquina. Sem o venv ativo, o `python` do PATH é outro (medido nesta máquina:
@@ -67,11 +69,11 @@ pwsh -NoProfile -File .\scripts\synthetic-clouds\up.ps1 -Skip gcp,aws
 
 O que cada plano faz além do `compose up`:
 
-- **Azure**: `podman compose -f compose.yaml up -d`; para validar o schema sem subir nada:
-  `podman compose -f compose.yaml config`.
+- **Azure**: `docker compose -f compose.yaml up -d`; para validar o schema sem subir nada:
+  `docker compose -f compose.yaml config`.
 - **GCP** (`gcp-up.ps1`): gera `gcp_bigquery_topology`/`gcp_rest_fixtures` na máquina, sobe
   emulador + `gcp-sim`, espera o emulador responder, copia os artefatos para os **volumes
-  nomeados** com `podman cp` (nunca bind mount de `C:\Projetos\`), roda o `gcp-bq-provision`
+  nomeados** com `docker cp` (nunca bind mount de `C:\Projetos\`), roda o `gcp-bq-provision`
   (DDL + `insertAll`) e reinicia o `gcp-sim` para carregar os fixtures.
 - **AWS** (`aws-up.ps1`): gera o FOCUS 1.2 **no perfil que o `.env` da instalação declara**
   (`AWS_SIM_PROFILE`; o ambiente de processo ainda sobrescreve), sobe `s3mock` + `aws-sim`
@@ -100,7 +102,7 @@ CloudPilot com seus aliases. Quem faz essa ordem é a integração:
 
 ```powershell
 .\deploy\synthetic-clouds\integration\ensure-cloudpilot.ps1   # idempotente
-# ou, para o ambiente inteiro após reboot / podman machine stop:
+# ou, para o ambiente inteiro após reboot / motor parado:
 .\deploy\synthetic-clouds\integration\cold-start.ps1
 ```
 
@@ -113,9 +115,8 @@ Hostnames roteados, upstreams e a decisão de **não** publicar `sts.*` estão e
 container (aliases DNS, CA confiável, folha do front, janela do estate) e é o que **anexa**
 os emuladores à rede do CloudPilot — incluindo o `k8s-sim`, com o alias `k8s-sim`. É também
 o que **cria** o container do plano Kubernetes, quando ele não existe (a partir de
-`compose.k8s.yaml`, sem rebuild). O `cold-start.ps1` encadeia máquina → stack CloudPilot →
-planos → integração, tolera a corrida de "already running" entre o GUI do Podman, a tarefa
-agendada e o CLI, e termina mostrando endpoints e containers. Detalhes, flags e log em
+`compose.k8s.yaml`, sem rebuild). O `cold-start.ps1` encadeia motor → stack CloudPilot →
+planos → integração e termina mostrando endpoints e containers. Detalhes, flags e log em
 [`integration/README.md`](integration/README.md).
 
 ## Plano Kubernetes — k8s-sim
@@ -147,7 +148,7 @@ Ou, direto no compose (só o container — **sem** o alias da bridge):
 
 ```powershell
 cd deploy\synthetic-clouds
-podman compose -f compose.k8s.yaml up -d --no-build
+docker compose -f compose.k8s.yaml up -d --no-build
 ```
 
 **A URL, e por que ela só funciona pelo alias:**
@@ -242,11 +243,12 @@ mesmo perfil** declarado pelo namespace do plano AWS: sem ele, o `aws-sim` sobe 
 
 ## Operação
 
-- **Sem bind mount de `C:\Projetos\`.** A máquina Podman (Windows + hyperv) falha `statfs ... i/o
-  error` em bind mount de drive. Todo estado é **volume nomeado**; artefatos entram por
-  `podman cp` (nos scripts) ou por HTTP (upload do AWS, `podman cp` do GCP). O
-  `azure-sim` já tem o gerador embutido na imagem e não precisa de mount para produzir
-  estado/export.
+- **Sem bind mount de `C:\Projetos\`.** A máquina Podman (Windows + hyperv) falhava
+  `statfs ... i/o error` em bind mount de drive; o runtime local agora é o **Kiri** (WSL2), onde
+  bind mounts de path do host Windows funcionam, mas a pilha **mantém volumes nomeados**: o estado
+  é do emulador, não do host. Artefatos entram por `docker cp` (nos scripts) ou por HTTP (upload do
+  AWS, `docker cp` do GCP). O `azure-sim` já tem o gerador embutido na imagem e não precisa de
+  mount para produzir estado/export.
 - **Build context = raiz do worktree.** Os Containerfiles copiam só
   `tools/synthetic_clouds`, `specs` e `emulators/*`; `deploy/synthetic-clouds/Containerfile.dockerignore`
   corta caches e `out/` (`**/out` — o `out/` do gerador chegou a 5,67 GB/133.748 arquivos
@@ -257,7 +259,7 @@ mesmo perfil** declarado pelo namespace do plano AWS: sem ele, o `aws-sim` sobe 
   (`synthetic-focus12-daily-full`) e o prefixo do export é `focus12-full/<export_name>/`. O
   `aws-sim` serve a **mesma árvore** pela superfície S3 REST a partir do volume
   (`AWS_SIM_S3_STORE_DIR=/render/aws_focus`), o que prova o conteúdo sem passar pelo mock.
-  MinIO não é obtenível (os `podman pull` oficiais falham — medido), e é por isso que o mock
+  MinIO não é obtenível (os `docker pull` oficiais falham — medido), e é por isso que o mock
   é `adobe/s3mock`.
 - **O store do `s3mock` é em memória.** Recriar o container esvazia o bucket (medido em
   2026-10-30: `KeyCount=0` logo depois de o container ser recriado), e o leitor de CUR passa a
@@ -289,10 +291,10 @@ mesmo perfil** declarado pelo namespace do plano AWS: sem ele, o `aws-sim` sobe 
 Validar, subir e derrubar um compose individual:
 
 ```powershell
-podman compose -f deploy\synthetic-clouds\compose.yaml config
-podman compose -f deploy\synthetic-clouds\compose.yaml up -d
-podman compose -f deploy\synthetic-clouds\compose.yaml down          # mantém o volume
-podman compose -f deploy\synthetic-clouds\compose.yaml down -v        # descarta o volume
+docker compose -f deploy\synthetic-clouds\compose.yaml config
+docker compose -f deploy\synthetic-clouds\compose.yaml up -d
+docker compose -f deploy\synthetic-clouds\compose.yaml down          # mantém o volume
+docker compose -f deploy\synthetic-clouds\compose.yaml down -v        # descarta o volume
 ```
 
 Endpoints úteis depois de subir:
@@ -306,7 +308,7 @@ Endpoints úteis depois de subir:
 | `s3mock` | `GET http://localhost:9090/` (ListBuckets; não há healthcheck no compose) |
 | `tls-front` | sem porta publicada; só pela rede do CloudPilot |
 
-Export avulso do `azure-sim` (uma execução para o Azurite, com `podman cp` opcional):
+Export avulso do `azure-sim` (uma execução para o Azurite, com `docker cp` opcional):
 
 ```powershell
 pwsh -NoProfile -File .\scripts\synthetic-clouds\export_once.ps1 -WhatIf

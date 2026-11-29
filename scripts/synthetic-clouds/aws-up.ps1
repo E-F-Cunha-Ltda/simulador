@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
   Bring up the AWS synthetic-clouds plane (Phase 6, Item 6): generate -> compose up ->
-  podman cp the rendered tree into the sim volume -> upload it to the S3 store.
+  docker cp the rendered tree into the sim volume -> upload it to the S3 store.
 
 .DESCRIPTION
-  Podman-safe sequence, mirroring scripts/synthetic-clouds/gcp-up.ps1:
+  Docker-safe sequence, mirroring scripts/synthetic-clouds/gcp-up.ps1:
     1. Run the Phase-1 generator on the HOST, emitting focus_aws into a DEDICATED out dir.
     2. Bring the s3mock + aws-sim services up (the running containers are reused unless
        -Build is given; see PARAMETER below).
@@ -21,7 +21,7 @@
   second image).
 
   CONFIGURATION (S4b3-A) -- the installation's own .env is the source of truth.
-  `podman compose` already reads deploy/synthetic-clouds/.env for interpolation, but the
+  `docker compose` already reads deploy/synthetic-clouds/.env for interpolation, but the
   generator runs on the HOST, where that interpolation does not reach: the script used to
   read the AWS_SIM_* namespace from the PROCESS environment only, so a plain
   `aws-up.ps1` fell back to the profile default (`small`) whenever the shell did not
@@ -94,9 +94,9 @@ $AwsProfile = Resolve-Setting "AWS_SIM_PROFILE" "small"
 $S3Port     = Resolve-Setting "S3_PORT" "9090"
 $SimPort    = Resolve-Setting "AWS_SIM_PORT" "8086"
 $Bucket     = Resolve-Setting "AWS_SIM_BUCKET" "synthetic-focus12-daily-full"
-# Compose project name (podman -p) + named-volume prefix, from one source. SYNTHCLOUDS_PROJECT
+# Compose project name (docker -p) + named-volume prefix, from one source. SYNTHCLOUDS_PROJECT
 # lets a parallel stack come up without colliding with the fixed-name volume a running stack
-# owns. The volume name is also hardcoded in the podman cp helper below, so -p alone would not
+# owns. The volume name is also hardcoded in the docker cp helper below, so -p alone would not
 # be enough -- both the -p flag and the $RenderVol prefix derive from this variable. Default
 # (no env) stays "synthetic-clouds" -> byte-identical to today's fixed name.
 $ComposeProject = if ($env:SYNTHCLOUDS_PROJECT) { $env:SYNTHCLOUDS_PROJECT } else { "synthetic-clouds" }
@@ -112,10 +112,10 @@ $PythonCmd  = if (Test-Path -LiteralPath $VenvPython) { $VenvPython } else { "py
 
 $Plan = @(
     "1. $PythonCmd -m tools.synthetic_clouds --seed $Seed --profile $AwsProfile --emit focus_aws --out $OutDir (cwd=$WorktreeRoot)",
-    "2. podman compose -f $ComposeFile up -d s3mock aws-sim (reuse the running containers; -Build rebuilds)",
+    "2. docker compose -f $ComposeFile up -d s3mock aws-sim (reuse the running containers; -Build rebuilds)",
     "3. wait for the S3 store at http://localhost:$S3Port/",
     "4. replace /render/aws_focus in $RenderVol with the rendered tree",
-    "5. podman exec <aws-sim> python -m aws_sim.upload --dir /render/aws_focus --bucket $Bucket",
+    "5. docker exec <aws-sim> python -m aws_sim.upload --dir /render/aws_focus --bucket $Bucket",
     "6. wait for aws-sim health at http://localhost:$SimPort/healthz"
 )
 
@@ -132,7 +132,7 @@ function Invoke-Checked([string]$Desc, [scriptblock]$Block) {
 }
 
 function Get-ServiceContainerId([string]$Service) {
-    $id = (podman compose -p $ComposeProject -f $ComposeFile ps -q $Service | Select-Object -First 1)
+    $id = (docker compose -p $ComposeProject -f $ComposeFile ps -q $Service | Select-Object -First 1)
     if ($id) { return $id.Trim() }
     return $null
 }
@@ -161,7 +161,7 @@ if ($Build -or $missing.Count -gt 0) {
     # the compose project, including the planes this script does not own.
     $UpArgs += @("s3mock", "aws-sim")
     Invoke-Checked "compose up s3mock + aws-sim$(if ($Build) { ' (build)' })" {
-        podman @UpArgs
+        docker @UpArgs
     }
 } else {
     Write-Host "==> reusing the running s3mock + aws-sim (no image rebuild, no container recreate)"
@@ -169,9 +169,11 @@ if ($Build -or $missing.Count -gt 0) {
     # serve a stale estate. Say so instead of failing: publishing a tree is not the moment
     # to rebuild an image.
     try {
-        # podman renders the image timestamp as "2026-10-28 14:49:03.397495799 +0000 UTC";
+        # Podman rendered the image timestamp as "2026-10-28 14:49:03.397495799 +0000 UTC";
         # the trailing "+0000 UTC" is not a parseable offset, so it is rewritten to "+00:00".
-        $rawCreated = (podman inspect --format "{{.Created}}" "docker.io/library/synthetic-clouds-aws-sim:latest" 2>$null)
+        # Docker renders it as RFC 3339 ("2026-10-28T14:49:03.397495799Z"), which
+        # [datetimeoffset]::Parse reads as-is -- the rewrite below simply does not match.
+        $rawCreated = (docker image inspect --format "{{.Created}}" "docker.io/library/synthetic-clouds-aws-sim:latest" 2>$null)
         $imageCreated = [datetimeoffset]::Parse(($rawCreated -replace '\s*\+?\d{4}\s+UTC$', ' +00:00'))
         $newestSource = (Get-ChildItem -Path (Join-Path $WorktreeRoot "emulators\aws-sim") -Recurse -File |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
@@ -209,7 +211,7 @@ if (-not $ready) { throw "S3 store not answering at $S3Health" }
 Write-Host "==> S3 store answering"
 
 # 4. Replace the rendered tree inside the named volume. The volume is mounted at /render
-#    inside the running aws-sim, so the container itself is the writer: `podman cp` lands in
+#    inside the running aws-sim, so the container itself is the writer: `docker cp` lands in
 #    the volume (the cp helper runs as root), and the removal runs as root too because the
 #    container's own user cannot unlink an entry of the root-owned /render.
 #    REPLACING, not merging: the reader pins the newest execution PER BILLING PERIOD, so a
@@ -218,10 +220,10 @@ Write-Host "==> S3 store answering"
 $ContainerId = Get-ServiceContainerId "aws-sim"
 if (-not $ContainerId) { throw "aws-sim container not found (compose ps -q aws-sim was empty)" }
 Invoke-Checked "remove the previous rendered tree from $RenderVol" {
-    podman exec --user root $ContainerId rm -rf /render/aws_focus
+    docker exec --user root $ContainerId rm -rf /render/aws_focus
 }
-Invoke-Checked "podman cp the rendered tree into $RenderVol" {
-    podman cp "$AwsFocusDir" "${ContainerId}:/render/"
+Invoke-Checked "docker cp the rendered tree into $RenderVol" {
+    docker cp "$AwsFocusDir" "${ContainerId}:/render/"
 }
 
 # 4b. Prove the volume really holds the new tree: the store root is what the aws-sim
@@ -242,7 +244,7 @@ try {
 #    appear on a command line. `compose ps -q` is the reliable way to name the container: a
 #    compose-built image is tagged with the project prefix, not `aws-sim`.
 Invoke-Checked "upload the rendered tree to the S3 store" {
-    podman exec $ContainerId python -m aws_sim.upload --dir "/render/aws_focus" --bucket $Bucket
+    docker exec $ContainerId python -m aws_sim.upload --dir "/render/aws_focus" --bucket $Bucket
 }
 
 # 6. Wait for the sim to be healthy.

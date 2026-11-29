@@ -280,7 +280,7 @@ is not a passing test.
 
 ## Emulators
 
-The stack comes up with `podman compose`. Each plane has its own fragment, and
+The stack comes up with `docker compose`. Each plane has its own fragment, and
 `up.ps1` sequences the three cloud planes:
 
 | Compose | Services | Host ports |

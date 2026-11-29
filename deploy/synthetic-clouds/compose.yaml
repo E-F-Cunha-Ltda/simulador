@@ -1,4 +1,4 @@
-# Podman-compatible compose for the synthetic-clouds azure-sim stack (design §6.2).
+# Docker compose for the synthetic-clouds azure-sim stack (design §6.2).
 #
 # Two services on a dedicated bridge network:
 #   * azurite  — the blob simulator; persists /data on a NAMED VOLUME. NO C:\Projetos\
@@ -8,10 +8,10 @@
 #                 this deploy/ dir -> ../.. ).
 #
 # Everything configurable is driven from .env (see .env.example). Run from this
-# directory:  podman compose -f compose.yaml up -d
-# Validate the schema without running:  podman compose -f compose.yaml config
+# directory:  docker compose -f compose.yaml up -d
+# Validate the schema without running:  docker compose -f compose.yaml config
 #
-# Seeding/extracting blobs is done with ``podman cp`` (scripts/synthetic-clouds),
+# Seeding/extracting blobs is done with ``docker cp`` (scripts/synthetic-clouds),
 # never a host bind mount.
 
 name: synthetic-clouds
@@ -21,7 +21,7 @@ networks:
     driver: bridge
 
   # Shared network for the simulators. In this tree it is compose-OWNED (not
-  # `external: true`), so `podman compose up` creates it and the stack comes
+  # `external: true`), so `docker compose up` creates it and the stack comes
   # up standalone -- no other stack has to exist first.
   #
   # The per-service `aliases:` below is what registers the name the clients

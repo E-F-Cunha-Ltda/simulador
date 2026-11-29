@@ -1,14 +1,14 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    One command that brings the whole local environment back after the podman
-    machine was stopped (or Windows rebooted).
+    One command that brings the whole local environment back after the Docker
+    engine was stopped (or Windows rebooted).
 
 .DESCRIPTION
-    WHY THIS EXISTS (measured 2026-10-28 on this host):
+    WHY THIS EXISTS (measured 2026-10-28 on this host, on the Podman machine):
 
-      * `podman machine stop` kills every container, and NOTHING restarts them
-        when the machine comes back -- not even the ones with
+      * Stopping the Podman machine killed every container, and NOTHING restarted
+        them when the machine came back -- not even the ones with
         `restart=unless-stopped`. The restart policy is honoured only while
         the service lives; it does not survive the service lifecycle.
       * The emulators must also be re-attached to the CloudPilot bridge
@@ -19,15 +19,16 @@
         (that script owns the three cloud planes). It is created and started
         by `ensure-cloudpilot.ps1`, from `compose.k8s.yaml` and without a
         rebuild -- so the last step of this script brings it up too.
-      * There are THREE controllers for the same machine on this host: the
-        Podman Desktop GUI, the scheduled task `CloudPilot-Simulator-Ensure`
-        and the CLI. Two of them starting the machine at the same time makes
-        the loser fail with `unable to start "podman-machine-default":
-        already running` (exit 125) -- which is harmless, but the GUI shows
-        it as a red error dialog. This script tolerates it instead of
-        racing.
 
-    ORDER MATTERS: machine -> CloudPilot stack -> simulators -> integration.
+    THE RUNTIME IS NOW DOCKER (2026-11-28). The local engine is Kiri, in WSL2,
+    reached over the Docker Engine API through the `kiri` context. There is NO
+    container "machine" any more: the engine lives in a WSL2 distribution that
+    the host starts, so there is nothing for this script to boot, no orphan
+    proxy to clean and no "already running" race between controllers -- the
+    step below is only a readiness wait on the engine, and it fails with the
+    same exit code 2 when the engine never answers.
+
+    ORDER MATTERS: engine -> CloudPilot stack -> simulators -> integration.
     The simulators' compose must not start before the CloudPilot bridge
     exists, and the integration step must come last (it is what attaches the
     emulators to that bridge).
@@ -40,8 +41,9 @@
 .PARAMETER SkipIntegration
     Skip the ensure-cloudpilot step (aliases/CA/estate).
 
-.PARAMETER SkipMachine
-    Assume the podman machine is already running.
+.PARAMETER SkipEngine
+    Assume the Docker engine is already answering. `-SkipMachine` is accepted
+    as an alias of the old Podman-era flag.
 
 .EXAMPLE
     .\cold-start.ps1
@@ -51,7 +53,8 @@
 param(
     [switch]$SkipSimulators,
     [switch]$SkipIntegration,
-    [switch]$SkipMachine
+    [Alias('SkipMachine')]
+    [switch]$SkipEngine
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,9 +67,8 @@ $ComposeLocal = Join-Path $CloudPilotRoot 'scripts\compose-local.ps1'
 $SimulatorsUp = Join-Path $RepoRoot 'scripts\synthetic-clouds\up.ps1'
 $EnsureScript = Join-Path $IntegrationDir 'ensure-cloudpilot.ps1'
 
-$PodmanBin = Join-Path $env:LOCALAPPDATA 'Programs\Podman\podman.exe'
-if (-not (Test-Path $PodmanBin)) { $PodmanBin = 'podman' }
-$env:PODMAN_COMPOSE_WARNING_LOGS = 'false'
+$DockerBin = Join-Path $env:LOCALAPPDATA 'Kiri\bin\docker.exe'
+if (-not (Test-Path $DockerBin)) { $DockerBin = 'docker' }
 
 $script:Problems = [System.Collections.Generic.List[string]]::new()
 
@@ -79,61 +81,32 @@ function Write-Problem([string]$Message) {
     Write-Host "    [PROBLEMA] $Message" -ForegroundColor Red
 }
 
-function Test-PodmanResponding {
-    & $PodmanBin info *> $null
+function Test-EngineResponding {
+    & $DockerBin info *> $null
     return ($LASTEXITCODE -eq 0)
 }
 
-function Remove-OrphanProxies {
-    # A gvproxy left alive by an ABNORMAL end (crash, Hyper-V stop, killed
-    # Podman Desktop) keeps the named pipe `\\.\pipe\podman-machine-default`
-    # and an old SSH port, and then `podman machine start` fails with
-    # "could not start api proxy since expected pipe is not available".
-    # Only ever called when the machine is NOT running -- killing the proxy
-    # of a healthy machine would break it.
-    $orphans = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -eq 'gvproxy.exe' -or $_.CommandLine -match 'machine server9p' })
-    if ($orphans.Count -eq 0) { return $false }
-    Write-Host "    limpando $($orphans.Count) processo(s) proxy orfao(s) (gvproxy / machine server9p)" -ForegroundColor Yellow
-    foreach ($p in $orphans) {
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-    }
-    Start-Sleep -Seconds 2
-    return $true
-}
-
-function Start-MachineIfNeeded {
-    Write-Step 'podman machine'
-    if (Test-PodmanResponding) {
-        Write-Host '    a maquina ja responde (running) - nada a fazer' -ForegroundColor DarkGray
+function Start-EngineIfNeeded {
+    # The Podman machine had to be started by hand; the Kiri engine does not:
+    # it lives in a WSL2 distribution the host keeps alive, so there is no
+    # "machine start" to run and no orphan proxy (gvproxy) to clean. What is
+    # left is the readiness wait -- the engine may still be coming up right
+    # after a reboot.
+    Write-Step 'Docker engine (Kiri)'
+    if (Test-EngineResponding) {
+        Write-Host '    o motor ja responde - nada a fazer' -ForegroundColor DarkGray
         return $true
     }
 
-    $cleaned = Remove-OrphanProxies
-    Write-Host '    iniciando a maquina...'
-    & $PodmanBin machine start *> $null
-    $rc = $LASTEXITCODE
-    if ($rc -ne 0) {
-        # "already running" means another controller (the Podman Desktop GUI,
-        # the scheduled task, another shell) won the race. The machine being
-        # up is exactly what we wanted, so this is NOT a failure.
-        & $PodmanBin machine inspect --format '{{.State}}' *> $null
-        $state = (& $PodmanBin machine inspect --format '{{.State}}' 2>$null)
-        if ("$state".Trim() -eq 'running') {
-            Write-Host '    outra instancia iniciou a maquina primeiro (already running) - aceitavel' -ForegroundColor Yellow
-        } else {
-            Write-Host "    `podman machine start` falhou (exit $rc) sem estado 'running'" -ForegroundColor Yellow
-        }
-    }
-
+    Write-Host '    aguardando o motor responder...'
     for ($i = 0; $i -lt 60; $i++) {
-        if (Test-PodmanResponding) {
-            Write-Host '    maquina respondendo' -ForegroundColor Green
+        if (Test-EngineResponding) {
+            Write-Host '    motor respondendo' -ForegroundColor Green
             return $true
         }
         Start-Sleep -Seconds 3
     }
-    Write-Problem 'a maquina podman nao respondeu apos 180s'
+    Write-Problem 'o motor Docker (Kiri) nao respondeu apos 180s'
     return $false
 }
 
@@ -175,7 +148,7 @@ function Show-Summary {
 
     Write-Host ''
     Write-Host '=== containers ===' -ForegroundColor Cyan
-    & $PodmanBin ps -a --format '{{.Names}} | {{.Status}}' 2>$null | Sort-Object | ForEach-Object {
+    & $DockerBin ps -a --format '{{.Names}} | {{.Status}}' 2>$null | Sort-Object | ForEach-Object {
         Write-Host "    $_"
     }
 }
@@ -183,15 +156,15 @@ function Show-Summary {
 # ── main ────────────────────────────────────────────────────────────────────
 Write-Host '=== cold start: CloudPilot + simuladores ===' -ForegroundColor Cyan
 
-if (-not $SkipMachine) {
-    if (-not (Start-MachineIfNeeded)) {
+if (-not $SkipEngine) {
+    if (-not (Start-EngineIfNeeded)) {
         Show-Summary
         Write-Host ''
-        Write-Host 'FALHOU: a maquina podman nao subiu.' -ForegroundColor Red
+        Write-Host 'FALHOU: o motor Docker (Kiri) nao respondeu.' -ForegroundColor Red
         exit 2
     }
 } else {
-    Write-Step 'podman machine (assumida no ar)'
+    Write-Step 'Docker engine (assumido no ar)'
 }
 
 Invoke-Step 'stack CloudPilot + CIP' $ComposeLocal @('-Action', 'up') | Out-Null

@@ -9,7 +9,7 @@ failing statement + emulator error) on failure.
 HARD CONSTRAINTS (design sec. 2, sec. 6):
   * Tables are created via ``CREATE TABLE ... ARRAY<STRUCT<...>>`` + ``INSERT``
     only; there is no loader-specific YAML path.
-  * NO Windows drive bind-mount -- scripts arrive via a named volume or podman cp.
+  * NO Windows drive bind-mount -- scripts arrive via a named volume or docker cp.
 
 M1 note: GCP INSERT rows only ever carry Usage/Purchase/Adjustment cost_types plus
 the estate.taxes-derived tax rows; the renderer already guards illegal
@@ -182,7 +182,7 @@ def create_dataset(client: httpx.Client, endpoint: str, project: str, dataset: s
     """Create a dataset via the REST datasets.insert API (idempotent).
 
     The goccy emulator does NOT persist ``CREATE SCHEMA`` submitted as a query job,
-    so datasets are created via ``datasets.insert`` -- the Podman-safe REST path the
+    so datasets are created via ``datasets.insert`` -- the Docker-safe REST path the
     design mandates (sec. 6). A 409 (already exists) is treated as success.
 
     The emulator does not always answer 409 for an existing dataset: against a live

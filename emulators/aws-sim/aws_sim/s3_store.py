@@ -102,7 +102,7 @@ def _last_modified(key: str, mtime: datetime) -> datetime:
     execution per billing period by it, with a directory-path tie-break, and against real
     S3 the ordering comes from *upload* order (``aws_sim.upload``: sorted keys go up in
     order because the renderer makes execution ids sortable on purpose). A file store has
-    no upload order to inherit, and a ``podman cp`` does not promise to preserve mtimes in
+    no upload order to inherit, and a ``docker cp`` does not promise to preserve mtimes in
     tree order, so taking ``LastModified`` from the filesystem would make the reader's pin
     a function of copy order.
 

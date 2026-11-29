@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
 
     Every setting falls back to the environment so the compose service can run this with no
     arguments, and so credentials never appear on a command line (where they would show up
-    in ``podman inspect`` and shell history).
+    in ``docker inspect`` and shell history).
     """
     args = _parse_args(sys.argv[1:] if argv is None else argv)
     missing = [
