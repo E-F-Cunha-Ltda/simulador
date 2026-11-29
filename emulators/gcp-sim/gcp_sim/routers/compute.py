@@ -227,22 +227,21 @@ async def list_firewalls(
 # Official pages consulted 2026-11-28:
 # https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks/aggregatedList
 #
-# The three reads below have NO source in the estate and answer the documented envelope with
-# nothing in it (``partial`` in the CloudPilot coverage matrix), instead of inventing rows:
+# The three reads below answer from ``render/_gcp_read_api.py`` (the module the disk read uses):
 #
-# * ``addresses.aggregatedList`` and ``globalAddresses.list`` -- the estate has no reserved
-#   address (its ``compute_instance`` carries an ephemeral ``public_ip`` only, and an
-#   ephemeral external IP is not an ``Address`` resource);
-# * ``regionCommitments.aggregatedList`` -- the estate's committed-use discounts are
-#   spend-based (they surface through the billing export), not resource-based commitments:
-#   they carry no region, no ``resources[]`` (vCPU/memory) and no plan, and the consumer's
-#   ``map_gcp_region_commitment`` would need all three.
+# * ``addresses.aggregatedList`` -- one regional external ``Address`` per instance whose
+#   ``InstanceProfile`` carries a public IP (``IN_USE``, ``users[]`` naming the instance);
+# * ``globalAddresses.list`` -- empty: the estate has no global address holder (no load
+#   balancer), and the status of a private-services-access range is not documented, so none is
+#   asserted;
+# * ``regionCommitments.aggregatedList`` -- the estate's ``GcpRegionCommitment`` rows: the
+#   resource-based commitments (vCPU and memory of a machine series in a region). The estate's
+#   spend-based CUDs are NOT turned into commitments: they arrive through the billing export.
 #
-# Documented pages: addresses/aggregatedList, globalAddresses/list and
-# regionCommitments/aggregatedList under
-# https://docs.cloud.google.com/compute/docs/reference/rest/v1/.
-
-
+# Official pages consulted 2026-11-28:
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/addresses,
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/globalAddresses and
+# https://docs.cloud.google.com/compute/docs/reference/rest/v1/regionCommitments.
 @router.get("/compute/v1/projects/{project}/aggregated/disks")
 async def aggregated_list_disks(
     project: str,
@@ -261,10 +260,10 @@ async def aggregated_list_addresses(
     request: Request,
     maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
 ) -> dict[str, Any]:
-    """``addresses.aggregatedList``: the estate reserves no address."""
+    """``addresses.aggregatedList``: the static external addresses the estate's instances hold."""
     require_bearer(request)
     clamp_page_size(maxResults)
-    return {"kind": "compute#addressAggregatedList", "items": {}, "nextPageToken": ""}
+    return read_api.aggregated_addresses(estate(request), project)
 
 
 @router.get("/compute/v1/projects/{project}/global/addresses")
@@ -273,10 +272,10 @@ async def list_global_addresses(
     request: Request,
     maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
 ) -> dict[str, Any]:
-    """``globalAddresses.list``: the estate reserves no address."""
+    """``globalAddresses.list``: empty, the estate has no global address holder."""
     require_bearer(request)
     clamp_page_size(maxResults)
-    return {"kind": "compute#addressList", "items": [], "nextPageToken": ""}
+    return read_api.global_addresses(estate(request), project)
 
 
 @router.get("/compute/v1/projects/{project}/aggregated/commitments")
@@ -285,7 +284,7 @@ async def aggregated_list_region_commitments(
     request: Request,
     maxResults: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
 ) -> dict[str, Any]:
-    """``regionCommitments.aggregatedList``: the estate holds no resource-based commitment."""
+    """``regionCommitments.aggregatedList``: the estate's resource-based commitments."""
     require_bearer(request)
     clamp_page_size(maxResults)
-    return {"kind": "compute#commitmentAggregatedList", "items": {}, "nextPageToken": ""}
+    return read_api.aggregated_commitments(estate(request), project)

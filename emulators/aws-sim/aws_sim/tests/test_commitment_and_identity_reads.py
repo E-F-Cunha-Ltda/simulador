@@ -254,14 +254,89 @@ def test_get_bucket_location_unknown_bucket_is_no_such_bucket(api_client) -> Non
 # --- Reserved instances ---------------------------------------------------------------------
 
 
-def test_estate_has_no_aws_reservations_so_the_sets_are_empty(api_client) -> None:
-    client, app = api_client
-    assert read_api.aws_reservations(app.state.estate) == ()
-    ec2 = _query(client, "ec2", "DescribeReservedInstances")
-    assert ec2["ReservedInstances"] == []
-    rds = _query(client, "rds", "DescribeReservedDBInstances")
-    assert rds["ReservedDBInstances"] == []
+#: Documented enum sets (EC2 ``API_ReservedInstances``, RDS ``API_ReservedDBInstance`` /
+#: ``API_DescribeReservedDBInstances``, consulted 2026-11-28). The estate emits a subset, never a
+#: member outside them.
+_EC2_RI_STATES = {"payment-pending", "active", "payment-failed", "retired", "queued", "queued-deleted"}
+_EC2_RI_OFFERING_CLASSES = {"standard", "convertible"}
+_EC2_RI_OFFERING_TYPES = {
+    "Heavy Utilization", "Medium Utilization", "Light Utilization", "No Upfront", "Partial Upfront", "All Upfront",
+}  # fmt: skip
+_EC2_RI_PRODUCTS = {"Linux/UNIX", "Linux/UNIX (Amazon VPC)", "Windows", "Windows (Amazon VPC)"}
+_EC2_RI_SCOPES = {"Availability Zone", "Region"}
+_EC2_RI_TENANCIES = {"default", "dedicated", "host"}
+_RDS_OFFERING_TYPES = {"Partial Upfront", "All Upfront", "No Upfront"}
+_RI_DURATIONS = {31_536_000, 94_608_000}
 
+
+def test_ec2_reserved_instances_are_the_estates_reservations(api_client) -> None:
+    client, app = api_client
+    estate = app.state.estate
+    rows = _query(client, "ec2", "DescribeReservedInstances")["ReservedInstances"]
+    expected = [r for r in estate.aws_reservations if r.service == "ec2"]
+    assert expected and {row["ReservedInstancesId"] for row in rows} == {r.reservation_uuid for r in expected}
+    by_id = {r.reservation_uuid: r for r in expected}
+    for row in rows:
+        reservation = by_id[row["ReservedInstancesId"]]
+        assert row["InstanceCount"] == len(reservation.resource_uuids)
+        assert row["Duration"] in _RI_DURATIONS
+        assert row["State"] in _EC2_RI_STATES
+        assert row["OfferingClass"] in _EC2_RI_OFFERING_CLASSES
+        assert row["OfferingType"] in _EC2_RI_OFFERING_TYPES
+        assert row["ProductDescription"] in _EC2_RI_PRODUCTS
+        assert row["Scope"] in _EC2_RI_SCOPES
+        assert ("AvailabilityZone" in row) == (row["Scope"] == "Availability Zone")
+        assert row["InstanceTenancy"] in _EC2_RI_TENANCIES
+        assert row["CurrencyCode"] == "USD"
+        assert row["End"] > row["Start"]
+        assert (row["End"] - row["Start"]).total_seconds() == row["Duration"]
+        assert row["FixedPrice"] == 0.0 and row["UsagePrice"] == 0.0
+        charge = row["RecurringCharges"][0]
+        assert charge["Frequency"] == "Hourly" and charge["Amount"] > 0
+        # the instance type is the type of the instances the reservation covers
+        assert row["InstanceType"] == "m5.large"
+    # both documented scopes are exercised: the consumer branches on Scope (commitment_mapper.py:295)
+    assert {row["Scope"] for row in rows} == _EC2_RI_SCOPES
+    only = _query(client, "ec2", "DescribeReservedInstances", **{"ReservedInstancesId.1": rows[0]["ReservedInstancesId"]})
+    assert [r["ReservedInstancesId"] for r in only["ReservedInstances"]] == [rows[0]["ReservedInstancesId"]]
+
+
+def test_rds_reserved_db_instances_are_the_estates_reservations(api_client) -> None:
+    client, app = api_client
+    estate = app.state.estate
+    rows = _query(client, "rds", "DescribeReservedDBInstances")["ReservedDBInstances"]
+    expected = {r.reservation_uuid: r for r in estate.aws_reservations if r.service == "rds"}
+    assert expected and {row["ReservedDBInstanceId"] for row in rows} == set(expected)
+    instances = {row["DBInstanceIdentifier"]: row for row in _query(client, "rds", "DescribeDBInstances")["DBInstances"]}
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
+    for row in rows:
+        reservation = expected[row["ReservedDBInstanceId"]]
+        assert row["DBInstanceCount"] == 1 == len(reservation.resource_uuids)
+        assert row["OfferingType"] in _RDS_OFFERING_TYPES
+        assert row["Duration"] in _RI_DURATIONS
+        assert row["State"] == "active"
+        assert row["CurrencyCode"] == "USD"
+        charge = row["RecurringCharges"][0]
+        assert charge["RecurringChargeFrequency"] == "Hourly" and charge["RecurringChargeAmount"] > 0
+        # the reservation matches the one instance it covers: class, engine, Multi-AZ
+        covered = instances[ids.resource_id(by_uuid[reservation.resource_uuids[0]])]
+        assert row["DBInstanceClass"] == covered["DBInstanceClass"]
+        assert row["MultiAZ"] == covered["MultiAZ"]
+        assert row["ProductDescription"] in {"mysql", "postgresql", "aurora-postgresql"}
+    missing = _query(client, "rds", "DescribeReservedDBInstances", ReservedDBInstanceId="nope")
+    assert missing["Error"]["Code"] == "ReservedDBInstanceNotFound"
+
+
+def test_reservations_have_a_commitment_and_daily_fee_lines(api_client) -> None:
+    """Each reservation names a ``reservation`` commitment, and its ``RIFee`` lines are the fee (``Purchase``)."""
+    _client, app = api_client
+    estate = app.state.estate
+    commitments = {c.identity.uuid: c for c in estate.commitments if c.kind == "reservation"}
+    assert {r.commitment_uuid for r in estate.aws_reservations} == set(commitments)
+    lines = [line for line in estate.billing_lines if line.commitment_discount_id in commitments]
+    assert lines and all(line.charge_category == "Purchase" and line.resource_uuid is None for line in lines)
+    days = (estate.sim_now - estate.sim_start).days + 1
+    assert len(lines) == len(commitments) * days
 
 # --- Cost Explorer ------------------------------------------------------------------------
 

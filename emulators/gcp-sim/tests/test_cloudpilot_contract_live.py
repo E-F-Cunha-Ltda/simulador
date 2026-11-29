@@ -41,6 +41,20 @@ def _aggregated(path: str, key: str) -> Any:
     return build
 
 
+def _with_data(path: str, key: str) -> Any:
+    """The aggregated list of the first project whose answer carries rows (not every project holds each resource)."""
+
+    def build(client: Any) -> dict[str, Any]:
+        for project in client.get("/v1/projects", headers=_AUTH).json()["projects"]:
+            body = client.get(path.format(p=project["projectId"]), headers=_AUTH).json()
+            flat = _flatten(body.get("items", {}), key)
+            if flat:
+                return {"value": flat}
+        raise AssertionError(f"no project of the estate answers rows for {path}")
+
+    return build
+
+
 def _get(path: str) -> Any:
     return lambda client: client.get(path.format(p=_project(client)), headers=_AUTH).json()
 
@@ -74,14 +88,14 @@ _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
     (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb", "users"), pins=("size_gb", "users")), _attached_disks),
-    (Contract("gcp-compute-addresses", "value", empty=True, pins=("aggregated_list",)), _aggregated("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
+    (Contract("gcp-compute-addresses", "value", ("name", "address", "status", "selfLink", "users"), pins=("aggregated_list", "self_link", "address", "status", "users", "name")), _with_data("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
     (Contract("gcp-compute-global-addresses", "items", empty=True, pins=("GlobalAddresses",)), _get("/compute/v1/projects/{p}/global/addresses")),
     (Contract("gcp-sqladmin", "items", ("name", "state", "region", "databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
     (Contract("gcp-storage-buckets", "items", ("name", "location", "storageClass", "labels"), pins=("location", "storage_class")), _get("/storage/v1/b?project={p}")),
     (Contract("gcp-functions", "functions", ("name", "status", "labels"), pins=("functions",)), _get("/v1/projects/{p}/locations/-/functions")),
     (Contract("gcp-firewalls", "items", ("name", "direction", "allowed", "sourceRanges", "disabled", "priority"), pins=("source_ranges", "allowed", "direction")), _get("/compute/v1/projects/{p}/global/firewalls")),
     (Contract("gcp-scc-findings", "listFindingsResults", ("finding.category", "finding.severity", "finding.resourceName", "finding.state", "finding.name"), pins=("category", "severity", "resource_name", "state")), _get("/v1/projects/{p}/sources/-/findings")),
-    (Contract("gcp-commitments", "value", empty=True, pins=("regionCommitments", "commitments")), _aggregated("/compute/v1/projects/{p}/aggregated/commitments", "commitments")),
+    (Contract("gcp-commitments", "value", ("name", "region", "status", "type", "startTimestamp", "endTimestamp", "resources"), pins=("name", "region", "status", "type", "startTimestamp", "endTimestamp", "resources", "amount"), source="backend/app/services/providers/gcp/commitment_mapper.py"), _with_data("/compute/v1/projects/{p}/aggregated/commitments", "commitments")),
     (Contract("gcp-crm-projects", "projects", ("projectId", "name", "lifecycleState"), pins=("projects",)), _get("/v1/projects")),
     (Contract("gcp-drift", "resourceDrifts", ("name",), pins=("resourceDrifts",)), _drift),
     (Contract("gcp-time-series", "timeSeries", ("metric.type", "points", "resource.type"), absent=("metric.labels.check_id",), pins=("check_id", "list_time_series")), _get("/v3/projects/{p}/timeSeries")),

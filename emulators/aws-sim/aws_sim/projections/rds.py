@@ -33,8 +33,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from tools.synthetic_clouds.model.commitments import AwsReservation
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import arns, ids, scope
 
@@ -64,11 +66,21 @@ def _bucket(key: str, count: int) -> int:
     return int(arns.stable_digest(key, 8), 16) % count
 
 
+def engine_of(resource: Resource) -> tuple[str, str, int]:
+    """(engine, engine version, port) of an estate RDS resource: a stable pick from :data:`ENGINES`."""
+    return ENGINES[_bucket(resource.identity.uuid, len(ENGINES))]
+
+
+def multi_az_of(resource: Resource) -> bool:
+    """Whether the estate RDS resource is a Multi-AZ deployment (a stable pick of its uuid)."""
+    return _bucket(f"{resource.identity.uuid}:multiaz", 2) == 0
+
+
 def _instance(resource: Resource, created: datetime | None) -> dict[str, Any]:
     """One ``DBInstances`` entry for an estate RDS resource."""
     uuid = resource.identity.uuid
     identifier = ids.resource_id(resource)
-    engine, engine_version, port = ENGINES[_bucket(uuid, len(ENGINES))]
+    engine, engine_version, port = engine_of(resource)
     endpoint_host = f"{identifier}.{resource.region_id}.rds.amazonaws.com"
     row: dict[str, Any] = {
         "DBInstanceIdentifier": identifier,
@@ -82,7 +94,7 @@ def _instance(resource: Resource, created: datetime | None) -> dict[str, Any]:
         "AllocatedStorage": ALLOCATED_STORAGE_GB[_bucket(f"{uuid}:storage", len(ALLOCATED_STORAGE_GB))],
         "StorageType": STORAGE_TYPE,
         "StorageEncrypted": True,
-        "MultiAZ": _bucket(f"{uuid}:multiaz", 2) == 0,
+        "MultiAZ": multi_az_of(resource),
         "PubliclyAccessible": False,
         "DeletionProtection": False,
         "TagList": [{"Key": key, "Value": value} for key, value in resource.tags],
@@ -106,3 +118,67 @@ def instances(estate: CanonicalEstate) -> tuple[dict[str, Any], ...]:
 def find(estate: CanonicalEstate, identifier: str) -> dict[str, Any] | None:
     """Resolve one instance by its identifier, or ``None``."""
     return next((row for row in instances(estate) if row["DBInstanceIdentifier"] == identifier), None)
+
+#: ``ReservedDBInstance.ProductDescription`` of a reservation, by the engine of the covered instance.
+#: The RDS page documents the member as free text and shows ``mysql`` in its sample response; the
+#: PostgreSQL and Aurora spellings follow the engine identifiers ``CreateDBInstance`` documents and
+#: are ``unverified`` as a closed vocabulary (the page publishes none).
+PRODUCT_DESCRIPTION_BY_ENGINE: dict[str, str] = {
+    "postgres": "postgresql",
+    "mysql": "mysql",
+    "aurora-postgresql": "aurora-postgresql",
+}
+RECURRING_CHARGE_FREQUENCY = "Hourly"
+RESERVED_STATE_ACTIVE = "active"
+CURRENCY_USD = "USD"
+
+
+def _reserved_db_instance(
+    reservation: AwsReservation, resource: Resource, state: str, currency: str
+) -> dict[str, Any]:
+    """One ``ReservedDBInstances`` entry: the reservation of ONE estate RDS instance (No Upfront)."""
+    engine, _version, _port = engine_of(resource)
+    row: dict[str, Any] = {
+        "ReservedDBInstanceId": reservation.reservation_uuid,
+        "DBInstanceClass": CLASSES_BY_SKU[reservation.sku_id],
+        "StartTime": reservation.start,
+        "Duration": reservation.duration_seconds,
+        "FixedPrice": 0.0,
+        "UsagePrice": 0.0,
+        "DBInstanceCount": reservation.count,
+        "ProductDescription": PRODUCT_DESCRIPTION_BY_ENGINE[engine],
+        "OfferingType": reservation.offering_type,
+        "MultiAZ": multi_az_of(resource),
+        "State": state,
+        "RecurringCharges": [
+            {
+                "RecurringChargeAmount": float(reservation.hourly_recurring_amount),
+                "RecurringChargeFrequency": RECURRING_CHARGE_FREQUENCY,
+            }
+        ],
+    }
+    if currency == CURRENCY_USD:
+        row["CurrencyCode"] = CURRENCY_USD
+    return row
+
+
+def reserved_db_instances(estate: CanonicalEstate, reservation_id: str | None = None) -> tuple[dict[str, Any], ...]:
+    """``DescribeReservedDBInstances`` -- the estate's RDS Reserved Instances, ordered by id.
+
+    Official pages consulted 2026-11-28: ``API_ReservedDBInstance`` (the members above; ``State`` is
+    a free string and ``OfferingType`` is ``Partial Upfront | All Upfront | No Upfront`` per
+    ``API_DescribeReservedDBInstances``, whose sample response shows ``State`` ``active``) and
+    ``API_RecurringCharge`` (``RecurringChargeAmount``, ``RecurringChargeFrequency``). The members
+    ``ReservedDBInstancesOfferingId``, ``ReservedDBInstanceArn`` and ``LeaseId`` are not emitted: the
+    estate holds no offering catalogue or lease, and the ARN's reservation segment is not published.
+    """
+    by_uuid = {resource.identity.uuid: resource for resource in scope.resources(estate)}
+    today = estate.sim_now
+    rows = []
+    for reservation in read_api.aws_reservations(estate):
+        if reservation.service != "rds" or (reservation_id and reservation.reservation_uuid != reservation_id):
+            continue
+        resource = by_uuid[reservation.resource_uuids[0]]
+        state = RESERVED_STATE_ACTIVE if read_api.reservation_state(reservation, today) == "active" else "retired"
+        rows.append(_reserved_db_instance(reservation, resource, state, estate.currency))
+    return tuple(sorted(rows, key=lambda row: row["ReservedDBInstanceId"]))

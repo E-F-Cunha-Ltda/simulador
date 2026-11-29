@@ -14,6 +14,7 @@ than about a fixture shaped to suit the emulator.
 
 from __future__ import annotations
 
+import json
 import re
 import socket
 import threading
@@ -36,6 +37,10 @@ from aws_sim.s3_store import S3Store, decode_token
 
 _AWS_CREDENTIALS = {"aws_access_key_id": "x", "aws_secret_access_key": "y"}
 _REGION = "us-east-1"
+#: The four documented members of ``PublicAccessBlockConfiguration`` (API_PublicAccessBlockConfiguration).
+_PAB_MEMBERS = {"BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"}
+#: The documented members of a policy statement the posture may serialise (IAM JSON policy elements).
+_STATEMENT_MEMBERS = {"Sid", "Effect", "Principal", "Action", "Resource"}
 
 #: The bucket the uploader pushes the rendered tree into (``AWS_SIM_BUCKET``'s default).
 _BUCKET = "synthetic-focus12-daily-full"
@@ -138,11 +143,9 @@ class TestRealClient:
     def test_serves_all_six_operations(self, s3: Any, estate_bucket: str) -> None:
         """Every operation the coverage matrix names is reached by a real client.
 
-        ``get_bucket_policy`` and ``get_public_access_block`` answer a ``ClientError``
-        rather than a body, and that IS the operation being served: the estate declares
-        neither setting, and the code that arrives is the one the auditing callers branch
-        on (``security.py (modulo do consumidor):304`` and ``:218``).
-        """
+        ``get_public_access_block`` answers the posture the estate carries; the artefact
+        bucket has none, and answers the codes the auditing callers branch on
+        (``security.py (modulo do consumidor):304`` and ``:218``).        """
         buckets = s3.list_buckets()
         listing = s3.list_objects_v2(Bucket=_BUCKET, Prefix=_PREFIX)
         obj = s3.get_object(Bucket=_BUCKET, Key=listing["Contents"][0]["Key"])
@@ -153,13 +156,15 @@ class TestRealClient:
         assert obj["Body"].read()
         assert acl["Grants"]
 
+        block = s3.get_public_access_block(Bucket=estate_bucket)
+        assert set(block["PublicAccessBlockConfiguration"]) == _PAB_MEMBERS
+        # The artefact bucket carries no posture: the documented "not configured" codes.
         with pytest.raises(ClientError) as policy:
-            s3.get_bucket_policy(Bucket=estate_bucket)
-        with pytest.raises(ClientError) as block:
-            s3.get_public_access_block(Bucket=estate_bucket)
+            s3.get_bucket_policy(Bucket=_BUCKET)
+        with pytest.raises(ClientError) as missing_block:
+            s3.get_public_access_block(Bucket=_BUCKET)
         assert policy.value.response["Error"]["Code"] == "NoSuchBucketPolicy"
-        assert block.value.response["Error"]["Code"] == "NoSuchPublicAccessBlockConfiguration"
-
+        assert missing_block.value.response["Error"]["Code"] == "NoSuchPublicAccessBlockConfiguration"
     def test_list_buckets_answers_the_estate_and_the_artefact_bucket(self, s3: Any) -> None:
         names = [bucket["Name"] for bucket in s3.list_buckets()["Buckets"]]
         assert names == sorted(names)
@@ -246,6 +251,73 @@ class TestRealClient:
         assert response["KeyCount"] == 0
         assert response["IsTruncated"] is False
         assert "Contents" not in response
+
+
+@pytest.fixture(scope="module")
+def estate() -> Any:
+    """The canonical estate the app serves."""
+    return _app(None).state.estate
+
+
+class TestPosture:
+    """``GetPublicAccessBlock`` and ``GetBucketPolicy`` serve ``estate.aws_bucket_postures``."""
+
+    def _served(self, estate: Any) -> list[tuple[str, Any]]:
+        """(listed bucket name, posture) for every estate bucket."""
+        pairs = [(name, projection.posture(estate, name)) for name in projection.names(estate)]
+        assert all(posture is not None for _name, posture in pairs), "every estate bucket carries a posture"
+        return pairs
+
+    def test_the_public_access_block_is_the_posture_of_each_bucket(self, s3: Any, estate: Any) -> None:
+        seen: set[tuple[bool, ...]] = set()
+        for name, posture in self._served(estate):
+            answer = s3.get_public_access_block(Bucket=name)["PublicAccessBlockConfiguration"]
+            block = posture.public_access_block
+            assert answer == {
+                "BlockPublicAcls": block.block_public_acls,
+                "IgnorePublicAcls": block.ignore_public_acls,
+                "BlockPublicPolicy": block.block_public_policy,
+                "RestrictPublicBuckets": block.restrict_public_buckets,
+            }
+            seen.add(tuple(answer.values()))
+        assert len(seen) > 1, "the estate must teach more than one block configuration"
+
+    def test_the_bucket_policy_is_the_posture_policy_or_no_such_bucket_policy(self, s3: Any, estate: Any) -> None:
+        with_policy = without_policy = 0
+        for name, posture in self._served(estate):
+            if posture.policy is None:
+                without_policy += 1
+                with pytest.raises(ClientError) as raised:
+                    s3.get_bucket_policy(Bucket=name)
+                assert raised.value.response["Error"]["Code"] == "NoSuchBucketPolicy"
+                continue
+            with_policy += 1
+            document = json.loads(s3.get_bucket_policy(Bucket=name)["Policy"])
+            assert set(document) <= {"Version", "Id", "Statement"}
+            assert document["Version"] == posture.policy.version
+            assert document["Id"] == posture.policy.policy_id
+            assert len(document["Statement"]) == len(posture.policy.statements)
+            for statement in document["Statement"]:
+                assert set(statement) <= _STATEMENT_MEMBERS
+                assert statement["Effect"] in {"Allow", "Deny"}
+                resources = statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]]
+                # The policy names the bucket under the id the caller lists it by.
+                assert all(resource.startswith(f"arn:aws:s3:::{name}") for resource in resources)
+        assert with_policy and without_policy
+
+    def test_a_wildcard_principal_is_the_documented_scalar(self, s3: Any, estate: Any) -> None:
+        principals = [
+            json.loads(s3.get_bucket_policy(Bucket=name)["Policy"])["Statement"][0]["Principal"]
+            for name, posture in self._served(estate)
+            if posture.policy is not None
+        ]
+        assert "*" in principals
+        assert any(isinstance(item, dict) and set(item) == {"AWS"} for item in principals)
+
+    def test_two_reads_are_identical(self, s3: Any, estate: Any) -> None:
+        for name, posture in self._served(estate):
+            if posture.policy is not None:
+                assert s3.get_bucket_policy(Bucket=name)["Policy"] == s3.get_bucket_policy(Bucket=name)["Policy"]
 
 
 class TestStore:

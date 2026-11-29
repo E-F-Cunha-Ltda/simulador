@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from tools.synthetic_clouds.model.commitments import Commitment
+from tools.synthetic_clouds.model.commitments import AwsReservation, Commitment
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.iam import AwsIamUser
 from tools.synthetic_clouds.model.identity import aws_resource_id
@@ -220,16 +220,30 @@ def savings_plan_record(commitment: Commitment, today: date, currency: str) -> d
     return record
 
 
-def aws_reservations(estate: CanonicalEstate) -> tuple[Commitment, ...]:
-    """The AWS reservations (EC2/RDS Reserved Instances) of the estate.
+#: ``ReservedInstances.state`` values the estate asserts (the EC2 page: ``payment-pending | active |
+#: payment-failed | retired | queued | queued-deleted``): a term that has begun and not ended is
+#: ``active``, one that ended is ``retired`` and one that has not begun is ``queued``.
+RESERVATION_STATE_ACTIVE = "active"
+RESERVATION_STATE_RETIRED = "retired"
+RESERVATION_STATE_QUEUED = "queued"
 
-    The estate models none today (measured: only ``savings_plan`` commitments exist for AWS).
-    ``DescribeReservedInstances`` / ``DescribeReservedDBInstances`` therefore answer an empty
-    set, which is the truthful answer; a caller that finds a reservation here must add the
-    projection (and its spec) instead of letting the empty answer become a lie.
+
+def aws_reservations(estate: CanonicalEstate) -> tuple[AwsReservation, ...]:
+    """The AWS Reserved Instances (EC2 and RDS) of the estate, ordered by id.
+
+    The source of ``DescribeReservedInstances`` and ``DescribeReservedDBInstances``: each carries the
+    ``Commitment(kind="reservation")`` its ``RIFee`` billing lines name.
     """
-    return tuple(c for c in estate.commitments if c.identity.provider == PROVIDER and c.kind == "reservation")
+    return tuple(sorted(estate.aws_reservations, key=lambda r: r.reservation_uuid))
 
+
+def reservation_state(reservation: AwsReservation, today: date) -> str:
+    """The state the term implies on ``today``."""
+    if today < reservation.start.date():
+        return RESERVATION_STATE_QUEUED
+    if today >= reservation.end.date():
+        return RESERVATION_STATE_RETIRED
+    return RESERVATION_STATE_ACTIVE
 
 # --- S3 ----------------------------------------------------------------------
 

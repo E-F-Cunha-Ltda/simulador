@@ -1372,3 +1372,33 @@ PROFILE_ROW_TOLERANCE = Decimal("0.10")
 # K8s dominant-namespace share (C15 coherence; seed-derived majority band).
 K8S_NAMESPACES = ("prod", "staging", "kube-system", "monitoring")
 K8S_DOMINANT_SHARE = Decimal("0.65")
+
+# ── AWS route tables, AWS reservations, GCP regional commitments (phase 3, block 1) ──
+#
+# Every value below is a declared, deterministic choice (never a draw from a shared stream), so
+# adding these entities cannot shift an existing resource, id or billing line.
+
+# The IPv4 CIDR the local route of a VPC's route tables names, picked by the hash of the VPC's
+# segment. All four are /16 blocks, inside the 16..28 prefix range a VPC may use (the VPC user
+# guide's "VPC CIDR blocks"). ``TODO-verificar``: the estate carries no VPC CIDR of its own, so
+# the choice is derived, not read.
+AWS_ROUTE_TABLE_VPC_CIDRS = ("10.0.0.0/16", "10.1.0.0/16", "172.16.0.0/16", "192.168.0.0/16")
+# The destination of the route a NAT gateway's table sends to the NAT gateway (all IPv4 traffic).
+AWS_ROUTE_TABLE_DEFAULT_DESTINATION = "0.0.0.0/0"
+
+# Share of the EC2 / RDS instances a Reserved Instance covers (decided per instance by a hash of
+# its uuid, so it follows the resource). Partial on purpose, like ``COMMITMENT_COVERAGE``: an estate
+# with every instance reserved, or none, would teach a reader one verdict only.
+AWS_RESERVATION_COVERAGE = 0.4
+# Terms of a Reserved Instance in seconds: 1 year and 3 years (the only durations AWS sells; the
+# EC2 ``duration`` example is 31536000 and the RDS sample publishes the same value).
+AWS_RESERVATION_DURATIONS = (31_536_000, 94_608_000)
+
+# Share of a project's instances of one machine series (per region) a regional commitment sizes.
+GCP_COMMITMENT_COVERAGE = 0.5
+# ``sku_id`` -> (``Commitment.type`` literal, vCPUs, memory in MB) of the machine type the SKU
+# names. ``e2-standard-2`` is the 2 vCPU / 8 GB shape of the E2 general-purpose series.
+GCP_COMMITMENT_SHAPES = {"gcp-ce-e2-standard-2": ("GENERAL_PURPOSE_E2", 2, 8192)}
+# Terms in years of the two documented plans, in the order of ``GCP_COMMITMENT_PLANS``.
+GCP_COMMITMENT_PLAN_YEARS = (1, 3)# The estate ``resource_type`` -> the AWS service whose Reserved Instance covers it.
+AWS_RESERVABLE_TYPES = {"ec2_instance": "ec2", "rds_instance": "rds"}

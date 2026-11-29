@@ -1,29 +1,23 @@
-"""Azure Network resource plane: ``networkSecurityGroups`` — of which this estate has none.
+"""Azure Network resource plane: ``networkSecurityGroups`` and ``publicIPAddresses``.
 
 ``network_security_groups.list_all`` is consumed by a security scan:
-``security.py (modulo do consumidor):107`` walks each group's
-``security_rules`` looking for inbound ``Allow`` rules from ``*`` or ``0.0.0.0/0`` on a
-critical port, and reports a CRITICAL finding per match. The answer here is therefore an
-**empty list**, and that is the point of this module rather than an omission.
+``security.py (modulo do consumidor):107`` walks each group's ``security_rules`` looking for
+inbound ``Allow`` rules from ``*`` or ``0.0.0.0/0`` on a critical port, and reports a CRITICAL
+finding per match.
 
-The canonical estate carries no network-security-group resource at all: the nine Azure
-``resource_type`` values are defined at ``generate/constants.py:49`` and include no NSG
-(``public_ip`` is the only networking entry, and a public IP is not a rule set). Both
-directions of invention are wrong, and each is worth naming:
-
-* a group with a permissive rule would hand FinOps a CRITICAL finding about a posture
-  nothing in the estate records — a security report about fabricated configuration;
-* a group with an empty rule list would report the subscription as scanned-and-clean,
-  which is the same falsehood with the sign flipped, and ``security.py:59`` explains why
-  that is worse than a failure: a subscription whose scan returns nothing must stay
-  distinguishable from a subscription that was actually observed.
-
-Absence is the answer, so the read returns no rows and the scan finds nothing to report.
+The estate carries those groups: every Azure ``NetworkSegment`` has a
+``NetworkSecurityGroup`` with the rules declared in ``const.NSG_SECURITY_RULES`` (one permissive
+inbound rule among them, so the scan has something to find and the other segments show the
+clean verdict). The projector serves them with the members of the documented
+``SecurityRule`` object and nothing else; the values are those of the exported artefact
+(``render/azure_nsg_rules.rule_values``). A scope the estate has no segment for answers an
+empty page rather than a fabricated group, for the reason ``security.py:59`` gives: a
+subscription with nothing observed must stay distinguishable from one scanned clean.
 """
-
 from __future__ import annotations
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render import azure_nsg_rules as nsg_rules
 
 from azure_sim.projections import arm, scope
 
@@ -66,6 +60,72 @@ def project_public_ip_addresses(estate: CanonicalEstate) -> list[dict[str, objec
     return rows
 
 
-def project_network_security_groups(estate: CanonicalEstate) -> list[dict[str, object]]:
-    """Always empty: the estate models no network security group (see module docstring)."""
-    return []
+_RULE_PREFIX = "properties.securityRules[]."
+
+
+def _rule_row(rule_values: dict[str, object]) -> dict[str, object]:
+    """One ``SecurityRule`` as ARM publishes it: ``id``/``name`` beside ``properties``.
+
+    The values come from :func:`tools.synthetic_clouds.render.azure_nsg_rules.rule_values`, the
+    function the exported artefact is built from, so the live answer and the artefact cannot
+    disagree about a rule. A member the rule does not use (the singular port form when the
+    plural one is set, an empty plural list) is OMITTED: ARM answers only the members a rule
+    carries, and emitting ``null`` for the other form would claim a value it does not have.
+    """
+    row: dict[str, object] = {}
+    properties: dict[str, object] = {"provisioningState": arm.PROVISIONING_SUCCEEDED}
+    for key, value in rule_values.items():
+        member = key.removeprefix(_RULE_PREFIX)
+        if value is None or value == []:
+            continue
+        if member in ("id", "name"):
+            row[member] = value
+        else:
+            properties[member.removeprefix("properties.")] = value
+    row["properties"] = properties
+    return row
+
+
+def project_network_security_groups(estate: CanonicalEstate, subscription: str | None = None) -> list[dict[str, object]]:
+    """``networkSecurityGroups.list_all`` rows: the estate's NSGs and their rules.
+
+    Each ``NetworkSegment`` of an Azure scope carries one :class:`NetworkSecurityGroup` with
+    its :class:`SecurityRule` tuple (``generate/estate_builder.py::_segment``, rules declared in
+    ``const.NSG_SECURITY_RULES``); this serves them in the ``NetworkSecurityGroup`` ARM shape:
+    ``id``, ``name``, ``type``, ``location`` and ``properties.securityRules[]`` with the members
+    :class:`SecurityRule` models. The rules are in priority order (the order Azure evaluates them).
+    ``subscription`` is the GUID in the request scope; ``None`` serves every subscription, and a
+    scope label is accepted as well because ``azure_subscription_guid`` is a function of it.
+
+    Official pages consulted 2026-11-28 (api 2025-05-01 / 2026-03-01):
+    https://learn.microsoft.com/en-us/rest/api/virtualnetwork/network-security-groups/list-all
+    https://learn.microsoft.com/en-us/rest/api/virtualnetwork/security-rules/get
+    (``SecurityRule.properties``: ``access`` Allow|Deny, ``direction`` Inbound|Outbound,
+    ``priority`` 100..4096, ``protocol`` ``*``|Ah|Esp|Icmp|Tcp|Udp, the address prefixes and the
+    singular/plural port ranges, ``provisioningState``).
+    """
+    wanted = subscription.lower() if subscription else None
+    rows: list[dict[str, object]] = []
+    for segment in sorted(
+        (item for item in estate.network_segments if item.provider == "azure" and item.network_security_group),
+        key=lambda item: (item.scope_id, item.region_id, item.segment_uuid),
+    ):
+        nsg = segment.network_security_group
+        if nsg is None:
+            continue
+        if wanted is not None and wanted not in {nsg.subscription_id.lower(), segment.scope_id.lower()}:
+            continue
+        arm_id = nsg.arm_id()
+        rows.append(
+            {
+                "id": arm_id,
+                "name": nsg.name,
+                "type": arm.NETWORK_SECURITY_GROUP_TYPE,
+                "location": segment.region_id,
+                "properties": {
+                    "provisioningState": arm.PROVISIONING_SUCCEEDED,
+                    "securityRules": [_rule_row(nsg_rules.rule_values(rule, arm_id)) for rule in nsg.rules],
+                },
+            }
+        )
+    return rows

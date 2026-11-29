@@ -71,6 +71,8 @@ _READS: dict[str, Read] = {
     "DescribeNatGateways": Read("NatGateways", ("NatGatewayIds",), ec2.nat_gateways),
     "DescribeAddresses": Read("Addresses", ("AllocationIds",), ec2.addresses),
     "DescribeRegions": Read("Regions", ("RegionNames",), ec2.regions),
+    # Served with its filters (``_route_table_filters``): the NAT-gateway collector asks for the tables
+    # that route to one gateway. ``project`` is the unfiltered form.
     "DescribeRouteTables": Read("RouteTables", ("RouteTableIds",), ec2.route_tables),
     "DescribeInstanceStatus": Read("InstanceStatuses", ("InstanceIds",), ec2.instance_statuses),
     "DescribeReservedInstances": Read("ReservedInstances", ("ReservedInstancesIds",), ec2.reserved_instances),
@@ -168,6 +170,35 @@ def _vpc_attribute(estate: CanonicalEstate, form: Mapping[str, str]) -> dict[str
     return answer
 
 
+def _route_table_filters(form: Mapping[str, str]) -> dict[str, frozenset[str]]:
+    """The ``Filter.N`` parameters of ``DescribeRouteTables``, as name -> accepted values.
+
+    Only the filters :data:`aws_sim.projections.ec2.ROUTE_TABLE_FILTERS` evaluates are accepted;
+    any other documented name is refused (a filter that matched everything would look like a
+    filter that worked). CloudPilot's NAT-gateway collector sends ``route.nat-gateway-id``.
+    """
+    names: dict[int, str] = {}
+    values: dict[int, set[str]] = {}
+    for key, value in form.items():
+        parts = key.split(".")
+        if parts[0] != "Filter" or len(parts) < 3 or not parts[1].isdigit():
+            continue
+        index = int(parts[1])
+        if parts[2] == "Name" and len(parts) == 3:
+            names[index] = value.strip()
+        elif parts[2] == "Value":
+            values.setdefault(index, set()).add(value.strip())
+    filters: dict[str, frozenset[str]] = {}
+    for index, name in names.items():
+        if name not in ec2.ROUTE_TABLE_FILTERS:
+            raise AwsApiError(
+                CODE_INVALID_PARAMETER,
+                f"Filter {name!r} is not served by the EC2 simulator for DescribeRouteTables; "
+                f"supported: {', '.join(sorted(ec2.ROUTE_TABLE_FILTERS))}.",
+            )
+        filters[name] = frozenset(values.get(index, set()))
+    return filters
+
 def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str]) -> str:
     """Answer one EC2 request, returning the XML body."""
     action = form.get("Action", "").strip()
@@ -187,12 +218,18 @@ def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str])
             f"Action {action} is not served by the EC2 simulator. Supported: {', '.join(supported_actions())}.",
         )
 
-    _refuse_filters(form)
+    filters = _route_table_filters(form) if action == "DescribeRouteTables" else None
+    if filters is None:
+        _refuse_filters(form)
 
     if action == _ATTRIBUTE_ACTION:
         result = _vpc_attribute(estate, form)
     else:
         read = _READS[action]
-        result = {read.member: list(read.project(estate, _selection(form, action, read.selectors)))}
+        selection = _selection(form, action, read.selectors)
+        if filters is not None:
+            result = {read.member: list(ec2.route_tables(estate, selection, filters))}
+        else:
+            result = {read.member: list(read.project(estate, selection))}
 
     return WIRE.render_result(action, result, f"synth-{uuid.uuid4().hex[:8]}")

@@ -20,7 +20,14 @@ from tools.synthetic_clouds.model.billing import (
     DailyConsumption,
     ListPrice,
 )
-from tools.synthetic_clouds.model.commitments import AzureReservation, Commitment, Credit, Tax
+from tools.synthetic_clouds.model.commitments import (
+    AwsReservation,
+    AzureReservation,
+    Commitment,
+    Credit,
+    GcpRegionCommitment,
+    Tax,
+)
 from tools.synthetic_clouds.model.compute import InstanceProfile
 from tools.synthetic_clouds.model.hierarchy import AwsOrg, AzureMgmtGroup, BillingAccount, GcpOrg
 from tools.synthetic_clouds.model.iac import IacStateSnapshot, InventoryAsset
@@ -33,6 +40,7 @@ from tools.synthetic_clouds.model.native import (
     NativeRecommendation,
 )
 from tools.synthetic_clouds.model.network import (
+    AwsRouteTable,
     AwsSecurityGroup,
     GcpFirewallRule,
     NetworkFlow,
@@ -150,6 +158,12 @@ class CanonicalEstate:
     eks_nodegroup_profiles: tuple[EksNodegroupProfile, ...] = ()
     # As reservas ``Microsoft.Capacity`` da Azure (``model/commitments.py::AzureReservation``).
     azure_reservations: tuple[AzureReservation, ...] = ()
+    # As reservas EC2/RDS da AWS (``model/commitments.py::AwsReservation``), as tabelas de rota
+    # por VPC (``model/network.py::AwsRouteTable``) e os compromissos regionais de recurso da
+    # GCP (``model/commitments.py::GcpRegionCommitment``).
+    aws_reservations: tuple[AwsReservation, ...] = ()
+    aws_route_tables: tuple[AwsRouteTable, ...] = ()
+    gcp_region_commitments: tuple[GcpRegionCommitment, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

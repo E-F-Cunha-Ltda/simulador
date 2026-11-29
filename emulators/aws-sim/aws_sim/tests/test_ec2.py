@@ -402,15 +402,82 @@ def test_describe_regions_lists_the_regions_the_estate_uses(api_client) -> None:
     assert [row["RegionName"] for row in only] == [expected[0]]
 
 
-def test_a_resource_type_the_estate_has_none_of_answers_empty(api_client) -> None:
-    """A type the estate does not model yields an empty list — never a placeholder row."""
+#: Documented enum sets (EC2 API reference, consulted 2026-11-28: ``API_Route``,
+#: ``API_RouteTableAssociationState``). The estate may emit a subset, never a member outside them.
+_ROUTE_ORIGINS = {"CreateRouteTable", "CreateRoute", "EnableVgwRoutePropagation"}
+_ROUTE_STATES = {"active", "blackhole"}
+_ASSOCIATION_STATES = {"associating", "associated", "disassociating", "disassociated", "failed"}
+#: ``API_Route`` members (every ``Required: No``): a route row may carry only these.
+_ROUTE_MEMBERS = {
+    "CarrierGatewayId", "CoreNetworkArn", "DestinationCidrBlock", "DestinationIpv6CidrBlock",
+    "DestinationPrefixListId", "EgressOnlyInternetGatewayId", "GatewayId", "InstanceId",
+    "InstanceOwnerId", "LocalGatewayId", "NatGatewayId", "NetworkInterfaceId", "Origin", "State",
+    "TransitGatewayId", "VpcPeeringConnectionId",
+}  # fmt: skip
+
+
+def test_route_tables_are_the_estates_with_documented_members(api_client) -> None:
+    """Every table of the estate is served: a main table per VPC and one per NAT gateway."""
     client, app = api_client
-    assert not [r for r in scope.resources(app.state.estate) if r.resource_type == "route_table"]
+    estate = app.state.estate
+    parsed = _parse(client, "DescribeRouteTables")["RouteTables"]
+    assert {row["RouteTableId"] for row in parsed} == {t.route_table_id for t in estate.aws_route_tables}
+    assert parsed, "the estate has AWS VPCs, so it has route tables"
+    mains: dict[str, int] = {}
+    for row in parsed:
+        assert row["RouteTableId"].startswith("rtb-") and row["OwnerId"].isdigit()
+        assert row["Routes"] and row["Routes"][0].get("GatewayId") == "local"
+        for route in row["Routes"]:
+            assert set(route) <= _ROUTE_MEMBERS
+            assert route["Origin"] in _ROUTE_ORIGINS
+            assert route["State"] in _ROUTE_STATES
+            targets = {key for key in route if key in {"GatewayId", "NatGatewayId"}}
+            assert len(targets) == 1, "a route names exactly one target"
+        for association in row["Associations"]:
+            assert association["AssociationState"]["State"] in _ASSOCIATION_STATES
+            assert association["RouteTableId"] == row["RouteTableId"]
+            if association["Main"]:
+                mains[row["VpcId"]] = mains.get(row["VpcId"], 0) + 1
+    assert mains and set(mains.values()) == {1}, "one main association per VPC"
 
-    parsed = _parse(client, "DescribeRouteTables")
-    assert parsed["RouteTables"] == []
-    assert parsed["ResponseMetadata"]["RequestId"]
 
+def test_route_tables_agree_with_the_nat_gateways(api_client) -> None:
+    """The VPC of a table is the VPC ``DescribeNatGateways`` answers, and a NAT route names a served gateway."""
+    client, _app = api_client
+    gateways = {g["NatGatewayId"]: g for g in _parse(client, "DescribeNatGateways")["NatGateways"]}
+    tables = _parse(client, "DescribeRouteTables")["RouteTables"]
+    routed = {
+        route["NatGatewayId"]: table
+        for table in tables
+        for route in table["Routes"]
+        if "NatGatewayId" in route
+    }
+    assert routed and set(routed) <= set(gateways)
+    for nat_id, table in routed.items():
+        assert table["VpcId"] == gateways[nat_id]["VpcId"]
+
+
+def test_route_tables_filter_on_route_nat_gateway_id_like_the_nat_collector(api_client) -> None:
+    """``Filters=[route.nat-gateway-id]`` (resources.py:564) returns exactly the tables routing to that gateway."""
+    client, _app = api_client
+    every = _parse(client, "DescribeRouteTables")["RouteTables"]
+    nat_id = next(route["NatGatewayId"] for table in every for route in table["Routes"] if "NatGatewayId" in route)
+    got = _parse(client, "DescribeRouteTables", Filters=[{"Name": "route.nat-gateway-id", "Values": [nat_id]}])
+    expected = {t["RouteTableId"] for t in every if any(r.get("NatGatewayId") == nat_id for r in t["Routes"])}
+    assert expected and {t["RouteTableId"] for t in got["RouteTables"]} == expected
+    none = _parse(client, "DescribeRouteTables", Filters=[{"Name": "route.nat-gateway-id", "Values": ["nat-0000"]}])
+    assert none["RouteTables"] == []
+    by_vpc = _parse(client, "DescribeRouteTables", Filters=[{"Name": "vpc-id", "Values": [every[0]["VpcId"]]}])
+    assert {t["VpcId"] for t in by_vpc["RouteTables"]} == {every[0]["VpcId"]}
+    unsupported = _parse(client, "DescribeRouteTables", Filters=[{"Name": "tag-key", "Values": ["x"]}])
+    assert unsupported["Error"]["Code"] == "InvalidParameterValue"
+    only = _parse(client, "DescribeRouteTables", RouteTableIds=[every[0]["RouteTableId"]])
+    assert [t["RouteTableId"] for t in only["RouteTables"]] == [every[0]["RouteTableId"]]
+
+
+def test_route_tables_are_deterministic(api_client) -> None:
+    client, _app = api_client
+    assert _parse(client, "DescribeRouteTables")["RouteTables"] == _parse(client, "DescribeRouteTables")["RouteTables"]
 
 def test_filters_and_unknown_attributes_are_refused(api_client) -> None:
     """A narrowing the estate cannot answer is refused, not answered with everything."""

@@ -49,11 +49,11 @@ zero bytes, which would read as a bill with no rows instead of as a missing file
 asymmetry is deliberate and its cost is stated: a typo'd bucket name is not detectable from
 the listing, where real S3 would refuse it.
 
-The two ``NoSuch*`` codes the auditing callers branch on — ``NoSuchBucketPolicy``
-(``security.py (modulo do consumidor):304``) and ``NoSuchPublicAccessBlockConfiguration``
-(``:218``, and ``security_policy_engine.py (modulo do consumidor):99``) — are answered for every
-bucket, because the estate declares neither setting anywhere;
-:mod:`aws_sim.projections.s3` records that reading and what an invented one would cost.
+The two settings the auditing callers branch on, ``GetPublicAccessBlock`` and
+``GetBucketPolicy``, are served from the estate's bucket posture
+(:mod:`aws_sim.projections.s3`). A bucket with no posture (the artefact bucket) or with no
+policy answers the documented ``NoSuchPublicAccessBlockConfiguration`` /
+``NoSuchBucketPolicy`` codes (``security.py (modulo do consumidor):218`` and ``:304``).
 """
 
 from __future__ import annotations
@@ -246,16 +246,31 @@ def _bucket_location(request: Request, bucket: str) -> Response:
 
 
 def _bucket_policy(request: Request, bucket: str) -> Response:
-    """``GetBucketPolicy`` — no bucket in the estate declares a policy."""
+    """``GetBucketPolicy`` -- the posture's policy as JSON text, else ``NoSuchBucketPolicy``."""
     estate: CanonicalEstate = request.app.state.estate
     if bucket not in _known_buckets(estate, _store(request)):
         return _error(wire.no_such_bucket(bucket))
-    return _error(wire.no_such_bucket_policy(bucket))
+    found = projection.posture(estate, bucket)
+    if found is None or found.policy is None:
+        return _error(wire.no_such_bucket_policy(bucket))
+    document = projection.policy_document(found.policy, estate_name=found.bucket_name, served_name=bucket)
+    return Response(content=document, media_type="application/json")
 
 
 def _public_access_block(request: Request, bucket: str) -> Response:
-    """``GetPublicAccessBlock`` — no bucket in the estate declares a configuration."""
+    """``GetPublicAccessBlock`` -- the posture's four booleans, else the ``NoSuch*`` code."""
     estate: CanonicalEstate = request.app.state.estate
     if bucket not in _known_buckets(estate, _store(request)):
         return _error(wire.no_such_bucket(bucket))
-    return _error(wire.no_such_public_access_block(bucket))
+    found = projection.posture(estate, bucket)
+    if found is None:
+        return _error(wire.no_such_public_access_block(bucket))
+    block = found.public_access_block
+    return _xml(
+        wire.render_public_access_block(
+            block_public_acls=block.block_public_acls,
+            ignore_public_acls=block.ignore_public_acls,
+            block_public_policy=block.block_public_policy,
+            restrict_public_buckets=block.restrict_public_buckets,
+        )
+    )

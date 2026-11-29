@@ -104,20 +104,37 @@ def _estate_bucket(c: Ctx) -> str:
     raise AssertionError("no estate bucket answers GetBucketAcl")
 
 
+def _nat_route_tables(c: Ctx) -> dict[str, Any]:
+    """The call ``_collect_nat_gateway`` makes (resources.py:564): the route tables naming one NAT gateway."""
+    for gateway in c.call("ec2", "DescribeNatGateways")["NatGateways"]:
+        answer = c.call(
+            "ec2",
+            "DescribeRouteTables",
+            Filters=[{"Name": "route.nat-gateway-id", "Values": [gateway["NatGatewayId"]]}],
+        )
+        if answer["RouteTables"]:
+            return answer
+    raise AssertionError("no NAT gateway of the estate is the target of a route table")
+
+
 def _s3(operation: str) -> Any:
     return lambda c: c.call("s3", operation, Bucket=_estate_bucket(c))
 
 
-def _s3_not_configured(operation: str, code: str) -> Any:
-    """Every estate bucket answers the documented "not configured" error: the estate has no such config."""
+def _s3_with_setting(operation: str) -> Any:
+    """The first estate bucket that carries the setting; the others answer the documented NoSuch* code."""
 
     def build(c: Ctx) -> dict[str, Any]:
         answers = [c.call("s3", operation, Bucket=b["Name"]) for b in c.call("s3", "ListBuckets")["Buckets"]]
-        assert {a["Error"]["Code"] for a in answers} == {code}
-        return answers[0]
+        served = [a for a in answers if "Error" not in a]
+        assert served, f"{operation}: no estate bucket carries the setting"
+        assert {a["Error"]["Code"] for a in answers if "Error" in a} <= {
+            "NoSuchPublicAccessBlockConfiguration",
+            "NoSuchBucketPolicy",
+        }
+        return served[0]
 
     return build
-
 
 def _s3_ok(operation: str) -> Any:
     def build(c: Ctx) -> dict[str, Any]:
@@ -286,6 +303,7 @@ def _savings_plans(c: Ctx) -> dict[str, Any]:
 
 # (contract, request builder). Keys are pinned from READS[row].cloudpilot_ref (see module docstring).
 _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  # map_savings_plan :454
+_AWS_COMMIT_MAPPER_RI = _AWS_COMMIT_MAPPER  # map_ec2_reserved_instance :295 / map_rds_reserved_db_instance :375
 _INSTANCE = ("InstanceId", "InstanceType", "State", "LaunchTime")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-regions", "Regions", ("RegionName",)), lambda c: c.call("ec2", "DescribeRegions")),
@@ -296,13 +314,13 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-addresses", "Addresses", ("AllocationId", "PublicIp", "Domain")), lambda c: c.call("ec2", "DescribeAddresses")),
     (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted", "Attachments")), _attached_volumes),
     (Contract("aws-ec2-nat-gateways", "NatGateways", ("NatGatewayId", "State", "VpcId", "SubnetId", "NatGatewayAddresses"), absent=("NatGatewayAddresses.AllocationId", "NatGatewayAddresses.PublicIp"), pins=("VpcId", "SubnetId", "NatGatewayAddresses", "AllocationId", "PublicIp", "PrivateIp")), lambda c: c.call("ec2", "DescribeNatGateways")),
-    (Contract("aws-ec2-route-tables", "RouteTables", empty=True), lambda c: c.call("ec2", "DescribeRouteTables")),
+    (Contract("aws-ec2-route-tables", "RouteTables", ("RouteTableId", "VpcId", "Routes"), pins=("RouteTableId", "VpcId", "Routes", "DestinationCidrBlock", "NatGatewayId", "State", "describe_route_tables")), _nat_route_tables),
     (Contract("aws-ec2-instance-status", "InstanceStatuses", ("InstanceId",)), lambda c: c.call("ec2", "DescribeInstanceStatus")),
     (Contract("aws-eks-nodes-ec2", "Reservations", ("InstanceId",), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
     (Contract("aws-s3-list-buckets", "Buckets", ("Name", "CreationDate")), lambda c: c.call("s3", "ListBuckets")),
-    (Contract("aws-s3-public-access-block", "", ("Error",), absent=("PublicAccessBlockConfiguration",)), _s3_not_configured("GetPublicAccessBlock", "NoSuchPublicAccessBlockConfiguration")),
+    (Contract("aws-s3-public-access-block", "PublicAccessBlockConfiguration", ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")), _s3_with_setting("GetPublicAccessBlock")),
     (Contract("aws-s3-acl", "", ("Grants", "Owner")), _s3("GetBucketAcl")),
-    (Contract("aws-s3-policy", "", ("Error",), absent=("Policy",)), _s3_not_configured("GetBucketPolicy", "NoSuchBucketPolicy")),
+    (Contract("aws-s3-policy", "", ("Policy",)), _s3_with_setting("GetBucketPolicy")),
     (Contract("aws-s3-location", "", ()), _s3_ok("GetBucketLocation")),
     (Contract("aws-rds-instances", "DBInstances", ("DBInstanceIdentifier", "DBInstanceStatus", "Engine", "DBInstanceClass", "MultiAZ")), lambda c: c.call("rds", "DescribeDBInstances")),
     (Contract("aws-rds-instances-obs", "DBInstances", ("DBInstanceIdentifier", "AvailabilityZone")), lambda c: c.call("rds", "DescribeDBInstances")),
@@ -333,8 +351,8 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-tagging", "ResourceTagMappingList", ("Tags",)), lambda c: c.call("resourcegroupstaggingapi", "GetResources")),
     (Contract("aws-ecs", "", ("clusterArns", "serviceArns")), _ecs),
     (Contract("aws-dynamodb", "", ("TableNames",)), lambda c: c.call("dynamodb", "ListTables")),
-    (Contract("aws-commit-ri", "ReservedInstances", empty=True), lambda c: c.call("ec2", "DescribeReservedInstances")),
-    (Contract("aws-commit-rds-ri", "ReservedDBInstances", empty=True), lambda c: c.call("rds", "DescribeReservedDBInstances")),
+    (Contract("aws-commit-ri", "ReservedInstances", ("ReservedInstancesId", "Scope", "InstanceType", "InstanceCount", "Start", "End", "State", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "ProductDescription", "InstanceTenancy"), pins=("ReservedInstancesId", "Scope", "AvailabilityZone", "InstanceType", "InstanceCount", "Start", "End", "State", "FixedPrice", "UsagePrice", "Duration", "CurrencyCode", "ProductDescription", "InstanceTenancy"), source=_AWS_COMMIT_MAPPER_RI), lambda c: c.call("ec2", "DescribeReservedInstances")),
+    (Contract("aws-commit-rds-ri", "ReservedDBInstances", ("ReservedDBInstanceId", "DBInstanceClass", "MultiAZ", "ProductDescription", "DBInstanceCount", "StartTime", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "State"), pins=("ReservedDBInstanceId", "DBInstanceClass", "MultiAZ", "ProductDescription", "DBInstanceCount", "StartTime", "Duration", "FixedPrice", "UsagePrice", "CurrencyCode", "State"), source=_AWS_COMMIT_MAPPER_RI), lambda c: c.call("rds", "DescribeReservedDBInstances")),
     (Contract("aws-commit-sp", "savingsPlans", ("savingsPlanId", "state", "currency", "savingsPlanType"), absent=("region", "termDurationInSeconds", "ec2InstanceFamily", "end"), source=_AWS_COMMIT_MAPPER), _savings_plans),
     (Contract("aws-ce-sp-coverage", "", ("Error",), absent=("SavingsPlansCoverages",)), _ce("GetSavingsPlansCoverage")),
     (Contract("aws-ce-sp-utilization", "", ("Error",), absent=("SavingsPlansUtilization",)), _ce("GetSavingsPlansUtilization")),

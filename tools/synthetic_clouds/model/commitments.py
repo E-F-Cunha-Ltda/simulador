@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from tools.synthetic_clouds.model.identity import ResourceIdentity
@@ -61,6 +61,88 @@ class AzureReservation:
     effective_date: date
     expiry_date: date
 
+
+#: ``ReservedInstances.offeringType`` / RDS ``OfferingType`` literals the estate emits. The EC2 page lists
+#: ``Heavy Utilization | Medium Utilization | Light Utilization | No Upfront | Partial Upfront | All Upfront``;
+#: the RDS page lists ``"Partial Upfront" | "All Upfront" | "No Upfront"``. The estate buys ``No Upfront``
+#: only: the reservation's whole cost is the hourly recurring charge, which is what the billing line carries.
+AWS_RESERVATION_OFFERING_TYPE = "No Upfront"
+#: ``ReservedInstances.offeringClass`` literals (``standard | convertible``).
+AWS_RESERVATION_OFFERING_CLASSES = ("standard", "convertible")
+#: The two services whose Reserved Instances the estate holds.
+AWS_RESERVATION_SERVICES = ("ec2", "rds")
+
+
+@dataclass(slots=True, frozen=True)
+class AwsReservation:
+    """An AWS Reserved Instance of EC2 or RDS (AWS only).
+
+    The estate's AWS ``Commitment`` is a Savings Plan; a Reserved Instance is a different
+    instrument (a count of one instance type for a term), and calling the plan one would be
+    invention. This record is the reservation itself, derived from relations the estate already
+    has: ``resource_uuids`` are the EC2 instances (one reservation per account, region and
+    instance type) or the single RDS instance (one reservation per instance, because an RDS
+    reservation matches class, engine and deployment together and the estate's instances of one
+    class differ in engine) the reservation covers, so ``count`` is ``len(resource_uuids)``.
+
+    ``commitment_uuid`` is the identity of the ``Commitment(kind="reservation")`` the billing
+    line (the ``RIFee`` the CUR documents for a reservation's recurring fee) names, so the
+    reservation, its commitment and its fee lines share one id. ``hourly_recurring_amount`` is the
+    hourly ``RecurringCharges`` amount PER INSTANCE of a ``No Upfront`` offering (the covered
+    instances' contracted hourly price); ``Decimal`` at 6 fractional digits.
+    """
+
+    reservation_uuid: str  # ReservedInstancesId (EC2) / ReservedDBInstanceId (RDS)
+    commitment_uuid: str  # the Commitment(kind="reservation") its fee lines name
+    service: str  # one of AWS_RESERVATION_SERVICES
+    scope_id: str  # AWS account that owns the reservation
+    region_id: str
+    sku_id: str  # catalog SKU of the covered instances
+    resource_uuids: tuple[str, ...]  # the covered instances (FK -> Resource)
+    start: datetime  # UTC start of the term
+    duration_seconds: int  # 31536000 (1 year) or 94608000 (3 years)
+    offering_class: str  # AWS_RESERVATION_OFFERING_CLASSES
+    offering_type: str  # AWS_RESERVATION_OFFERING_TYPE
+    hourly_recurring_amount: Decimal  # per instance, per hour
+
+    @property
+    def count(self) -> int:
+        """Number of instances the reservation covers."""
+        return len(self.resource_uuids)
+
+    @property
+    def end(self) -> datetime:
+        """The instant the term ends (``start`` plus ``duration_seconds``)."""
+        return self.start + timedelta(seconds=self.duration_seconds)
+
+
+#: ``Commitment.plan`` literals of the GCP ``regionCommitments`` resource (``TWELVE_MONTH`` is
+#: 1 year and ``THIRTY_SIX_MONTH`` is 3 years, per the Commitment page).
+GCP_COMMITMENT_PLANS = ("TWELVE_MONTH", "THIRTY_SIX_MONTH")
+
+
+@dataclass(slots=True, frozen=True)
+class GcpRegionCommitment:
+    """A resource-based committed use contract of Compute Engine (``regionCommitments``).
+
+    The estate's GCP ``Commitment`` is a spend-based CUD (it surfaces through the billing export,
+    with no region, no resources and no plan). A regional commitment is the resource-based
+    instrument: it commits to vCPU and memory of one machine series in ONE region of ONE project.
+    It is derived from the project's own instances of that series and region (``vcpus`` and
+    ``memory_mb`` are the machine type's published shape times the covered instance count), and it
+    is state-only: the billing export carries no charge line for it (like ``AzureReservation``).
+    """
+
+    commitment_uuid: str
+    scope_id: str  # GCP project
+    region_id: str
+    machine_series: str  # the ``Commitment.type`` literal (e.g. GENERAL_PURPOSE_E2)
+    plan: str  # GCP_COMMITMENT_PLANS
+    start: date
+    end: date
+    vcpus: int
+    memory_mb: int
+    resource_uuids: tuple[str, ...]  # the instances the commitment sizes (FK -> Resource)
 
 @dataclass(slots=True, frozen=True)
 class Credit:

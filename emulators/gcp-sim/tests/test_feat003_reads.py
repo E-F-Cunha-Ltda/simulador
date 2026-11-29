@@ -1,10 +1,12 @@
-"""FEAT-003 reads: disks and Cloud SQL from the estate, addresses/commitments as empty envelopes.
+"""FEAT-003 / phase 3 block 1 reads: disks, Cloud SQL, static addresses and regional commitments from the estate.
 
 Official pages consulted 2026-11-28 (see the specs ``compute-disks-aggregated-list`` and
 ``sqladmin-instances-list``). The disk/SQL answers come from ``render/_gcp_read_api.py`` -- the
 module the renderers import -- so the roster checked here is the estate's own.
 """
 from __future__ import annotations
+
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -95,19 +97,115 @@ def test_cloud_sql_instances_list_serves_the_estates_instances(client: TestClien
         assert "selfLink" not in item
 
 
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        ("/compute/v1/projects/{p}/aggregated/addresses", {"kind": "compute#addressAggregatedList", "items": {}, "nextPageToken": ""}),
-        ("/compute/v1/projects/{p}/global/addresses", {"kind": "compute#addressList", "items": [], "nextPageToken": ""}),
-        ("/compute/v1/projects/{p}/aggregated/commitments", {"kind": "compute#commitmentAggregatedList", "items": {}, "nextPageToken": ""}),
-    ],
-)
-def test_reads_without_an_estate_source_answer_the_empty_envelope(client: TestClient, path: str, expected: dict) -> None:
+#: Documented enum sets (``Address`` and ``Commitment`` REST pages, consulted 2026-11-28). The estate
+#: emits a subset, never a member outside them.
+_ADDRESS_STATUSES = {"RESERVING", "RESERVED", "IN_USE"}
+_ADDRESS_TYPES = {"INTERNAL", "EXTERNAL"}
+_IP_VERSIONS = {"IPV4", "IPV6"}
+_COMMITMENT_STATUSES = {"NOT_YET_ACTIVE", "ACTIVE", "EXPIRED"}
+_COMMITMENT_PLANS = {"TWELVE_MONTH", "THIRTY_SIX_MONTH"}
+_COMMITMENT_CATEGORIES = {"MACHINE", "LICENSE"}
+_COMMITMENT_RESOURCE_TYPES = {"VCPU", "MEMORY", "LOCAL_SSD", "ACCELERATOR"}
+_COMMITMENT_TYPES = {
+    "ACCELERATOR_OPTIMIZED", "ACCELERATOR_OPTIMIZED_A3", "ACCELERATOR_OPTIMIZED_A3_MEGA", "COMPUTE_OPTIMIZED",
+    "COMPUTE_OPTIMIZED_C2D", "COMPUTE_OPTIMIZED_C3", "COMPUTE_OPTIMIZED_C3D", "COMPUTE_OPTIMIZED_H3",
+    "GENERAL_PURPOSE", "GENERAL_PURPOSE_C4", "GENERAL_PURPOSE_E2", "GENERAL_PURPOSE_N2", "GENERAL_PURPOSE_N2D",
+    "GENERAL_PURPOSE_N4", "GENERAL_PURPOSE_T2D", "GRAPHICS_OPTIMIZED", "GRAPHICS_OPTIMIZED_G4",
+    "GRAPHICS_OPTIMIZED_G4_VGPU", "MEMORY_OPTIMIZED", "MEMORY_OPTIMIZED_M3", "MEMORY_OPTIMIZED_X4",
+    "STORAGE_OPTIMIZED_Z3", "STORAGE_OPTIMIZED_Z4DS", "STORAGE_OPTIMIZED_Z4DH", "STORAGE_OPTIMIZED_Z4D4T",
+    "STORAGE_OPTIMIZED_Z4M",
+}  # fmt: skip
+_RFC1035 = re.compile(r"^[a-z]([-a-z0-9]*[a-z0-9])?$")
+
+
+def _aggregated_rows(client: TestClient, path: str, key: str) -> list[tuple[str, str, dict]]:
+    """``(project, scope key, row)`` for every project of the estate."""
+    out: list[tuple[str, str, dict]] = []
+    for project in client.get("/v1/projects", headers=_AUTH).json()["projects"]:
+        body = client.get(path.format(p=project["projectId"]), headers=_AUTH).json()
+        for scope_key, entry in body["items"].items():
+            out.extend((project["projectId"], scope_key, row) for row in entry[key])
+    return out
+
+
+def test_aggregated_addresses_are_the_static_ips_of_the_estates_instances(client: TestClient) -> None:
+    estate = load_estate()
+    profiles = {p.resource_uuid: p for p in estate.instance_profiles}
+    expected = {
+        (r.parent_scope_id, profiles[r.identity.uuid].public_ip)
+        for r in scope.resources_of_type(estate, "compute_instance")
+        if r.identity.uuid in profiles and profiles[r.identity.uuid].public_ip
+    }
+    rows = _aggregated_rows(client, "/compute/v1/projects/{p}/aggregated/addresses", "addresses")
+    assert expected and {(project, row["address"]) for project, _key, row in rows} == expected
+    names = set()
+    for project, key, row in rows:
+        assert key.startswith("regions/") and row["region"].endswith(f"/projects/{project}/{key}")
+        assert row["kind"] == "compute#address"
+        assert row["status"] in _ADDRESS_STATUSES and row["status"] == "IN_USE"
+        assert row["addressType"] in _ADDRESS_TYPES and row["ipVersion"] in _IP_VERSIONS
+        assert _RFC1035.match(row["name"]) and (project, row["name"]) not in names
+        names.add((project, row["name"]))
+        assert row["selfLink"].endswith(f"/projects/{project}/{key}/addresses/{row['name']}")
+        # an IN_USE address names the instance that holds it, in the instance's own zone
+        assert len(row["users"]) == 1 and row["users"][0].split("/projects/")[1].startswith(f"{project}/zones/")
+        assert set(row) <= {
+            "kind", "name", "address", "addressType", "ipVersion", "status", "region", "selfLink", "users",
+        }  # fmt: skip
+    instance_urls = {
+        (project, f"zones/{zone}/instances/{name}")
+        for project, zone, name in (
+            (project, row["zone"], row["name"])
+            for project in {p for p, _a in expected}
+            for entry in client.get(f"/compute/v1/projects/{project}/aggregated/instances", headers=_AUTH)
+            .json()["items"]
+            .values()
+            for row in entry["instances"]
+        )
+    }
+    held = {(project, row["users"][0].split(f"/projects/{project}/")[1]) for project, _k, row in rows}
+    assert held <= instance_urls
+
+
+def test_global_addresses_are_empty_because_the_estate_has_no_holder(client: TestClient) -> None:
     project = _project_with("persistent_disk")
-    resp = client.get(path.format(p=project), headers=_AUTH)
+    resp = client.get(f"/compute/v1/projects/{project}/global/addresses", headers=_AUTH)
     assert resp.status_code == 200
-    assert resp.json() == expected
+    assert resp.json() == {"kind": "compute#addressList", "items": [], "nextPageToken": ""}
+
+
+def test_aggregated_commitments_are_the_estates_regional_commitments(client: TestClient) -> None:
+    estate = load_estate()
+    rows = _aggregated_rows(client, "/compute/v1/projects/{p}/aggregated/commitments", "commitments")
+    assert rows and len(rows) == len(estate.gcp_region_commitments)
+    for project, key, row in rows:
+        assert key.startswith("regions/") and row["region"].endswith(f"/projects/{project}/{key}")
+        assert row["kind"] == "compute#commitment" and _RFC1035.match(row["name"])
+        assert row["status"] in _COMMITMENT_STATUSES
+        assert row["plan"] in _COMMITMENT_PLANS and row["category"] in _COMMITMENT_CATEGORIES
+        assert row["type"] in _COMMITMENT_TYPES
+        assert {resource["type"] for resource in row["resources"]} <= _COMMITMENT_RESOURCE_TYPES
+        amounts = {resource["type"]: resource["amount"] for resource in row["resources"]}
+        assert all(isinstance(amount, str) and amount.isdigit() for amount in amounts.values())
+        assert int(amounts["MEMORY"]) % 256 == 0 and int(amounts["MEMORY"]) <= 6656 * int(amounts["VCPU"])
+        assert row["startTimestamp"] < row["endTimestamp"]
+        assert set(row) <= {
+            "kind", "name", "region", "selfLink", "status", "plan", "startTimestamp", "endTimestamp",
+            "category", "type", "resources",
+        }  # fmt: skip
+    # the spend-based CUDs of the estate are not turned into regional commitments
+    assert all(c.kind == "cud" for c in estate.commitments if c.identity.provider == "gcp")
+
+
+def test_the_commitment_sizes_the_projects_own_instances(client: TestClient) -> None:
+    estate = load_estate()
+    rows = _aggregated_rows(client, "/compute/v1/projects/{p}/aggregated/commitments", "commitments")
+    served = {(project, key.removeprefix("regions/"), row["type"]): row for project, key, row in rows}
+    for commitment in estate.gcp_region_commitments:
+        row = served[(commitment.scope_id, commitment.region_id, commitment.machine_series)]
+        amounts = {resource["type"]: int(resource["amount"]) for resource in row["resources"]}
+        assert amounts == {"VCPU": commitment.vcpus, "MEMORY": commitment.memory_mb}
+        assert commitment.vcpus == 2 * len(commitment.resource_uuids)  # e2-standard-2: 2 vCPUs per instance
 
 
 @pytest.mark.parametrize(

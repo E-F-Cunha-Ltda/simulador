@@ -323,23 +323,69 @@ def test_the_arm_resources_list_publishes_the_same_arm_id(api_client) -> None:
 # ── Network ──────────────────────────────────────────────────────────────────────
 
 
-def test_network_security_groups_are_empty_and_the_estate_has_none(api_client) -> None:
-    """The empty answer is a fact about the estate, not an unimplemented endpoint."""
+#: ``SecurityRulePropertiesFormat`` members the NSG list may carry (learn.microsoft.com
+#: /rest/api/virtualnetwork/security-rules/get, consulted 2026-11-28); a member outside this
+#: set would be invented.
+_SECURITY_RULE_MEMBERS = {
+    "protocol", "sourcePortRange", "destinationPortRange", "sourceAddressPrefix", "destinationAddressPrefix",
+    "sourcePortRanges", "destinationPortRanges", "sourceAddressPrefixes", "destinationAddressPrefixes",
+    "access", "priority", "direction", "provisioningState", "description",
+}  # fmt: skip
+_RULE_PROTOCOLS = {"*", "Ah", "Esp", "Icmp", "Tcp", "Udp"}
+
+
+def test_network_security_groups_are_the_estates_segments(api_client) -> None:
+    """The NSGs of the estate's Azure segments are served with their documented rules."""
     client, app = api_client
     resp = client.get(f"{_NSG_PATH}?api-version={_NSG_VERSION}")
     assert resp.status_code == 200
-    assert resp.json()["value"] == []
+    rows = resp.json()["value"]
+    segments = [
+        item
+        for item in app.state.estate.network_segments
+        if item.provider == "azure" and item.network_security_group and item.scope_id == "sub-01"
+    ]
+    assert rows and len(rows) == len(segments)
+    assert {row["id"] for row in rows} == {item.network_security_group.arm_id() for item in segments}
+    for row in rows:
+        assert row["type"] == "Microsoft.Network/networkSecurityGroups"
+        rules = row["properties"]["securityRules"]
+        assert rules
+        assert [rule["properties"]["priority"] for rule in rules] == sorted(rule["properties"]["priority"] for rule in rules)
+        for rule in rules:
+            properties = rule["properties"]
+            assert set(properties) <= _SECURITY_RULE_MEMBERS
+            assert properties["direction"] in {"Inbound", "Outbound"}
+            assert properties["access"] in {"Allow", "Deny"}
+            assert 100 <= properties["priority"] <= 4096
+            assert properties["protocol"] in _RULE_PROTOCOLS
+            assert rule["id"] == f"{row['id']}/securityRules/{rule['name']}"
+            # Only one of the singular / plural port forms is present on a rule.
+            assert not ({"destinationPortRange", "destinationPortRanges"} <= set(properties))
 
-    assert not [
-        resource
-        for resource in app.state.estate.resources
-        if resource.identity.provider == "azure"
-        and (
-            "security_group" in resource.resource_type
-            or "security_group" in resource.service_name.lower()
-        )
-    ], "an Azure NSG in the estate would make the empty list above wrong"
 
+def test_network_security_groups_include_a_critical_open_inbound_rule(api_client) -> None:
+    """The scan has something to find (inbound Allow from * on a port the consumer treats as critical)."""
+    client, _app = api_client
+    rows = client.get(f"{_NSG_PATH}?api-version={_NSG_VERSION}").json()["value"]
+    open_rules = [
+        rule
+        for row in rows
+        for rule in row["properties"]["securityRules"]
+        if rule["properties"]["direction"] == "Inbound"
+        and rule["properties"]["access"] == "Allow"
+        and rule["properties"]["sourceAddressPrefix"] in {"*", "0.0.0.0/0", "Internet"}
+    ]
+    assert open_rules
+
+
+def test_network_security_groups_are_scoped_to_the_subscription(api_client) -> None:
+    client, app = api_client
+    guid = azure_subscription_guid(app.state.estate.seed, "sub-01")
+    by_guid = client.get(f"/subscriptions/{guid}/providers/Microsoft.Network/networkSecurityGroups?api-version={_NSG_VERSION}").json()["value"]
+    by_label = client.get(f"{_NSG_PATH}?api-version={_NSG_VERSION}").json()["value"]
+    assert by_guid == by_label
+    assert all(f"/subscriptions/{guid}/" in row["id"] for row in by_guid)
 
 # ── SQL ──────────────────────────────────────────────────────────────────────────
 

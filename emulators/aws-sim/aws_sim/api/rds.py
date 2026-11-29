@@ -14,7 +14,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
-from tools.synthetic_clouds.render import _aws_read_api as read_api
 
 from aws_sim import query_xml
 from aws_sim.api.cloudformation import (
@@ -30,6 +29,8 @@ WIRE = query_xml.RDS
 #: RDS's own code for "that instance does not exist", so an emulated miss reads like a
 #: real one to a caller that branches on it.
 CODE_INSTANCE_NOT_FOUND = "DBInstanceNotFoundFault"
+#: The documented error of `DescribeReservedDBInstances` for an unknown reservation (HTTP 404).
+CODE_RESERVED_NOT_FOUND = "ReservedDBInstanceNotFound"
 
 _ACTIONS: frozenset[str] = frozenset({"DescribeDBInstances", "DescribeReservedDBInstances"})
 
@@ -68,11 +69,12 @@ def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str])
         )
 
     if action == "DescribeReservedDBInstances":
-        # The estate holds no AWS reservation (see ``_aws_read_api.aws_reservations``), so
-        # the set is empty -- and the shared guard refuses to stay silent if that changes.
-        if read_api.aws_reservations(estate):
-            raise NotImplementedError("the estate carries AWS reservations; project them before serving this read")
-        return WIRE.render_result(action, {"ReservedDBInstances": []}, f"synth-{uuid.uuid4().hex[:8]}")
+        # The estate's RDS Reserved Instances (``AwsReservation``); ``ReservedDBInstanceId`` narrows to one.
+        reserved_id = form.get("ReservedDBInstanceId", "").strip()
+        reserved = rds.reserved_db_instances(estate, reserved_id or None)
+        if reserved_id and not reserved:
+            raise AwsApiError(CODE_RESERVED_NOT_FOUND, f"ReservedDBInstance {reserved_id} not found.")
+        return WIRE.render_result(action, {"ReservedDBInstances": list(reserved)}, f"synth-{uuid.uuid4().hex[:8]}")
     identifier = form.get("DBInstanceIdentifier", "").strip()
     if not identifier:
         result: dict[str, Any] = {"DBInstances": list(rds.instances(estate))}

@@ -1,10 +1,7 @@
 """Network resource plane: ``networkSecurityGroups`` (Phase 6).
 
-The read ``security.py (modulo do consumidor):107`` makes, and the one
-endpoint in this package whose correct answer is an empty list: the estate models no
-network security group at all, so the projector returns no rows. The reasons both
-directions of invention are worse than an empty answer are on
-``projections/network.py``, next to the projector that makes the choice.
+The read ``security.py (modulo do consumidor):107`` makes, and served from
+the estate's ``NetworkSecurityGroup`` / ``SecurityRule`` (see ``projections/network.py``).
 
 The api-version is read off the installed ``azure-mgmt-network``
 ``build_network_security_groups_list_all_request`` default, and the URL template of that
@@ -20,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from azure_sim.api.common import get_estate, require_api_version, value_page
+from azure_sim.projections import arm
 from azure_sim.projections.network import project_network_security_groups, project_public_ip_addresses
 
 router = APIRouter()
@@ -36,9 +34,11 @@ _NETWORK_SECURITY_GROUP_VERSIONS: frozenset[str] = frozenset({"2026-03-01", "202
 
 @router.get("/{scope:path}/providers/Microsoft.Network/networkSecurityGroups")
 async def network_security_groups(request: Request, scope: str = "") -> dict[str, Any]:
-    """Return ``network_security_groups.list_all`` rows — empty, as the estate has none."""
+    """Return ``network_security_groups.list_all`` rows: the estate's NSGs and their rules."""
     require_api_version(request, _NETWORK_SECURITY_GROUP_VERSIONS)
-    return value_page(request, project_network_security_groups(get_estate(request)))
+    return value_page(
+        request, project_network_security_groups(get_estate(request), arm.subscription_in_scope(scope))
+    )
 
 
 #: ``publicIPAddresses`` list (api-version 2026-03-01, the default of the installed

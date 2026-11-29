@@ -10,10 +10,18 @@ non-None ``resource_uuid`` in the resource identity set.
 
 from __future__ import annotations
 
+from tools.synthetic_clouds.model.commitments import (
+    AWS_RESERVATION_OFFERING_CLASSES,
+    AWS_RESERVATION_OFFERING_TYPE,
+    AWS_RESERVATION_SERVICES,
+    GCP_COMMITMENT_PLANS,
+)
 from tools.synthetic_clouds.model.compute import STATES
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.native import ASSESSMENT_HEALTH_CODES, ASSESSMENT_SEVERITIES
 from tools.synthetic_clouds.model.network import (
+    AWS_ROUTE_ORIGINS,
+    AWS_ROUTE_STATES,
     DECISION_ALLOWED,
     DECISIONS,
     DIRECTION_INGRESS,
@@ -81,7 +89,78 @@ def check_no_orphans(estate: CanonicalEstate) -> None:
     _check_network_integrity(estate, ids)
     _check_instance_integrity(estate, ids)
     _check_attachment_integrity(estate, ids)
+    _check_commitment_and_route_integrity(estate, ids)
 
+
+def _check_commitment_and_route_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:
+    """Route tables, AWS reservations and GCP regional commitments bind to what the estate has.
+
+    * a route table belongs to an AWS segment of its own account and region, names that segment's
+      VPC id, has at most one main table per VPC, and every NAT-gateway route points to a
+      ``nat_gateway`` resource of the same account and region;
+    * an AWS reservation covers existing EC2/RDS instances of its own account, region and SKU,
+      names a ``Commitment(kind="reservation")`` of the same account, and its term, offering
+      class and offering type are values the AWS pages document;
+    * a GCP regional commitment sizes existing ``compute_instance`` resources of its own project
+      and region, with a plan the Commitment page documents and an end after its start.
+    """
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
+    segments = {segment.segment_uuid: segment for segment in estate.network_segments}
+    mains: set[str] = set()
+    for table in estate.aws_route_tables:
+        segment = segments.get(table.segment_uuid)
+        if segment is None or segment.provider != "aws":
+            raise IntegrityError(f"route table {table.route_table_id} -> segmento AWS inexistente")
+        if (segment.scope_id, segment.region_id, segment.segment_id) != (table.scope_id, table.region_id, table.vpc_id):
+            raise IntegrityError(f"route table {table.route_table_id} diverge do seu segmento (conta/regiao/VPC)")
+        if table.is_main:
+            if table.segment_uuid in mains or table.association_id is None:
+                raise IntegrityError(f"route table {table.route_table_id}: a VPC precisa de UMA tabela principal associada")
+            mains.add(table.segment_uuid)
+        elif table.association_id is not None:
+            raise IntegrityError(f"route table {table.route_table_id}: tabela custom sem subnet nao tem associacao")
+        for route in table.routes:
+            if route.origin not in AWS_ROUTE_ORIGINS or route.state not in AWS_ROUTE_STATES:
+                raise IntegrityError(f"route table {table.route_table_id}: origem/estado fora do documentado")
+            if (route.gateway_id is None) == (route.nat_gateway_uuid is None):
+                raise IntegrityError(f"route table {table.route_table_id}: a rota precisa de exatamente um alvo")
+            if route.nat_gateway_uuid is not None:
+                nat = by_uuid.get(route.nat_gateway_uuid)
+                if nat is None or nat.resource_type != "nat_gateway" or (nat.parent_scope_id, nat.region_id) != (
+                    table.scope_id,
+                    table.region_id,
+                ):
+                    raise IntegrityError(f"route table {table.route_table_id} -> NAT gateway fora da conta/regiao")
+    commitment_scopes = {c.identity.uuid: c for c in estate.commitments if c.kind == "reservation"}
+    for reservation in estate.aws_reservations:
+        commitment = commitment_scopes.get(reservation.commitment_uuid)
+        if commitment is None or commitment.scope_id != reservation.scope_id:
+            raise IntegrityError(f"aws reservation {reservation.reservation_uuid} -> commitment inexistente ou de outra conta")
+        if reservation.service not in AWS_RESERVATION_SERVICES or not reservation.resource_uuids:
+            raise IntegrityError(f"aws reservation {reservation.reservation_uuid}: servico/instancias invalidos")
+        if reservation.offering_class not in AWS_RESERVATION_OFFERING_CLASSES:
+            raise IntegrityError(f"aws reservation {reservation.reservation_uuid}: offering class fora do documentado")
+        if reservation.offering_type != AWS_RESERVATION_OFFERING_TYPE:
+            raise IntegrityError(f"aws reservation {reservation.reservation_uuid}: offering type fora do documentado")
+        for uuid in reservation.resource_uuids:
+            resource = by_uuid.get(uuid)
+            if (
+                uuid not in ids
+                or resource is None
+                or (resource.parent_scope_id, resource.region_id, resource.sku_id)
+                != (reservation.scope_id, reservation.region_id, reservation.sku_id)
+            ):
+                raise IntegrityError(f"aws reservation {reservation.reservation_uuid} -> instancia fora da conta/regiao/SKU")
+    for gcp in estate.gcp_region_commitments:
+        if gcp.plan not in GCP_COMMITMENT_PLANS or gcp.end <= gcp.start or not gcp.resource_uuids:
+            raise IntegrityError(f"gcp commitment {gcp.commitment_uuid}: plano/termo/instancias invalidos")
+        for uuid in gcp.resource_uuids:
+            resource = by_uuid.get(uuid)
+            if resource is None or resource.resource_type != "compute_instance" or (
+                resource.parent_scope_id,
+                resource.region_id,
+            ) != (gcp.scope_id, gcp.region_id):
+                raise IntegrityError(f"gcp commitment {gcp.commitment_uuid} -> instancia fora do projeto/regiao")
 
 def _check_instance_integrity(estate: CanonicalEstate, ids: frozenset[str]) -> None:
     """Instancia: pendura no recurso E na interface, com o MESMO IP privado.

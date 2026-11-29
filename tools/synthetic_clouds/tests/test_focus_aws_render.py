@@ -310,6 +310,11 @@ def test_commitment_columns_are_populated_from_the_commitment(estate: CanonicalE
         # The covered usage is what a savings plan actually pays for; the Unused rows
         # beside it are the scenario emitter's RIFee lines (A01), which is exactly the
         # partially-used commitment the scenario declares.
+        if commitment.kind == "reservation":
+            # A Reserved Instance's recurring fee (RIFee) is the whole commitment, not a consumption of
+            # it: no used/unused status is asserted for it.
+            assert row["ChargeCategory"] == "Purchase" and row["CommitmentDiscountStatus"] == ""
+            continue
         expected = "Used" if row["ChargeCategory"] == "Usage" else "Unused"
         assert row["CommitmentDiscountStatus"] == expected
     assert any(row["CommitmentDiscountStatus"] == "Unused" for row in covered), "A01's unused half"
@@ -359,6 +364,11 @@ def test_base_estate_usage_coverage_is_partial_and_derived() -> None:
     # benign duplicate copies are excluded: they restate usage the commitment already
     # counted, and the builder sizes each commitment before the duplicates are made.
     for commitment in base.commitments:
+        if commitment.kind == "reservation":
+            # A reservation commitment sizes the hours it reserves (its covered instances x 24 x days),
+            # not the usage lines of the scope: its fee lines are the RIFee lines the estate adds.
+            assert commitment.quantity > 0 and commitment.unit == const.COMMITMENT_UNIT["reservation"]
+            continue
         covered_quantity = sum(
             (
                 line.pricing_quantity
