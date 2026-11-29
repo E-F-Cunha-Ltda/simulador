@@ -45,7 +45,8 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +59,26 @@ from tools.synthetic_clouds.deliver.surfaces import (
 
 #: Rows per ``insertAll`` request: the same 500 the GCP provisioner uses.
 BULK_BATCH = 500
+
+#: Concurrent uploads for the surfaces whose objects are independent keys. The
+#: keys, the bodies and the overwrite-on-rerun rule are the serial ones; only
+#: the wall time changes.
+UPLOAD_WORKERS = 8
+
+
+def _paralelo(tarefas: list[Callable[[], None]], *, ordenado: bool) -> int:
+    """Run the upload tasks; serially and in order when ``ordenado``, else in a pool.
+
+    The first failure is re-raised, as the serial loop did.
+    """
+    if ordenado or len(tarefas) < 2:
+        for tarefa in tarefas:
+            tarefa()
+        return len(tarefas)
+    with ThreadPoolExecutor(max_workers=UPLOAD_WORKERS) as pool:
+        for futuro in [pool.submit(tarefa) for tarefa in tarefas]:
+            futuro.result()
+    return len(tarefas)
 
 #: The Azurite development account. Its key is Azurite's PUBLISHED default
 #: identity (documented by Microsoft, identical in every install) -- not a
@@ -193,18 +214,20 @@ def deliver_aws_surface(
     ``LastModified``, and that comes from finishing last. Sorting by path
     puts the periods in order, so the newest period goes up last.
     """
-    escritos = 0
-    for relativo, caminho in _artefactos(raiz_render, entrada):
-        key = _chave_s3(entrada, relativo)
-        url = f"{endpoint.rstrip('/')}/{bucket}/{key}"
-        _request(
-            url,
-            method="PUT",
-            data=caminho.read_bytes(),
-            content_type=_content_type(caminho),
-        )
-        escritos += 1
-    return escritos
+    def _put(relativo: str, caminho: Path) -> Callable[[], None]:
+        def _tarefa() -> None:
+            url = f"{endpoint.rstrip('/')}/{bucket}/{_chave_s3(entrada, relativo)}"
+            _request(
+                url,
+                method="PUT",
+                data=caminho.read_bytes(),
+                content_type=_content_type(caminho),
+            )
+
+        return _tarefa
+
+    tarefas = [_put(relativo, caminho) for relativo, caminho in _artefactos(raiz_render, entrada)]
+    return _paralelo(tarefas, ordenado=entrada.ordered)
 
 
 def _content_type(caminho: Path) -> str:
@@ -361,7 +384,6 @@ def deliver_azure_surface(
     ``insights-logs-*`` tree carries the ``resourceId=`` of the record, and
     the container name is the documented one. Nothing here rewrites it.
     """
-    written = 0
     base = raiz_render / entrada.render_dir
     if not base.is_dir():
         return 0
@@ -379,6 +401,20 @@ def deliver_azure_surface(
     # acrescentar nada.
     _cria_contentor(endpoint=endpoint, conta=conta, contentor=contentor)
 
+    def _put(nome: str, caminho: Path) -> Callable[[], None]:
+        def _tarefa() -> None:
+            _put_blob(
+                endpoint=endpoint,
+                conta=conta,
+                contentor=contentor,
+                nome=nome,
+                dados=caminho.read_bytes(),
+                content_type=_content_type(caminho),
+            )
+
+        return _tarefa
+
+    tarefas: list[Callable[[], None]] = []
     for caminho in sorted(origem.rglob("*"), key=lambda item: item.as_posix()):
         if not caminho.is_file():
             continue
@@ -387,16 +423,8 @@ def deliver_azure_surface(
         if primeiro in AUDIT_MATERIAL:
             continue
         nome = f"{prefixo}/{relativo}" if prefixo else relativo
-        _put_blob(
-            endpoint=endpoint,
-            conta=conta,
-            contentor=contentor,
-            nome=nome,
-            dados=caminho.read_bytes(),
-            content_type=_content_type(caminho),
-        )
-        written += 1
-    return written
+        tarefas.append(_put(nome, caminho))
+    return _paralelo(tarefas, ordenado=entrada.ordered)
 
 
 def _put_blob(

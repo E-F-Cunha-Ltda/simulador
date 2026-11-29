@@ -288,3 +288,98 @@ def test_a_reexecucao_no_s3_nao_duplica(
     surfaces_delivery.deliver_aws_surface(entrada, raiz, endpoint=endpoint, bucket="bucket")
 
     assert set(loja.guardados) == primeira
+
+
+# --------------------------------------------------------------------------
+# Block 4: the daily run skips the surfaces with no reader (opt-in)
+# --------------------------------------------------------------------------
+
+
+def _dia_gerado(tmp_path: Path) -> Path:
+    """``out/daily/2026-11-27/<run>/render`` around the minimal render tree."""
+    raiz = tmp_path / "daily" / "2026-11-27" / "run" / "render"
+    raiz.mkdir(parents=True)
+    _render_minimo(raiz)
+    return tmp_path / "daily"
+
+
+def test_a_entrega_diaria_nao_publica_as_superficies_sem_leitor(
+    servidor: tuple[str, type[_Servidor]],
+    tmp_path: Path,
+) -> None:
+    """VPC flow logs, Config snapshot and OCSF stay out of the daily S3 run."""
+    from datetime import date
+
+    from tools.synthetic_clouds.deliver import core
+
+    endpoint, loja = servidor
+    escritos = core.deliver_aws_surfaces(
+        date(2026, 11, 27), daily_root=_dia_gerado(tmp_path), endpoint=endpoint, bucket="b"
+    )
+    chaves = list(loja.guardados)
+    assert escritos == len(chaves)
+    assert not any("AWSLogs" in c or "security-hub-ocsf" in c for c in chaves)
+    assert any("cur2-full" in c for c in chaves)
+
+
+def test_include_opt_in_entrega_as_superficies_sem_leitor_pelas_mesmas_chaves(
+    servidor: tuple[str, type[_Servidor]],
+    tmp_path: Path,
+) -> None:
+    """Opt-in publishes the same keys the table always produced."""
+    from datetime import date
+
+    from tools.synthetic_clouds.deliver import core
+
+    endpoint, loja = servidor
+    core.deliver_aws_surfaces(
+        date(2026, 11, 27),
+        daily_root=_dia_gerado(tmp_path),
+        endpoint=endpoint,
+        bucket="b",
+        include_opt_in=True,
+    )
+    chaves = set(loja.guardados)
+    assert any(c.startswith("/b/vpc-flow-logs/AWSLogs/1/") for c in chaves)
+    assert any(c.startswith("/b/AWSLogs/1/Config/") for c in chaves)
+    assert any(c.endswith("security_hub_ocsf_findings.jsonl") for c in chaves)
+
+
+def test_a_entrega_paralela_escreve_as_mesmas_chaves_que_a_serial(
+    servidor: tuple[str, type[_Servidor]],
+    tmp_path: Path,
+) -> None:
+    """Parallel upload changes the wall time, never the keys or the bodies."""
+    endpoint, loja = servidor
+    raiz = tmp_path / "render"
+    pasta = raiz / "vpc_flow_logs" / "vpc-flow-logs" / "AWSLogs" / "1"
+    pasta.mkdir(parents=True)
+    for i in range(40):
+        (pasta / f"f{i:02d}.log.gz").write_bytes(f"corpo-{i}".encode())
+    entrada = surfaces.by_surface()["aws/vpc-flow-logs-s3"]
+    assert surfaces_delivery.deliver_aws_surface(entrada, raiz, endpoint=endpoint, bucket="b") == 40
+    esperado = {f"/b/vpc-flow-logs/AWSLogs/1/f{i:02d}.log.gz": f"corpo-{i}".encode() for i in range(40)}
+    assert loja.guardados == esperado
+    # a segunda execucao sobrescreve as mesmas chaves (idempotente)
+    surfaces_delivery.deliver_aws_surface(entrada, raiz, endpoint=endpoint, bucket="b")
+    assert loja.guardados == esperado
+
+
+def test_o_export_com_ordem_de_modificacao_continua_serial() -> None:
+    """The BCM reader takes the newest LastModified: those exports go up in order."""
+    tabela = surfaces.by_surface()
+    for superficie in ("aws/bcm-data-exports-focus12", "aws/bcm-data-exports-cur2", "aws/cur-legacy"):
+        assert tabela[superficie].ordered, superficie
+
+
+def test_cada_superficie_sob_demanda_esta_na_tabela_e_fora_dos_publicados() -> None:
+    from tools.synthetic_clouds.deliver import core
+
+    assert set(core.OPT_IN_SURFACES) == {
+        "aws/vpc-flow-logs-s3",
+        "aws/aws-config-snapshot-s3",
+        "aws/security-hub-ocsf-export",
+        "azure/nsg-flow-logs-v2",
+        "azure/vnet-flow-logs",
+    }
+    assert not set(core.OPT_IN_SURFACES) & set(core.PUBLISHED_SURFACES)

@@ -63,6 +63,15 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="daily output root (default: the package's out/daily)",
     )
+    parser.add_argument(
+        "--include-opt-in",
+        action="store_true",
+        default=os.environ.get("DELIVERY_INCLUDE_OPT_IN", "") == "1",
+        help=(
+            "also deliver the surfaces with no CloudPilot reader (VPC/NSG/VNet flow logs, "
+            "Config snapshot, OCSF export), which the daily run skips"
+        ),
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -82,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         day,
         daily_root=daily_root,
         targets=targets,
+        include_opt_in=args.include_opt_in,
         **_aws_settings(),
         gcp_endpoint=os.environ.get("DELIVERY_GCP_ENDPOINT", "http://localhost:9050"),
         gcp_project=os.environ.get("DELIVERY_GCP_PROJECT", "synthetic"),

@@ -436,6 +436,16 @@ def _delivery_unit(surface: str, provider: str, destino: Any) -> Unit:
             actual={"path": destino.path, "detail": "bloqueada pela documentacao: nao ha artefato"},
             steps=[_step("delivery", OUTCOME_SKIPPED, "bloqueada pela documentacao")],
         )
+    if destino.opt_in:
+        return _unit(
+            surface,
+            provider,
+            KIND_DELIVERY,
+            OUTCOME_SKIPPED,
+            expected="o consumidor alcanca a superficie",
+            actual={"path": destino.path, "store": destino.store, "opt_in": True},
+            steps=[_step("delivery", OUTCOME_SKIPPED, "sob demanda: sem leitor, fora da entrega diaria")],
+        )
     if destino.published:
         return _unit(
             surface,
