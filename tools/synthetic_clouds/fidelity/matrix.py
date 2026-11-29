@@ -64,6 +64,13 @@ SURFACES: tuple[SurfaceCoverage, ...] = (
         "Export nativo da AWS (CUR 2.0) com as 131 colunas documentadas.",
     ),
     SurfaceCoverage(
+        "aws/cur-legacy",
+        STATUS_IMPLEMENTED,
+        "cur_legacy_aws",
+        "CUR legado (dialeto lineItem/..., CSV gzip, versionamento por assemblyId): as colunas "
+        "que o modelo sustenta; o que ele nao tem fica fora e listado no renderer.",
+    ),
+    SurfaceCoverage(
         "aws/vpc-flow-logs-s3",
         STATUS_IMPLEMENTED,
         "vpc_flow_logs",

@@ -34,7 +34,8 @@ _DISK_VERSIONS: frozenset[str] = frozenset({"2025-01-02"})
 async def virtual_machines(request: Request, scope: str = "") -> dict[str, Any]:
     """Return ``virtualMachines.list_all`` rows for the scope (``{value:[...]}``)."""
     require_api_version(request, _VIRTUAL_MACHINE_VERSIONS)
-    return value_page(request, project_virtual_machines(get_estate(request)))
+    status_only = request.query_params.get("statusOnly", "").lower() == "true"
+    return value_page(request, project_virtual_machines(get_estate(request), status_only=status_only))
 
 
 @router.get("/{scope:path}/providers/Microsoft.Compute/disks")

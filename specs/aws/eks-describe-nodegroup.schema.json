@@ -73,6 +73,51 @@
           "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
           "status": "verified",
           "scope": "nodegroup"
+        },
+        {
+          "name": "subnets",
+          "type": "array of strings",
+          "required": false,
+          "description": "As sub-redes especificadas para o Auto Scaling group associado ao node group.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
+        },
+        {
+          "name": "scalingConfig",
+          "type": "object",
+          "required": false,
+          "description": "A configuracao de escala do node group: minSize, maxSize e desiredSize. O artefato carrega as tres chaves, iguais ao numero de instancias EC2 da conta e regiao do cluster (o estado nao modela autoscaling: o grupo tem tamanho fixo).",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
+        },
+        {
+          "name": "instanceTypes",
+          "type": "array",
+          "required": false,
+          "description": "Os tipos de instancia do node group, os tipos distintos das instancias EC2 da conta e regiao do cluster.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
+        },
+        {
+          "name": "capacityType",
+          "type": "string",
+          "required": false,
+          "description": "O tipo de capacidade do node group (ON_DEMAND | SPOT | CAPACITY_BLOCK). O estado nao modela precos Spot: ON_DEMAND.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
+        },
+        {
+          "name": "nodeRole",
+          "type": "string",
+          "required": false,
+          "description": "O ARN da role IAM do node group, derivado do id do cluster do mesmo modo que o roleArn do cluster.",
+          "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html",
+          "status": "verified",
+          "scope": "nodegroup"
         }
       ]
     }
@@ -80,113 +125,88 @@
   "unverified": [
     {
       "field": "amiType",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "capacityType",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O estado guarda o id da imagem de cada instancia, nao a familia AMI do node group; o enum AmiType (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) nao e deduzivel do id.",
+      "reason_en": "The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id."
     },
     {
       "field": "createdAt",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "diskSize",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "Cada instancia EC2 do estado tem o proprio tamanho de volume raiz (32/64/128/256 GiB, por instancia); o node group tem UM diskSize e escolher um dos valores seria inventar a configuracao do grupo.",
+      "reason_en": "Each EC2 instance of the estate has its own root volume size (32/64/128/256 GiB, per instance); the node group has ONE diskSize and picking one of the values would invent the group configuration."
     },
     {
       "field": "health",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "instanceTypes",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "labels",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "launchTemplate",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "modifiedAt",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "nodegroupArn",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "nodeRepairConfig",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "nodeRole",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "releaseVersion",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "remoteAccess",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "resources",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "scalingConfig",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
-    },
-    {
-      "field": "subnets",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "tags",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "taints",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "updateConfig",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "version",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     },
     {
       "field": "warmPoolConfig",
-      "reason": "O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
-      "reason_en": "The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312)."
+      "reason": "O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312).",
+      "reason_en": "The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312)."
     }
   ]
 }

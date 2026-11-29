@@ -23,27 +23,63 @@ from tools.synthetic_clouds.model.native import NativeRecommendation
 from azure_sim.projections import arm, scope
 
 
+#: ``properties.category`` value for every native recommendation (see ``_recommendation_row``).
+ADVISOR_CATEGORY_COST = "Cost"
+#: ``ResourceRecommendationBase.type`` -- the ARM type of an Advisor recommendation.
+ADVISOR_RECOMMENDATION_TYPE = "Microsoft.Advisor/recommendations"
+
+
 def _recommendation_row(estate: CanonicalEstate, rec: NativeRecommendation) -> dict[str, object]:
     """Project one native recommendation into an Advisor row.
 
-    ``properties`` is EMPTY, and stays empty: ``NativeRecommendation.detail_json`` is a
-    FinOps-side marker bag (``synthetic`` + ``kind``, ``generate/estate_builder.py:504``)
-    whose keys the official Advisor shape does not define, so spreading it wrote a
-    ``synthetic`` key into every recommendation. The estate models no Advisor property
-    (``impact``/``shortDescription``/``resourceMetadata``/...), and absence is absence.
+    ``properties`` carries only the members the estate can back, each read off the official
+    ``ResourceRecommendationBase`` (consulted 2026-11-28,
+    https://learn.microsoft.com/en-us/rest/api/advisor/recommendations/list?view=rest-advisor-2023-01-01):
+
+    * ``category`` -- ``Cost``: the estate's native recommendations (``rightsize``, ``idle``,
+      ``sku_change``) are the cost-optimisation kinds the FinOps side turns into
+      opportunities, which is what Advisor's ``Cost`` category is;
+    * ``impactedField`` -- "the resource type identified by Advisor": the ARM type of the
+      recommended resource (``arm.ARM_TYPES``), the same string its own row publishes as
+      ``type``;
+    * ``impactedValue`` -- "the resource identified by Advisor": the resource's name;
+    * ``resourceMetadata.resourceId`` -- "Azure resource Id of the assessed resource": the
+      ARM id every other surface publishes for it.
+
+    ``impact``, ``shortDescription``, ``risk``, ``lastUpdated``, ``recommendationTypeId`` and
+    the rest stay out: Advisor writes them per recommendation type, and the estate carries no
+    Advisor text, severity or timestamp -- a sentence or a ``High`` would be invented. A
+    resource whose type has no ARM path (``public_ip``, ``log_analytics``, ``openai``) gets
+    ``category`` only, so the consumer (which titles an item by ``shortDescription.problem`` or
+    ``impactedField``) skips it rather than reading a title the estate never said.
+
+    ``NativeRecommendation.detail_json`` is NOT spread into ``properties``: it is a FinOps-side
+    marker bag (``synthetic`` + ``kind``, ``generate/estate_builder.py``) whose keys the
+    official Advisor shape does not define.
 
     ``recommendationModel`` is likewise blank: the estate's value for it is
     ``markers.RECOMMENDATION_MODEL`` (``synthetic.seed.v1``), the generator's own model
     tag rather than anything an Advisor row carries. The key stays so the row keeps the
     shape its consumers and tests describe.
     """
-    # TODO-verificar §11.10: official Advisor row key names/casing.
+    resource = scope.resource_index(estate).get(rec.resource_uuid)
+    arm_id = arm.resource_id_of_uuid(estate, rec.resource_uuid)
+    properties: dict[str, object] = {"category": ADVISOR_CATEGORY_COST}
+    if resource is not None and arm_id is not None:
+        properties["impactedField"] = arm.ARM_TYPES[resource.resource_type]
+        properties["impactedValue"] = resource.resource_name
+        properties["resourceMetadata"] = {"resourceId": arm_id}
+    # The flat members (``resourceId``/``category``/``recommendationModel``) predate the
+    # official ``properties`` and are kept for the readers that already use them; ``name`` and
+    # ``type`` are the two top-level members ``ResourceRecommendationBase`` documents.
     return {
         "id": rec.recommendation_id,
-        "resourceId": arm.resource_id_of_uuid(estate, rec.resource_uuid) or rec.resource_uuid,
+        "name": rec.recommendation_id,
+        "type": ADVISOR_RECOMMENDATION_TYPE,
+        "resourceId": arm_id or rec.resource_uuid,
         "category": rec.kind,
         "recommendationModel": "",
-        "properties": {},
+        "properties": properties,
     }
 
 

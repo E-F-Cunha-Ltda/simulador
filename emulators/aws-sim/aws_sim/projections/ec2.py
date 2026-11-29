@@ -36,9 +36,14 @@ topology, no attachment and no rule. So:
   identity: a random or clock-derived choice would make two calls about the same resource
   disagree, and FinOps correlates those answers across a scan.
 * A field that asserts a **relation to a resource the estate does not link** is omitted:
-  ``VpcId``/``SubnetId`` on an instance, ``Attachments`` on a volume, ``VpcId`` on a
-  security group, ``SubnetId``/``NatGatewayAddresses`` on a NAT gateway, ``AssociationId``
-  and ``InstanceId`` on an address. Each would be an invented attachment.
+  ``AllocationId``/``PublicIp`` of a NAT gateway address,
+  ``AssociationId`` and ``InstanceId`` on an address. Each would be an invented attachment.
+* A relation the estate DOES carry is emitted, from the relation and not from a hash:
+  ``VpcId``/``SubnetId`` on an instance and a NAT gateway come from the network segment of
+  the resource's own network interface (``scope.segment_by_resource``), and ``VpcId`` and
+  ``Description`` on a security group from the estate's ``AwsSecurityGroup``. A NAT
+  gateway's ``NatGatewayAddresses`` carries the ``NetworkInterfaceId`` and ``PrivateIp`` of
+  that same interface.
 * ``IpPermissions``/``IpPermissionsEgress`` are omitted for that reason and one more: the
   estate models no rule, so the emulator cannot report an open port, and an **empty** ingress
   list would instead assert that the group has none. Omitting leaves the rules absent, which
@@ -65,10 +70,10 @@ Three consequences of the model, stated because a reader will meet them:
   account would have produced, even though one endpoint serves every account. The ARN
   remains the value that carries the account as well, and :mod:`aws_sim.arns` builds it from
   that same id.
-* Every volume reports ``State: available`` and no ``Attachments``. The two agree, and that
-  is the honest reading of an estate that links a volume to nothing — so a caller hunting
-  unattached volumes sees them all. That is a property of the estate, not a claim this
-  projection makes.
+* A volume carries ``Attachments`` from the estate's ``DiskProfile`` (``model/attachment.py``): the
+  instance of the SAME account and region (the estate places volumes WITH instances, since EBS
+  only attaches inside an Availability Zone). Attached = ``in-use`` + one attachment; a profile
+  with no instance = ``available``, which IS the claim that the volume is idle.
 * ``DescribeRouteTables`` answers nothing at all: the estate has no route-table resource,
   and a route table invented to point at a NAT gateway would hand
   ``_collect_nat_gateway`` a fabricated dependency graph to report as fact.
@@ -80,7 +85,9 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
+from tools.synthetic_clouds.model.attachment import DiskProfile
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.model.network import AwsSecurityGroup, NetworkInterface, NetworkSegment
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
@@ -112,6 +119,10 @@ CONNECTIVITY_TYPES: tuple[str, ...] = ("public", "private")
 #: EC2's own state vocabulary. The estate is a running baseline, so these are the "live"
 #: members of each set: a resource the estate bills for exists, and that is all it says.
 VOLUME_STATE = "available"
+#: ``VolumeState`` of a volume with an attachment, and ``VolumeAttachmentState`` of that attachment
+#: (the enums of the DescribeVolumes reference).
+VOLUME_IN_USE_STATE = "in-use"
+VOLUME_ATTACHMENT_STATE = "attached"
 VPC_STATE = "available"
 NAT_GATEWAY_STATE = "available"
 INSTANCE_TENANCY = "default"
@@ -231,7 +242,9 @@ def _public_ip(key: str) -> str:
     return f"{ADDRESS_POOL}.{_bucket(f'{key}:public-ip', 254) + 1}"
 
 
-def _instance(resource: Resource, launched: datetime | None) -> dict[str, Any]:
+def _instance(
+    resource: Resource, launched: datetime | None, segment: NetworkSegment | None = None
+) -> dict[str, Any]:
     """One ``Instances`` entry for an estate EC2 instance.
 
     The member is ``State`` and not ``InstanceState``: the model names the member ``State``
@@ -247,6 +260,9 @@ def _instance(resource: Resource, launched: datetime | None) -> dict[str, Any]:
         "PrivateIpAddress": _private_ip(resource.identity.uuid),
         "Tags": _tag_set(resource),
     }
+    if segment is not None:
+        row["VpcId"] = segment.segment_id
+        row["SubnetId"] = segment.subnet_id
     if launched is not None:
         row["LaunchTime"] = launched
     return row
@@ -261,17 +277,43 @@ def _reservation(resource: Resource, instance: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def _volume(resource: Resource, created: datetime | None) -> dict[str, Any]:
-    """One ``Volumes`` entry for an estate EBS volume."""
+def _volume(
+    resource: Resource,
+    created: datetime | None,
+    profile: DiskProfile | None = None,
+    instance: Resource | None = None,
+) -> dict[str, Any]:
+    """One ``Volumes`` entry for an estate EBS volume.
+
+    With a ``DiskProfile`` the size is the estate's and the attachment is its relation: an
+    attached volume is ``in-use`` and carries ``Attachments[]`` (``InstanceId``, ``State``,
+    ``VolumeId``, the members the API reference documents), an unattached one is ``available``
+    with no attachment. Without a profile the volume keeps the catalog size and ``available``
+    and says nothing about attachment. ``Device`` and ``AttachTime`` stay out: the estate has
+    neither.
+    """
+    volume_id = ids.resource_id(resource)
+    size = VOLUME_SIZES_GB[_bucket(f"{resource.identity.uuid}:size", len(VOLUME_SIZES_GB))]
+    if profile is not None and profile.size_gb is not None:
+        size = profile.size_gb
     row: dict[str, Any] = {
-        "VolumeId": ids.resource_id(resource),
+        "VolumeId": volume_id,
         "VolumeType": VOLUME_TYPES_BY_SKU[resource.sku_id],
-        "Size": VOLUME_SIZES_GB[_bucket(f"{resource.identity.uuid}:size", len(VOLUME_SIZES_GB))],
+        "Size": size,
         "State": VOLUME_STATE,
         "AvailabilityZone": _availability_zone(resource),
         "Encrypted": True,
         "Tags": _tag_set(resource),
     }
+    if instance is not None:
+        row["State"] = VOLUME_IN_USE_STATE
+        row["Attachments"] = [
+            {
+                "InstanceId": ids.resource_id(instance),
+                "State": VOLUME_ATTACHMENT_STATE,
+                "VolumeId": volume_id,
+            }
+        ]
     if created is not None:
         row["CreateTime"] = created
     return row
@@ -290,7 +332,7 @@ def _vpc(resource: Resource) -> dict[str, Any]:
     }
 
 
-def _security_group(resource: Resource) -> dict[str, Any]:
+def _security_group(resource: Resource, group: AwsSecurityGroup | None = None) -> dict[str, Any]:
     """One ``SecurityGroups`` entry for an estate security group.
 
     ``GroupId`` is the derived AWS id and ``GroupName`` the estate's own name, because those
@@ -298,16 +340,25 @@ def _security_group(resource: Resource) -> dict[str, Any]:
     group is selected by either (see :func:`_kept`), so a caller holding one of them still
     reaches the row.
     """
-    return {
+    row: dict[str, Any] = {
         "GroupId": ids.resource_id(resource),
-        "GroupName": resource.resource_name,
+        "GroupName": resource.resource_name if group is None else group.group_name,
         "SecurityGroupArn": arns.resource_arn(resource),
         "OwnerId": resource.parent_scope_id,
         "Tags": _tag_set(resource),
     }
+    if group is not None:
+        row["Description"] = group.group_description
+        row["VpcId"] = group.vpc_id
+    return row
 
 
-def _nat_gateway(resource: Resource, created: datetime | None) -> dict[str, Any]:
+def _nat_gateway(
+    resource: Resource,
+    created: datetime | None,
+    segment: NetworkSegment | None = None,
+    interface: NetworkInterface | None = None,
+) -> dict[str, Any]:
     """One ``NatGateways`` entry for an estate NAT gateway."""
     row: dict[str, Any] = {
         "NatGatewayId": ids.resource_id(resource),
@@ -317,6 +368,13 @@ def _nat_gateway(resource: Resource, created: datetime | None) -> dict[str, Any]
         ],
         "Tags": _tag_set(resource),
     }
+    if segment is not None:
+        row["VpcId"] = segment.segment_id
+        row["SubnetId"] = segment.subnet_id
+    if interface is not None:
+        row["NatGatewayAddresses"] = [
+            {"NetworkInterfaceId": interface.interface_id, "PrivateIp": interface.private_ip}
+        ]
     if created is not None:
         row["CreateTime"] = created
     return row
@@ -344,9 +402,13 @@ def reservations(
     the instance, which the estate does vouch for.
     """
     launched = scope.first_charge(estate)
+    segments = scope.segment_by_resource(estate)
     selection = _selection(instance_ids)
     return tuple(
-        _reservation(resource, _instance(resource, launched.get(resource.identity.uuid)))
+        _reservation(
+            resource,
+            _instance(resource, launched.get(resource.identity.uuid), segments.get(resource.identity.uuid)),
+        )
         for resource in _of_type(estate, INSTANCE)
         if _kept(selection, ids.resource_id(resource))
     )
@@ -382,9 +444,21 @@ def volumes(
 ) -> tuple[dict[str, Any], ...]:
     """Every EBS volume the estate carries, ordered by volume id."""
     created = scope.first_charge(estate)
+    profiles = {profile.resource_uuid: profile for profile in estate.disk_profiles}
+    by_uuid = {resource.identity.uuid: resource for resource in estate.resources}
     selection = _selection(volume_ids)
+
+    def _instance_of(resource: Resource) -> Resource | None:
+        profile = profiles.get(resource.identity.uuid)
+        return None if profile is None or profile.instance_uuid is None else by_uuid[profile.instance_uuid]
+
     return tuple(
-        _volume(resource, created.get(resource.identity.uuid))
+        _volume(
+            resource,
+            created.get(resource.identity.uuid),
+            profiles.get(resource.identity.uuid),
+            _instance_of(resource),
+        )
         for resource in _of_type(estate, VOLUME)
         if _kept(selection, ids.resource_id(resource))
     )
@@ -412,11 +486,12 @@ def security_groups(
     scopes, an id is not — so the group a caller names is the one it gets.
     """
     selection = _selection(group_names)
-    return tuple(
-        _security_group(resource)
+    groups = {group.resource_uuid: group for group in estate.aws_security_groups}
+    rows = (
+        _security_group(resource, groups.get(resource.identity.uuid))
         for resource in _of_type(estate, SECURITY_GROUP)
-        if _kept(selection, ids.resource_id(resource), resource.resource_name)
     )
+    return tuple(row for row in rows if _kept(selection, row["GroupId"], row["GroupName"]))
 
 
 def nat_gateways(
@@ -425,9 +500,16 @@ def nat_gateways(
 ) -> tuple[dict[str, Any], ...]:
     """Every NAT gateway the estate carries, ordered by gateway id."""
     created = scope.first_charge(estate)
+    segments = scope.segment_by_resource(estate)
+    interfaces = {interface.resource_uuid: interface for interface in estate.network_interfaces}
     selection = _selection(nat_gateway_ids)
     return tuple(
-        _nat_gateway(resource, created.get(resource.identity.uuid))
+        _nat_gateway(
+            resource,
+            created.get(resource.identity.uuid),
+            segments.get(resource.identity.uuid),
+            interfaces.get(resource.identity.uuid),
+        )
         for resource in _of_type(estate, NAT_GATEWAY)
         if _kept(selection, ids.resource_id(resource))
     )

@@ -14,9 +14,10 @@ differently because that is what the two actually are:
 
 Deliberately omitted, each because the estate cannot back it:
 
-* ``resourcesVpcConfig`` carries the access flags only — no ``subnetIds`` (the estate
-  models no subnets) and no ``securityGroupIds`` (security groups are not attached to
-  anything in the model, so naming some would invent an attachment).
+* ``resourcesVpcConfig`` carries the access flags, the ``vpcId`` and the ``subnetIds`` of the
+  cluster's own network segment (``scope.segment_by_resource``) — and no
+  ``securityGroupIds`` (security groups are not attached to anything in the model, so naming
+  some would invent an attachment).
 * ``version`` is the Kubernetes version AWS ships by default rather than a hashed
   number: a version no cluster ever ran would be worse than a constant.
 * ``createdAt`` is the resource's earliest billed day, and is omitted when the estate has
@@ -70,12 +71,14 @@ from typing import Any
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
+from tools.synthetic_clouds.render import _aws_read_api as read_api
+
 from aws_sim import arns, ids, scope
 
 RESOURCE_TYPE = "eks_cluster"
 
 STATUS_ACTIVE = "ACTIVE"
-KUBERNETES_VERSION = "1.30"
+KUBERNETES_VERSION = read_api.EKS_KUBERNETES_VERSION
 
 #: The managed add-ons AWS installs on every cluster.
 DEFAULT_ADDONS: tuple[str, ...] = ("vpc-cni", "kube-proxy", "coredns")
@@ -222,6 +225,10 @@ def cluster_document(estate: CanonicalEstate, cluster: Resource) -> dict[str, An
         "status": STATUS_ACTIVE,
         "tags": {key: value for key, value in cluster.tags},
     }
+    segment = scope.segment_by_resource(estate).get(uuid)
+    if segment is not None:
+        document["resourcesVpcConfig"]["vpcId"] = segment.segment_id
+        document["resourcesVpcConfig"]["subnetIds"] = [segment.subnet_id]
     created = scope.first_charge(estate).get(uuid)
     if created is not None:
         document["createdAt"] = _epoch(created)

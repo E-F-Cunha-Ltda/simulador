@@ -6,12 +6,12 @@ Registry **derived from the specifications** — the normative source of this re
 
 **Nothing here is new.** Every line is an `unverified` that was already written in the spec, with the reason the author recorded. What this document adds is the **consolidation** and the **count** — and that is why it is generated rather than hand-written: a second list would keep two truths about the same subject.
 
-**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 372 items in **58** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
+**A reading correction worth recording:** `spec.unverified` exposes only the **names**. The reasons live in `unverified_fields` (a name that does not belong to the contract) and `unverified_topics` (a topic that exists in the contract and whose proof is missing), and both have to be read: together they give 372 items in **59** surfaces. A registry that read only the list of names would give a third of the problem and no reason at all — which is half the value for whoever closes the gap. The numbers are computed, not written: a fixed total ages in silence as soon as a gap is closed by evidence.
 
 ## Numbers (at the revision in which it was generated)
 
-* **372 unproven items** in **58 of 58 surfaces** (that is: **no** surface is without a declared gap).
-* By provider: **aws** 147, **azure** 97, **gcp** 128.
+* **372 unproven items** in **59 of 59 surfaces** (that is: **no** surface is without a declared gap).
+* By provider: **aws** 149, **azure** 97, **gcp** 126.
 * By type: **field** = the name does not belong to the contract; **topic** = the name exists and the proof that the value is canonical is missing.
 
 **How to read each item.** A spec declares two kinds of unproven item, and the difference matters:
@@ -790,19 +790,19 @@ Spec: [`specs/aws/eks-describe-addon.schema.json`]](../specs/aws/eks-describe-ad
 
 | kind | item | declared reason |
 |---|---|---|
-| field | `addonArn` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `addonArn` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
 | field | `addonVersion` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `configurationValues` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `createdAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `health` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `marketplaceInformation` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `modifiedAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `namespaceConfig` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `owner` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `podIdentityAssociations` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `publisher` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `serviceAccountRoleArn` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
-| field | `tags` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster; version, role and the other attributes have no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `configurationValues` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `createdAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `health` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `marketplaceInformation` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `modifiedAt` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `namespaceConfig` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `owner` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `podIdentityAssociations` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `publisher` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
+| field | `serviceAccountRoleArn` | The estate binds no IAM role to an add-on service account (the model has no IRSA or Pod Identity): absent is the documented statement of 'no role bound', and the consumer's empty default agrees with it. No ARN is emitted that no estate role backs. |
+| field | `tags` | The canonical model has no add-ons: the simulator only asserts the three managed add-ons AWS installs on every cluster and the version the documentation publishes for the cluster's Kubernetes version; this member has no source, and the consumer defaults to empty when absent (resources.py:330-338). |
 
 ## `aws/eks-describe-nodegroup` — 22 item(ns)
 
@@ -812,28 +812,28 @@ Spec: [`specs/aws/eks-describe-nodegroup.schema.json`]](../specs/aws/eks-describ
 
 | kind | item | declared reason |
 |---|---|---|
-| field | `amiType` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `amiType` | The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id. |
 | field | `capacityType` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `createdAt` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `diskSize` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `health` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `createdAt` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `diskSize` | Each EC2 instance of the estate has its own root volume size (32/64/128/256 GiB, per instance); the node group has ONE diskSize and picking one of the values would invent the group configuration. |
+| field | `health` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
 | field | `instanceTypes` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `labels` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `launchTemplate` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `modifiedAt` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `nodegroupArn` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `nodeRepairConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `labels` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `launchTemplate` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `modifiedAt` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `nodegroupArn` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `nodeRepairConfig` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
 | field | `nodeRole` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `releaseVersion` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `remoteAccess` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `resources` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `releaseVersion` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `remoteAccess` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `resources` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
 | field | `scalingConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
 | field | `subnets` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `tags` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `taints` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `updateConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `version` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
-| field | `warmPoolConfig` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
+| field | `tags` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `taints` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `updateConfig` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `version` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
+| field | `warmPoolConfig` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
 
 ## `aws/iam-get-login-profile` — 3 item(ns)
 
@@ -929,7 +929,7 @@ Spec: [`specs/gcp/compute-disks-aggregated-list.schema.json`]](../specs/gcp/comp
 | field | `Disk.creationTimestamp` | The estate asserts no disk creation instant. |
 | topic | `membros restantes de DiskAggregatedList e Disk` | warning, unreachables, selfLink, the envelope id and the other Disk members (architecture, IOPS, encryption, snapshots...) have no source in the estate. |
 
-## `gcp/sqladmin-instances-list` — 4 item(ns)
+## `gcp/sqladmin-instances-list` — 6 item(ns)
 
 
 Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-instances-list.schema.json)
@@ -941,3 +941,23 @@ Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-i
 | field | `DatabaseInstance.settings` | settings.tier is read by CloudPilot; the estate SKU (gcp-sql-db-n1-2) is not a published tier and mapping it would be invention. |
 | field | `DatabaseInstance.selfLink` | The estate does not mint Google resource URLs; the consumer falls back to name when absent. |
 | topic | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime and the rest have no source in the estate. |
+| field | `DatabaseInstance.settings (membros alem de tier)` | Only settings.tier has a source (SqlInstanceProfile); activationPolicy, availabilityType, dataDiskSizeGb, ipConfiguration, backupConfiguration and the other Settings members have no source in the estate. |
+| field | `DatabaseInstance.databaseVersion (conjunto de valores)` | The estate picks among MYSQL_5_7, MYSQL_8_0 and MYSQL_8_4, SqlDatabaseVersion enum values read from the page on 2026-11-28; the page does not say which version a real instance runs, and the other enum values (PostgreSQL, SQL Server) were not transcribed. |
+
+## `aws/cur-legacy` — 9 item(ns)
+
+
+Spec: [`specs/aws/cur-legacy.schema.json`]](../specs/aws/cur-legacy.schema.json)
+
+
+| kind | item | declared reason |
+|---|---|---|
+| topic | `Semantic data type of each column (decimal, timestamp, integer)` | The legacy CUR data dictionary publishes no per-column type; only descriptions and, for four dates, the format. |
+| topic | `Parquet (Athena integration) column types and schema` | The Parquet delivery is mentioned, but the column types come from the create-table.sql delivered with the report and are not published in the documentation. |
+| topic | `<report-name>-Manifest.json key names, order and nesting (legacy CUR)` | The documentation describes the manifest contents in prose (columns, file list, period) and publishes no keys or example. |
+| topic | `CSV header row, delimiter, quoting and character encoding` | The page only says the format is csv; it states no header row, delimiter, quoting or encoding. |
+| topic | `Format of <assemblyId>` | The page says 'An ID that AWS creates each time that the report is updated' and publishes no format. |
+| topic | `File-number zero padding in <report-name>-<file-number>.csv.<zip|gz>` | The page shows <1>, <2>, <3> as an example and states no zero padding. |
+| topic | `savingsPlan/SavingsPlanArn on line items other than SavingsPlanUpfrontFee` | The page limits the column's 'Line items applicable' to SavingsPlanUpfrontFee; the model has no such line. |
+| topic | `savingsPlan/StartTime and savingsPlan/EndTime value format` | The page publishes no format or sample for the two columns (reservation/StartTime publishes 2018-07-29T02:56:10.000Z). |
+| topic | `Value format of lineItem/UnblendedCost, UnblendedRate, UsageAmount` | The pages publish no decimal places or notation; values use the same 6-place formatting the project's other AWS exports use. |

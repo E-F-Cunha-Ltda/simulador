@@ -219,3 +219,23 @@ def test_every_container_path_requires_a_bearer(client: TestClient, path: str) -
     resp = client.get(path)
     assert resp.status_code == 401
     assert resp.json()["error"]["status"] == "UNAUTHENTICATED"
+
+
+def test_get_cluster_returns_the_row_the_list_publishes(client: TestClient) -> None:
+    """Block 3: ``clusters.get`` is the list row of that cluster; an unknown name is NOT_FOUND."""
+    project = client.get("/v1/projects", headers=_AUTH).json()["projects"][0]["projectId"]
+    listed = _list(client, project)["clusters"]
+    assert listed
+    one = listed[0]
+    got = client.get(
+        f"/container/v1/projects/{project}/locations/{one['location']}/clusters/{one['name']}", headers=_AUTH
+    )
+    assert got.status_code == 200, got.text
+    assert got.json() == one
+    assert "nodePools" not in got.json(), "the estate models no node pool"
+    missing = client.get(
+        f"/container/v1/projects/{project}/locations/{one['location']}/clusters/nope", headers=_AUTH
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["status"] == "NOT_FOUND"
+    assert client.get(f"/container/v1/projects/{project}/locations/-/clusters/{one['name']}").status_code in (401, 403)

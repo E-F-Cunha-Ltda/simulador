@@ -217,13 +217,26 @@ def test_describe_volumes_addresses_and_nat_gateways_derive_from_the_estate(api_
     volumes = _parse(client, "DescribeVolumes")["Volumes"]
     expected_volumes = _estate(app, "ebs_volume")
     assert [row["VolumeId"] for row in volumes] == [ids.resource_id(r) for r in expected_volumes]
-    for row in volumes:
+    profiles = {p.resource_uuid: p for p in app.state.estate.disk_profiles}
+    states = set()
+    for row, resource in zip(volumes, expected_volumes, strict=True):
         assert row["VolumeType"] == "gp3", "read out of the SKU"
-        assert row["Size"] > 0
-        assert row["State"] == "available"
+        assert row["Size"] == profiles[resource.identity.uuid].size_gb
         assert row["Encrypted"] is True
-        assert "Attachments" not in row, "the estate links a volume to nothing"
         assert isinstance(row["CreateTime"], datetime)
+        instance_uuid = profiles[resource.identity.uuid].instance_uuid
+        if instance_uuid is None:
+            assert row["State"] == "available"
+            assert "Attachments" not in row, "a profile with no instance IS the idle claim"
+        else:
+            instance = next(r for r in _estate(app, "ec2_instance") if r.identity.uuid == instance_uuid)
+            assert row["State"] == "in-use"
+            assert row["Attachments"] == [
+                {"InstanceId": ids.resource_id(instance), "State": "attached", "VolumeId": row["VolumeId"]}
+            ]
+            assert (instance.parent_scope_id, instance.region_id) == (resource.parent_scope_id, resource.region_id)
+        states.add(row["State"])
+    assert states == {"available", "in-use"}, "both states are exercised"
 
     # ``DescribeVolumes`` with ``VolumeIds`` is how the waste executor asks about one volume.
     named = ids.resource_id(expected_volumes[0])
@@ -242,10 +255,21 @@ def test_describe_volumes_addresses_and_nat_gateways_derive_from_the_estate(api_
     gateways = _parse(client, "DescribeNatGateways")["NatGateways"]
     expected_gateways = _estate(app, "nat_gateway")
     assert [row["NatGatewayId"] for row in gateways] == [ids.resource_id(r) for r in expected_gateways]
-    for row in gateways:
+    estate = app.state.estate
+    interfaces = {i.resource_uuid: i for i in estate.network_interfaces}
+    segments = {s.segment_uuid: s for s in estate.network_segments}
+    for row, resource in zip(gateways, expected_gateways, strict=True):
         assert row["State"] == "available"
         assert row["ConnectivityType"] in {"public", "private"}
-        assert "SubnetId" not in row
+        # The VPC and subnet are the network segment of the gateway's OWN interface (the
+        # estate's relation), and the address is that interface: the public half has no source.
+        interface = interfaces[resource.identity.uuid]
+        segment = segments[interface.segment_uuid]
+        assert row["VpcId"] == segment.segment_id
+        assert row["SubnetId"] == segment.subnet_id
+        assert row["NatGatewayAddresses"] == [
+            {"NetworkInterfaceId": interface.interface_id, "PrivateIp": interface.private_ip}
+        ]
 
 
 def test_describe_vpcs_and_security_groups_derive_from_the_estate(api_client) -> None:
@@ -265,9 +289,14 @@ def test_describe_vpcs_and_security_groups_derive_from_the_estate(api_client) ->
 
     groups = _parse(client, "DescribeSecurityGroups")["SecurityGroups"]
     expected_groups = _estate(app, "security_group")
+    estate_groups = app.state.estate.aws_security_groups
     assert [row["GroupId"] for row in groups] == [ids.resource_id(r) for r in expected_groups]
     for row, resource in zip(groups, expected_groups, strict=True):
-        assert row["GroupName"] == resource.resource_name, "the name stays the estate's display name"
+        model = next(g for g in estate_groups if g.resource_uuid == resource.identity.uuid)
+        assert row["GroupName"] == model.group_name, "the name is the one the export surface publishes"
+        assert row["Description"] == model.group_description
+        assert row["VpcId"] == model.vpc_id
+        assert row["VpcId"].startswith("vpc-")
         assert row["GroupId"] != row["GroupName"], "the id is the derived one, not the reused name"
         assert row["SecurityGroupArn"].startswith("arn:aws:ec2:")
         assert row["SecurityGroupArn"].endswith(f"security-group/{row['GroupId']}")
@@ -278,7 +307,8 @@ def test_describe_vpcs_and_security_groups_derive_from_the_estate(api_client) ->
     # also where the derived element name is proved.
     group = expected_groups[0]
     wanted = [ids.resource_id(group)]
-    by_name = _parse(client, "DescribeSecurityGroups", GroupNames=[group.resource_name])["SecurityGroups"]
+    group_name = next(g.group_name for g in estate_groups if g.resource_uuid == group.identity.uuid)
+    by_name = _parse(client, "DescribeSecurityGroups", GroupNames=[group_name])["SecurityGroups"]
     by_id = _parse(client, "DescribeSecurityGroups", GroupIds=[wanted[0]])["SecurityGroups"]
     assert [row["GroupId"] for row in by_name] == wanted
     assert [row["GroupId"] for row in by_id] == wanted

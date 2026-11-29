@@ -234,3 +234,16 @@ def test_as_tres_superficies_cujas_rotas_foram_emuuladas_estao_ao_viva() -> None
         assert consumidor.verdict != destinations.CONSUMER_NOT_EMULATED, (
             f"{superficie}: a rota ja existe -- 'ainda nao emulado' ja nao e' o veredito"
         )
+
+
+def test_superficie_sob_demanda_nao_e_publicada_nem_lacuna() -> None:
+    """Opt-in is a third state: not in the daily run, not a delivery gap."""
+    from tools.synthetic_clouds.deliver import core
+
+    destinos = {item.surface: item for item in destinations.load_destinations()}
+    for superficie in core.OPT_IN_SURFACES:
+        item = destinos[superficie]
+        assert item.opt_in
+        assert not item.published
+        assert not item.is_gap
+    assert not destinations.gaps(tuple(destinos.values()))

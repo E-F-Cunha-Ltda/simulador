@@ -325,6 +325,7 @@ def _run_destinations(argv: list[str]) -> int:
 
     print(
         f"\nsuperficies={len(destinos)}  publicadas={sum(1 for d in destinos if d.published)}  "
+        f"sob_demanda={sum(1 for d in destinos if d.opt_in)}  "
         f"rotas_ao_viva={sum(1 for d in destinos if d.path == destinations.PATH_LIVE_API)}  "
         f"lacunas_de_entrega={len(lacunas)}  fora_da_pilha={len(fora)}"
     )

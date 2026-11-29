@@ -2,6 +2,13 @@
 
 ``GET /v3/{name=projects/*}/timeSeries`` -- metric series for GCP resources from
 the estate. TODO-verificar #7: official response envelope.
+
+``GET /v3/{name=projects/*}/alertPolicies`` (``projects.alertPolicies.list``, page consulted
+2026-11-29: https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.alertPolicies/list)
+-- Phase 2 / Block 3. The same fixture the gRPC ``AlertPolicyService/ListAlertPolicies`` serves
+(``monitoring_alert_policies.json``, rendered by ``specs/gcp/monitoring-alert-policies``): one
+policy DERIVED per series the estate reports, with an absence condition and no invented
+threshold. The fixture is the whole list, so ``pageSize`` only has to be in range.
 """
 
 from __future__ import annotations
@@ -27,3 +34,16 @@ async def list_time_series(
     validate_prefix(name, ("projects/",), "name")
     clamp_page_size(pageSize)
     return store(request).get("monitoring_time_series.json")
+
+
+@router.get("/v3/{name:path}/alertPolicies")
+async def list_alert_policies(
+    name: str,
+    request: Request,
+    pageSize: int | None = Query(default=None),  # noqa: N803 - GCP query param casing
+) -> dict[str, Any]:
+    """Cloud Monitoring ``projects.alertPolicies.list`` under ``projects/*``."""
+    require_bearer(request)
+    validate_prefix(name, ("projects/",), "name")
+    clamp_page_size(pageSize)
+    return store(request).get("monitoring_alert_policies.json")

@@ -128,21 +128,29 @@
           "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
           "status": "verified",
           "scope": "disk"
+        },
+        {
+          "name": "sizeGb",
+          "type": "string",
+          "required": false,
+          "description": "Tamanho do disco persistente em GB (int64 como string).",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
+        },
+        {
+          "name": "users",
+          "type": "array",
+          "required": false,
+          "description": "Links dos usuarios do disco (instancias anexadas), na forma projects/project/zones/zone/instances/instance.",
+          "source_url": "https://docs.cloud.google.com/compute/docs/reference/rest/v1/disks",
+          "status": "verified",
+          "scope": "disk"
         }
       ]
     }
   ],
   "unverified": [
-    {
-      "field": "Disk.sizeGb",
-      "reason": "Lido pelo CloudPilot (size_gb) mas o estado nao carrega a capacidade do disco; inventar um valor seria plausibilidade.",
-      "reason_en": "Read by CloudPilot (size_gb) but the estate carries no disk capacity; minting a value would be plausibility."
-    },
-    {
-      "field": "Disk.users",
-      "reason": "Lido pelo CloudPilot como o sinal de 'disco anexado?': o estado nao modela anexo disco-instancia; um valor (ou uma lista vazia afirmada) seria relacao inventada.",
-      "reason_en": "Read by CloudPilot as the 'is it attached?' signal: the estate models no disk-instance attachment; a value (or an asserted empty list) would be an invented relation."
-    },
     {
       "field": "Disk.selfLink",
       "reason": "O estado nao emite URL de recurso do Google; o consumidor cai em Disk.name quando ausente.",

@@ -86,6 +86,12 @@ def ctx(api_client: Any) -> Ctx:
 # --- request builders (one per row; the first useful answer the estate serves) ---------------
 
 
+def _attached_volumes(c: Ctx) -> dict[str, Any]:
+    """DescribeVolumes narrowed to the volumes the estate attaches (the consumer reads ``Attachments``)."""
+    volumes = c.call("ec2", "DescribeVolumes")["Volumes"]
+    return {"Volumes": [volume for volume in volumes if volume.get("Attachments")]}
+
+
 def _vpc_attribute(c: Ctx) -> dict[str, Any]:
     vpc = c.call("ec2", "DescribeVpcs")["Vpcs"][0]["VpcId"]
     return c.call("ec2", "DescribeVpcAttribute", VpcId=vpc, Attribute="enableDnsSupport")
@@ -125,6 +131,20 @@ def _s3_ok(operation: str) -> Any:
 def _elb_tags(c: Ctx) -> dict[str, Any]:
     arns = [lb["LoadBalancerArn"] for lb in c.call("elbv2", "DescribeLoadBalancers")["LoadBalancers"][:5]]
     return c.call("elbv2", "DescribeTags", ResourceArns=arns)
+
+
+def _target_health(c: Ctx) -> dict[str, Any]:
+    group = c.call("elbv2", "DescribeTargetGroups")["TargetGroups"][0]
+    return c.call("elbv2", "DescribeTargetHealth", TargetGroupArn=group["TargetGroupArn"])
+
+
+def _sso_accounts(c: Ctx) -> dict[str, Any]:
+    return c.client.get("/assignment/accounts").json()  # type: ignore[no-any-return]
+
+
+def _sso_roles(c: Ctx) -> dict[str, Any]:
+    account = c.client.get("/assignment/accounts").json()["accountList"][0]["accountId"]
+    return c.client.get("/assignment/roles", params={"account_id": account}).json()  # type: ignore[no-any-return]
 
 
 def _eks_account(c: Ctx) -> tuple[str, str]:
@@ -269,13 +289,13 @@ _AWS_COMMIT_MAPPER = "backend/app/services/providers/aws/commitment_mapper.py"  
 _INSTANCE = ("InstanceId", "InstanceType", "State", "LaunchTime")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-ec2-regions", "Regions", ("RegionName",)), lambda c: c.call("ec2", "DescribeRegions")),
-    (Contract("aws-ec2-instances", "Reservations", _INSTANCE, flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
+    (Contract("aws-ec2-instances", "Reservations", (*_INSTANCE, "VpcId", "SubnetId"), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
     (Contract("aws-ec2-vpcs", "Vpcs", ("VpcId", "CidrBlock", "IsDefault", "State")), lambda c: c.call("ec2", "DescribeVpcs")),
     (Contract("aws-ec2-vpc-attribute", "", ("VpcId", "EnableDnsSupport")), _vpc_attribute),
-    (Contract("aws-ec2-security-groups", "SecurityGroups", ("GroupId", "GroupName"), absent=("Description", "VpcId")), lambda c: c.call("ec2", "DescribeSecurityGroups")),
+    (Contract("aws-ec2-security-groups", "SecurityGroups", ("GroupId", "GroupName", "Description", "VpcId")), lambda c: c.call("ec2", "DescribeSecurityGroups")),
     (Contract("aws-ec2-addresses", "Addresses", ("AllocationId", "PublicIp", "Domain")), lambda c: c.call("ec2", "DescribeAddresses")),
-    (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted"), absent=("Attachments",)), lambda c: c.call("ec2", "DescribeVolumes")),
-    (Contract("aws-ec2-nat-gateways", "NatGateways", ("NatGatewayId", "State"), absent=("VpcId", "SubnetId", "NatGatewayAddresses")), lambda c: c.call("ec2", "DescribeNatGateways")),
+    (Contract("aws-ec2-volumes", "Volumes", ("VolumeId", "State", "VolumeType", "Size", "AvailabilityZone", "Encrypted", "Attachments")), _attached_volumes),
+    (Contract("aws-ec2-nat-gateways", "NatGateways", ("NatGatewayId", "State", "VpcId", "SubnetId", "NatGatewayAddresses"), absent=("NatGatewayAddresses.AllocationId", "NatGatewayAddresses.PublicIp"), pins=("VpcId", "SubnetId", "NatGatewayAddresses", "AllocationId", "PublicIp", "PrivateIp")), lambda c: c.call("ec2", "DescribeNatGateways")),
     (Contract("aws-ec2-route-tables", "RouteTables", empty=True), lambda c: c.call("ec2", "DescribeRouteTables")),
     (Contract("aws-ec2-instance-status", "InstanceStatuses", ("InstanceId",)), lambda c: c.call("ec2", "DescribeInstanceStatus")),
     (Contract("aws-eks-nodes-ec2", "Reservations", ("InstanceId",), flatten=("Instances",)), lambda c: c.call("ec2", "DescribeInstances")),
@@ -287,11 +307,15 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-rds-instances", "DBInstances", ("DBInstanceIdentifier", "DBInstanceStatus", "Engine", "DBInstanceClass", "MultiAZ")), lambda c: c.call("rds", "DescribeDBInstances")),
     (Contract("aws-rds-instances-obs", "DBInstances", ("DBInstanceIdentifier", "AvailabilityZone")), lambda c: c.call("rds", "DescribeDBInstances")),
     (Contract("aws-lambda-functions", "Functions", ("FunctionName", "Runtime", "MemorySize", "State", "LastModified")), lambda c: c.call("lambda", "ListFunctions")),
-    (Contract("aws-elbv2-load-balancers", "LoadBalancers", ("LoadBalancerArn", "LoadBalancerName", "Type", "Scheme", "DNSName", "State", "AvailabilityZones"), absent=("VpcId",)), lambda c: c.call("elbv2", "DescribeLoadBalancers")),
+    (Contract("aws-elbv2-load-balancers", "LoadBalancers", ("LoadBalancerArn", "LoadBalancerName", "Type", "Scheme", "DNSName", "State", "AvailabilityZones", "VpcId")), lambda c: c.call("elbv2", "DescribeLoadBalancers")),
     (Contract("aws-elbv2-tags", "TagDescriptions", ("ResourceArn", "Tags")), _elb_tags),
+    (Contract("aws-elbv2-target-groups", "TargetGroups", ("TargetGroupArn", "TargetGroupName", "VpcId"), absent=("Protocol",), pins=("TargetGroupArn", "TargetGroupName", "Protocol")), lambda c: c.call("elbv2", "DescribeTargetGroups")),
+    (Contract("aws-elbv2-target-health", "TargetHealthDescriptions", ("Target.Id", "TargetHealth.State"), pins=("TargetHealthDescriptions", "TargetHealth", "State")), _target_health),
+    (Contract("aws-sso-list-accounts", "accountList", ("accountId", "accountName", "emailAddress"), source="backend/app/services/sso/aws_sso_service.py"), _sso_accounts),
+    (Contract("aws-sso-list-roles", "roleList", empty=True, pins=("roleList", "roleName")), _sso_roles),
     (Contract("aws-eks-clusters", "cluster", ("name", "arn", "endpoint", "version", "status")), _eks_cluster),
-    (Contract("aws-eks-nodegroup", "nodegroup", ("nodegroupName", "clusterName", "status"), absent=("scalingConfig", "nodeRole", "instanceTypes", "capacityType", "diskSize", "amiType", "subnets")), _eks_nodegroup),
-    (Contract("aws-eks-addon", "addon", ("addonName", "clusterName", "status"), absent=("addonVersion", "serviceAccountRoleArn")), _eks_addon),
+    (Contract("aws-eks-nodegroup", "nodegroup", ("nodegroupName", "clusterName", "status", "subnets", "scalingConfig", "nodeRole", "instanceTypes", "capacityType"), absent=("diskSize", "amiType")), _eks_nodegroup),
+    (Contract("aws-eks-addon", "addon", ("addonName", "clusterName", "status", "addonVersion"), pins=("addonVersion", "serviceAccountRoleArn")), _eks_addon),
     (Contract("aws-iam-credential-report", "", ("Content",)), _credential_report),
     (Contract("aws-iam-list-users", "Users", ("UserName", "Arn")), lambda c: c.call("iam", "ListUsers", _iam_account(c))),
     (Contract("aws-iam-login-profile", "LoginProfile", ("UserName",)), _login_profile),
@@ -311,7 +335,7 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("aws-dynamodb", "", ("TableNames",)), lambda c: c.call("dynamodb", "ListTables")),
     (Contract("aws-commit-ri", "ReservedInstances", empty=True), lambda c: c.call("ec2", "DescribeReservedInstances")),
     (Contract("aws-commit-rds-ri", "ReservedDBInstances", empty=True), lambda c: c.call("rds", "DescribeReservedDBInstances")),
-    (Contract("aws-commit-sp", "savingsPlans", ("savingsPlanId", "state", "currency"), absent=("savingsPlanType", "region", "termDurationInSeconds", "ec2InstanceFamily", "end"), source=_AWS_COMMIT_MAPPER), _savings_plans),
+    (Contract("aws-commit-sp", "savingsPlans", ("savingsPlanId", "state", "currency", "savingsPlanType"), absent=("region", "termDurationInSeconds", "ec2InstanceFamily", "end"), source=_AWS_COMMIT_MAPPER), _savings_plans),
     (Contract("aws-ce-sp-coverage", "", ("Error",), absent=("SavingsPlansCoverages",)), _ce("GetSavingsPlansCoverage")),
     (Contract("aws-ce-sp-utilization", "", ("Error",), absent=("SavingsPlansUtilization",)), _ce("GetSavingsPlansUtilization")),
     (Contract("aws-ce-ri-utilization", "", ("Error",), absent=("UtilizationsByTime",)), _ce("GetReservationUtilization")),

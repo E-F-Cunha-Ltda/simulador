@@ -34,10 +34,13 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+
+from tools.synthetic_clouds.deliver import surfaces as _tabela
 
 #: Canonical first day of the simulated estate (the generator's epoch).
 EPOCH = date(2026, 1, 1)
@@ -63,9 +66,7 @@ EPOCH = date(2026, 1, 1)
 AWS_PUBLISHED_SURFACES: tuple[str, ...] = (
     "aws/bcm-data-exports-focus12",
     "aws/bcm-data-exports-cur2",
-    "aws/vpc-flow-logs-s3",
-    "aws/aws-config-snapshot-s3",
-    "aws/security-hub-ocsf-export",
+    "aws/cur-legacy",
 )
 
 #: The GCP surfaces delivered into the BigQuery emulator: the standard and the
@@ -94,8 +95,6 @@ AZURE_PUBLISHED_SURFACES: tuple[str, ...] = (
     "azure/cost-management-export-focus12",
     "azure/cost-management-export-manifest",
     "azure/cost-management-export-cost-details",
-    "azure/nsg-flow-logs-v2",
-    "azure/vnet-flow-logs",
 )
 
 #: Every surface this module publishes, across every target.
@@ -103,6 +102,20 @@ PUBLISHED_SURFACES: tuple[str, ...] = (
     *AWS_PUBLISHED_SURFACES,
     *GCP_PUBLISHED_SURFACES,
     *AZURE_PUBLISHED_SURFACES,
+)
+
+#: Surfaces the table (``deliver/surfaces.py``) can deliver but the DAILY run
+#: skips: no CloudPilot reader (``--consumers``: "sem leitura") and, for the VPC
+#: flow logs, ~10 700 objects per day -- ~94 % of the measured delivery time
+#: (``.agents/tasks/cloudpilot-phase2/block4-timings.md``). They are rendered,
+#: proved against their specs and deliverable on demand with
+#: ``--include-opt-in``. They are NOT in ``PUBLISHED_SURFACES``: the daily
+#: delivery does not publish them, and ``--destinations`` reports them as
+#: opt-in, neither published nor a delivery gap. The decision lives in the
+#: delivery table (``SurfaceDelivery.opt_in``), not in the spec ``delivery``
+#: block, which states where the provider delivers.
+OPT_IN_SURFACES: tuple[str, ...] = tuple(
+    entrada.surface for entrada in _tabela.SURFACES if entrada.opt_in
 )
 
 #: Rows per ``insertAll`` request: the same 500 the GCP provisioner uses.
@@ -340,52 +353,78 @@ def deliver_day(
     gcp_dataset: str = "all_billing_data",
     azure_endpoint: str = "http://localhost:8080",
     azurite_endpoint: str = "http://localhost:10000",
+    include_opt_in: bool = False,
 ) -> DeliveryResult:
-    """Deliver ``day`` to every requested target; never raises for one target."""
+    """Deliver ``day`` to every requested target; never raises for one target.
+
+    ``include_opt_in`` adds the surfaces of ``OPT_IN_SURFACES`` (no CloudPilot
+    reader), which the daily run skips. Targets run concurrently.
+    """
     result = DeliveryResult(day=day.isoformat())
-    for target in targets:
+
+    def _aws() -> None:
+        result.aws_objects = deliver_aws(
+            day,
+            daily_root=daily_root,
+            endpoint=aws_endpoint,
+            bucket=aws_bucket,
+            prefix=aws_prefix,
+            export_name=aws_export_name,
+        )
+        result.aws_objects += deliver_aws_surfaces(
+            day,
+            daily_root=daily_root,
+            endpoint=aws_endpoint,
+            bucket=aws_bucket,
+            include_opt_in=include_opt_in,
+        )
+
+    def _gcp() -> None:
+        result.gcp_rows = deliver_gcp(
+            day,
+            daily_root=daily_root,
+            endpoint=gcp_endpoint,
+            project=gcp_project,
+            dataset=gcp_dataset,
+        )
+        result.gcp_rows += deliver_gcp_surfaces(
+            day,
+            daily_root=daily_root,
+            endpoint=gcp_endpoint,
+            project=gcp_project,
+            dataset=gcp_dataset,
+            include_opt_in=include_opt_in,
+        )
+
+    def _azure() -> None:
+        result.azure_days = deliver_azure(day, endpoint=azure_endpoint)
+        result.azure_blobs = deliver_azure_surfaces(
+            day,
+            daily_root=daily_root,
+            endpoint=azurite_endpoint,
+            include_opt_in=include_opt_in,
+        )
+
+    runners = {"aws": _aws, "gcp": _gcp, "azure": _azure}
+    errors: dict[str, str] = {}
+
+    def _run(target: str) -> None:
         try:
-            if target == "aws":
-                result.aws_objects = deliver_aws(
-                    day,
-                    daily_root=daily_root,
-                    endpoint=aws_endpoint,
-                    bucket=aws_bucket,
-                    prefix=aws_prefix,
-                    export_name=aws_export_name,
-                )
-                result.aws_objects += deliver_aws_surfaces(
-                    day,
-                    daily_root=daily_root,
-                    endpoint=aws_endpoint,
-                    bucket=aws_bucket,
-                )
-            elif target == "gcp":
-                result.gcp_rows = deliver_gcp(
-                    day,
-                    daily_root=daily_root,
-                    endpoint=gcp_endpoint,
-                    project=gcp_project,
-                    dataset=gcp_dataset,
-                )
-                result.gcp_rows += deliver_gcp_surfaces(
-                    day,
-                    daily_root=daily_root,
-                    endpoint=gcp_endpoint,
-                    project=gcp_project,
-                    dataset=gcp_dataset,
-                )
-            elif target == "azure":
-                result.azure_days = deliver_azure(day, endpoint=azure_endpoint)
-                result.azure_blobs = deliver_azure_surfaces(
-                    day,
-                    daily_root=daily_root,
-                    endpoint=azurite_endpoint,
-                )
-            else:
-                result.errors.append(f"unknown target {target!r}")
+            runners[target]()
         except Exception as exc:  # noqa: BLE001 - one target must not stop the others
-            result.errors.append(f"{target}: {type(exc).__name__}: {exc}")
+            errors[target] = f"{target}: {type(exc).__name__}: {exc}"
+
+    ordered = list(targets)
+    for target in ordered:
+        if target not in runners:
+            errors[target] = f"unknown target {target!r}"
+    known = [target for target in ordered if target in runners]
+    # The three stores are independent: each target runs in its own thread, so
+    # the day takes as long as the slowest store, not the sum of the three.
+    if known:
+        with ThreadPoolExecutor(max_workers=len(known)) as pool:
+            list(pool.map(_run, known))
+    result.errors.extend(errors[target] for target in ordered if target in errors)
     return result
 
 
@@ -395,6 +434,7 @@ def deliver_aws_surfaces(
     daily_root: Path,
     endpoint: str,
     bucket: str,
+    include_opt_in: bool = False,
 ) -> int:
     """Publish the AWS surfaces the table declares; return objects written.
 
@@ -411,6 +451,8 @@ def deliver_aws_surfaces(
     for entrada in tabela.AWS_SURFACES:
         if entrada.surface == "aws/bcm-data-exports-focus12":
             continue  # ja entregue por deliver_aws, com o seu proprio layout
+        if entrada.opt_in and not include_opt_in:
+            continue  # sem leitor: so sob demanda
         escritos += surfaces_delivery.deliver_aws_surface(
             entrada,
             raiz,
@@ -427,6 +469,7 @@ def deliver_gcp_surfaces(
     endpoint: str,
     project: str,
     dataset: str,
+    include_opt_in: bool = False,
 ) -> int:
     """Publish the GCP surfaces the table declares; return rows written.
 
@@ -440,6 +483,8 @@ def deliver_gcp_surfaces(
     raiz = _run_render_dir(daily_root, day)
     escritas = 0
     for entrada in tabela.GCP_SURFACES:
+        if entrada.opt_in and not include_opt_in:
+            continue
         escritas += surfaces_delivery.deliver_gcp_surface(
             entrada,
             raiz,
@@ -456,6 +501,7 @@ def deliver_azure_surfaces(
     *,
     daily_root: Path,
     endpoint: str,
+    include_opt_in: bool = False,
 ) -> int:
     """Publish the Azure surfaces the table declares; return blobs written."""
     from tools.synthetic_clouds.deliver import surfaces as tabela
@@ -464,6 +510,8 @@ def deliver_azure_surfaces(
     raiz = _run_render_dir(daily_root, day)
     escritos = 0
     for entrada in tabela.AZURE_SURFACES:
+        if entrada.opt_in and not include_opt_in:
+            continue
         escritos += surfaces_delivery.deliver_azure_surface(
             entrada,
             raiz,
@@ -476,6 +524,7 @@ __all__ = [
     "DEFAULT_AWS_BUCKET",
     "DEFAULT_AWS_EXPORT_NAME",
     "EPOCH",
+    "OPT_IN_SURFACES",
     "DeliveryResult",
     "deliver_aws",
     "deliver_azure",

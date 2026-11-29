@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from azure_sim.api.common import get_estate, require_api_version, value_page
-from azure_sim.projections.network import project_network_security_groups
+from azure_sim.projections.network import project_network_security_groups, project_public_ip_addresses
 
 router = APIRouter()
 
@@ -51,14 +51,14 @@ _PUBLIC_IP_VERSIONS: frozenset[str] = frozenset({"2026-03-01", "2025-05-01"})
 
 @router.get("/{scope:path}/providers/Microsoft.Network/publicIPAddresses")
 async def public_ip_addresses(request: Request, scope: str = "") -> dict[str, Any]:
-    """``public_ip_addresses.list_all`` -- the envelope, with no rows (partial).
+    """``public_ip_addresses.list_all`` -- the estate's public IPs and what each is bound to.
 
-    The estate bills ``public_ip`` resources but records neither the address nor what each is
-    bound to. The consumer (``providers/azure/resources.py``) reads ``ip_address`` and treats an
-    absent ``ipConfiguration`` as "allocated and unattached", so a row without those members
-    would be reported as idle waste: a claim about attachment the estate never makes. Serving
-    the rows needs the model extended with the address and the binding; until then the correct
-    answer is the published ``PublicIPAddressListResult`` with an empty ``value``.
+    The consumer (``providers/azure/resources.py``) reads ``ip_address`` and treats an absent
+    ``ipConfiguration`` as "allocated and unattached". Both come from the estate's
+    ``PublicIpProfile`` (``model/attachment.py``): the address, and the NIC ip configuration of
+    the VM of the same subscription and region it is bound to. The estate places public IPs with
+    their VMs, so every row is a claim it can make: a bound address names its NIC, an unbound one
+    omits ``ipConfiguration`` (idle).
     """
     require_api_version(request, _PUBLIC_IP_VERSIONS)
-    return value_page(request, [])
+    return value_page(request, project_public_ip_addresses(get_estate(request)))

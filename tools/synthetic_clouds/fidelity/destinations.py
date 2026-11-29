@@ -362,6 +362,13 @@ CONSUMER_SURFACES: dict[str, Consumer] = {
         "cur2-full/** nao e o que a conta de homologacao le. Nenhum caminho de "
         "leitura do CUR 2.0 esta declarado.",
     ),
+    "aws/cur-legacy": Consumer(
+        CONSUMER_ARTIFACT,
+        "docs/COBERTURA-CLOUDPILOT.md (linha cost-aws-cur-legacy) + tools/synthetic_clouds/tests/test_cloudpilot_contract_cost_aws.py",
+        "o leitor de CUR do CloudPilot (s3_reader.discover + parser._LEGACY_COLUMNS) le o layout "
+        "<prefixo>/<nome>/yyyymmdd-yyyymmdd/<assemblyId>/*.csv.gz e detecta o dialeto cur-legacy pelas colunas; "
+        "as contas AWS reais usam CUR legado (decisao do usuario) e a conta de HML usa export_format cur-legacy.",
+    ),
     "aws/bcm-data-exports-focus12": Consumer(
         CONSUMER_ARTIFACT,
         f"{_SRC_ESTADO} sec. S4b3-A/S4b3-B + {_SRC_AGENDAMENTO} sec. Entrega aos emuladores",
@@ -735,6 +742,9 @@ class Destination:
     note: str
     alternative_live: str | None = None
     consumer: Consumer | None = None
+    # Delivered on demand only (core.OPT_IN_SURFACES): not in the daily run,
+    # so neither published nor a delivery gap.
+    opt_in: bool = False
 
     @property
     def is_gap(self) -> bool:
@@ -750,6 +760,7 @@ class Destination:
             and self.store is not None
             and not self.published
             and not self.blocked
+            and not self.opt_in
         )
 
     @property
@@ -769,6 +780,8 @@ class Destination:
         if self.path == PATH_OUT_OF_STACK:
             return self.note
         estado = "publicada" if self.published else "NAO PUBLICADA"
+        if self.opt_in:
+            estado = "SOB DEMANDA (--include-opt-in), fora da entrega diaria"
         if self.blocked:
             estado = "BLOQUEADA PELA DOC"
         return f"{self.store} ({estado})"
@@ -790,6 +803,13 @@ def _published_surfaces() -> frozenset[str]:
     return frozenset(core.PUBLISHED_SURFACES)
 
 
+def _opt_in_surfaces() -> frozenset[str]:
+    """As superficies que o entregador so publica sob demanda (fora da entrega diaria)."""
+    from tools.synthetic_clouds.deliver import core
+
+    return frozenset(core.OPT_IN_SURFACES)
+
+
 def load_destinations(
     specs_root: Path | None = None,
     *,
@@ -808,6 +828,7 @@ def load_destinations(
         raise SpecError(f"nao foi possivel ler as specs: {exc}") from exc
 
     publicados = _published_surfaces() if published is None else published
+    sob_demanda = _opt_in_surfaces() if published is None else frozenset()
     bloqueadas = {
         coverage.surface
         for coverage in matrix.SURFACES
@@ -847,6 +868,7 @@ def load_destinations(
                 note=nota,
                 alternative_live=ALTERNATIVE_LIVE.get(spec.surface),
                 consumer=CONSUMER_SURFACES.get(spec.surface),
+                opt_in=spec.surface in sob_demanda,
             )
         )
 
@@ -901,6 +923,8 @@ def report(destinations: tuple[Destination, ...]) -> list[str]:
             marca = "  <-- NAO PUBLICADA"
             if item.is_discretionary:
                 marca += f" (alternativa ao viva: {item.alternative_live})"
+        elif item.opt_in:
+            marca = "  <-- SOB DEMANDA (sem leitor; fora da entrega diaria)"
         elif item.blocked and item.path == PATH_ARTIFACT:
             marca = "  <-- BLOQUEADA PELA DOC (nao ha artefato a publicar)"
         consumidor = item.consumer.label if item.consumer else "?"

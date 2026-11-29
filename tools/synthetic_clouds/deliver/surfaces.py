@@ -64,6 +64,21 @@ class SurfaceDelivery:
     #: Why the surface is published the way it is -- one line, for the
     #: provenance of the decision.
     note: str = ""
+    #: ``True`` when the surface is NOT part of the daily delivery: it has no
+    #: CloudPilot reader (``--consumers``: "sem leitura"), so publishing it every
+    #: day only costs time. It stays rendered, proved and deliverable on demand
+    #: (``--include-opt-in``). The spec ``delivery`` block is NOT changed: it states
+    #: where the PROVIDER delivers, not this project's cadence.
+    #: Five other sem leitura artifact surfaces (BCM CUR 2.0, GCP pricing,
+    #: asset inventory, SCC findings, Azure cost-details) STAY daily on purpose:
+    #: measured at ~0.15 s together, the cost does not justify the exclusion,
+    #: and their tables/exports are what HML screens would read next.
+    opt_in: bool = False
+    #: ``True`` when the upload order is part of the contract (the BCM reader
+    #: takes the newest ``LastModified`` of a period), so the objects go up
+    #: serially, in sorted order. ``False`` objects are independent keys and go
+    #: up in parallel.
+    ordered: bool = False
 
 
 #: Audit material that is never published, whatever the surface. The
@@ -92,6 +107,7 @@ AUDIT_MATERIAL: tuple[str, ...] = (
 AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
     SurfaceDelivery(
         surface="aws/bcm-data-exports-focus12",
+        ordered=True,
         render_dir="aws_focus/focus12-full",
         prefix="focus12-full",
         exclude=AUDIT_MATERIAL,
@@ -99,13 +115,23 @@ AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
     ),
     SurfaceDelivery(
         surface="aws/bcm-data-exports-cur2",
+        ordered=True,
         render_dir="cur2_aws/cur2-full",
         prefix="cur2-full",
         exclude=AUDIT_MATERIAL,
         note="the CUR 2.0 export; the key is data/BILLING_PERIOD=YYYY-MM/<exec>/",
     ),
     SurfaceDelivery(
+        surface="aws/cur-legacy",
+        ordered=True,
+        render_dir="cur_legacy_aws/cur-legacy",
+        prefix="cur-legacy",
+        exclude=AUDIT_MATERIAL,
+        note="the legacy CUR; the key is <name>/yyyymmdd-yyyymmdd/<assemblyId>/ (report versioning)",
+    ),
+    SurfaceDelivery(
         surface="aws/vpc-flow-logs-s3",
+        opt_in=True,
         render_dir="vpc_flow_logs/vpc-flow-logs",
         prefix="vpc-flow-logs",
         exclude=AUDIT_MATERIAL,
@@ -113,6 +139,7 @@ AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
     ),
     SurfaceDelivery(
         surface="aws/aws-config-snapshot-s3",
+        opt_in=True,
         render_dir="aws_config_snapshot",
         prefix="",
         include="AWSLogs",
@@ -121,6 +148,7 @@ AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
     ),
     SurfaceDelivery(
         surface="aws/security-hub-ocsf-export",
+        opt_in=True,
         render_dir="security_hub_ocsf_export",
         prefix="security-hub-ocsf",
         include="security_hub_ocsf_findings.jsonl",
@@ -134,6 +162,7 @@ AWS_SURFACES: tuple[SurfaceDelivery, ...] = (
 AZURE_SURFACES: tuple[SurfaceDelivery, ...] = (
     SurfaceDelivery(
         surface="azure/nsg-flow-logs-v2",
+        opt_in=True,
         render_dir="azure_nsg_flow_logs",
         prefix="",
         include="insights-logs-networksecuritygroupflowevent",
@@ -143,6 +172,7 @@ AZURE_SURFACES: tuple[SurfaceDelivery, ...] = (
     ),
     SurfaceDelivery(
         surface="azure/vnet-flow-logs",
+        opt_in=True,
         render_dir="azure_vnet_flow_logs",
         prefix="",
         include="insights-logs-flowlogflowevent",

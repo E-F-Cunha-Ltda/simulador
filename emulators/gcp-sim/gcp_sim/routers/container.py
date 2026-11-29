@@ -27,6 +27,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from gcp_sim.deps import require_bearer
+from gcp_sim.errors import GcpError
 from gcp_sim.projections import container
 from gcp_sim.routers import estate
 
@@ -45,3 +46,26 @@ async def list_clusters(project: str, location: str, request: Request) -> dict[s
         "clusters": list(container.clusters(estate(request), project, location)),
         "missingZones": [],
     }
+
+
+@router.get("/container/v1/projects/{project}/locations/{location}/clusters/{cluster_name}")
+async def get_cluster(project: str, location: str, cluster_name: str, request: Request) -> dict[str, Any]:
+    """Kubernetes Engine ``projects.locations.clusters.get`` for one cluster.
+
+    Phase 2 / Block 3 (page consulted 2026-11-29:
+    https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters/get).
+    The consumer (``k8s_finops/addons/gke_nap.py:198``) reads the cluster by its resource name
+    ``projects/<p>/locations/<l>/clusters/<n>``; the answer is the row the list publishes for
+    it. ``nodePools`` and the node auto-provisioning members the consumer inspects are not
+    published: the estate models no node pool. A cluster the estate does not carry is the
+    documented ``NOT_FOUND`` (HTTP 404).
+    """
+    require_bearer(request)
+    rows = [
+        row
+        for row in container.clusters(estate(request), project, location)
+        if row["name"] == cluster_name
+    ]
+    if not rows:
+        raise GcpError(404, f"Not found: {cluster_name}.")
+    return rows[0]

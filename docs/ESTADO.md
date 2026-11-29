@@ -146,7 +146,7 @@ formato que o AWS Emulator publica (`scores.json.gz`, envelope
 | Medida | Valor |
 |---|---|
 | Nota de fidelidade | **100,00 %** — 343 unidades, 343 passou, 0 falhou, 0 pulado |
-| Onde cada superfície chega | 15 publicadas · 34 rotas ao vivo · **0 lacunas de entrega** · 0 fora da pilha · 0 bloqueadas |
+| Onde cada superfície chega | 11 publicadas · 5 sob demanda (`--include-opt-in`) · 44 rotas ao vivo · **0 lacunas de entrega** · 0 fora da pilha · 0 bloqueadas |
 | O que o **consumidor** lê | **20 chamam a API viva · 5 leem o artefacto publicado · 24 sem leitura declarada · 0 ainda não emulados** — 49 superfícies |
 
 **Antes da execução das entregas (medição de 2026-11-27, antes de as fechar):**

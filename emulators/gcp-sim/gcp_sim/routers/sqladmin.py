@@ -8,8 +8,9 @@ inventory (``providers/gcp/resources.py``) reads it with ``sqladmin`` v1beta4.
 Official page consulted 2026-11-28:
 https://docs.cloud.google.com/sql/docs/mysql/admin-api/rest/v1beta4/instances/list
 
-``databaseVersion`` and ``settings.tier``, which the consumer reads, are not emitted: the estate
-carries neither (see the spec's ``unverified``), and the consumer applies its own empty default.
+``databaseVersion`` and ``settings.tier``, which the consumer reads, come from the estate's
+``SqlInstanceProfile`` (``model/service_config.py``); the other ``settings`` members are in the
+spec's ``unverified`` and absent.
 """
 from __future__ import annotations
 

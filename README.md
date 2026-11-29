@@ -31,7 +31,7 @@ O repositorio tem tres partes:
 | Superficies **PRONTO** | **49** | `fidelity --ready` → `PRONTO: 49`, exit 0 |
 | Bloqueadas pela documentacao | **0** | `fidelity --matrix` → `bloqueado=0` |
 | Falta gerar | **0** | `fidelity --matrix` → `falta=0` |
-| **Onde cada superficie CHEGA** | **15 publicadas · 34 rotas ao vivo · 0 lacunas de entrega · 0 fora da pilha** | `fidelity --destinations` |
+| **Onde cada superficie CHEGA** | **11 publicadas · 5 sob demanda (`--include-opt-in`) · 44 rotas ao vivo · 0 lacunas de entrega · 0 fora da pilha** | `fidelity --destinations` |
 | **Onde o CONSUMIDOR le** | **20 por API ao vivo · 5 por artefacto publicado · 24 sem leitura declarada** | `fidelity --consumers` |
 | Nota de fidelidade | **100,00 %** — 343 unidades, 343 passou, 0 falhou, 0 pulado | `fidelity --scores` (formato do AWS Emulator) |
 | Coluna inventada (qualquer provedor) | **0** | `fidelity --audit aws` → `com coluna inventada=0` |

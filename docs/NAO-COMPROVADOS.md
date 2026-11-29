@@ -6,12 +6,12 @@ Registro **derivado das especificações** — a fonte normativa deste repositó
 
 **Nada aqui é novo.** Cada linha é um `unverified` que já estava escrito na spec, com o motivo que o autor registrou. O que este documento acrescenta é a **consolidação** e a **contagem** — e é por isso que ele é gerado, e não escrito à mão: uma segunda lista manteria duas verdades sobre o mesmo assunto.
 
-**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 372 itens em **58** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
+**Uma correção de leitura que vale registrar:** `spec.unverified` expõe apenas os **nomes**. Os motivos vivem em `unverified_fields` (nome que não pertence ao contrato) e `unverified_topics` (assunto que existe no contrato e cuja prova falta), e os dois precisam ser lidos: juntos dão 372 itens em **59** superfícies. Um registro que lesse só a lista de nomes daria um terço do problema e nenhum motivo — que é metade do valor para quem for fechar a lacuna. Os números são calculados, não escritos: um total fixo envelhecia em silêncio assim que uma lacuna fosse fechada por evidência.
 
 ## Números (na revisão em que foi gerado)
 
-* **372 itens não comprovados** em **58 de 58 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
-* Por provedor: **aws** 147, **azure** 97, **gcp** 128.
+* **372 itens não comprovados** em **59 de 59 superfícies** (ou seja: **nenhuma** superfície está sem lacuna declarada).
+* Por provedor: **aws** 149, **azure** 97, **gcp** 126.
 * Por tipo: **campo** = o nome não pertence ao contrato; **tema** = o nome existe e a prova de que o valor é canônico falta.
 
 **Como ler cada item.** Uma spec declara dois tipos de não comprovado, e a diferença importa:
@@ -795,19 +795,19 @@ Spec: [`specs/aws/eks-describe-addon.schema.json`]](../specs/aws/eks-describe-ad
 
 | tipo | item | motivo declarado |
 |---|---|---|
-| campo | `addonArn` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
+| campo | `addonArn` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
 | campo | `addonVersion` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `configurationValues` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `createdAt` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `health` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `marketplaceInformation` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `modifiedAt` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `namespaceConfig` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `owner` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `podIdentityAssociations` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `publisher` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `serviceAccountRoleArn` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
-| campo | `tags` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster; versao, role e demais atributos nao tem fonte, e o consumidor aplica default vazio quando ausentes (resources.py:330-338). |
+| campo | `configurationValues` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `createdAt` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `health` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `marketplaceInformation` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `modifiedAt` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `namespaceConfig` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `owner` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `podIdentityAssociations` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `publisher` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
+| campo | `serviceAccountRoleArn` | O estado nao liga nenhuma role IAM a um service account de add-on (nao ha IRSA nem Pod Identity no modelo): ausente e a afirmacao documentada de 'nenhuma role vinculada', e o default vazio do consumidor coincide com ela. Nao e emitido um ARN que nenhuma role do estado sustenta. |
+| campo | `tags` | O modelo canonico nao tem add-ons: o simulador so afirma os tres add-ons gerenciados que a AWS instala em todo cluster e a versao que a documentacao publica para a versao do Kubernetes do cluster; este membro nao tem fonte, e o consumidor aplica default vazio quando ausente (resources.py:330-338). |
 
 ## `aws/eks-describe-nodegroup` — 22 item(ns)
 
@@ -817,28 +817,28 @@ Spec: [`specs/aws/eks-describe-nodegroup.schema.json`]](../specs/aws/eks-describ
 
 | tipo | item | motivo declarado |
 |---|---|---|
-| campo | `amiType` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `amiType` | O estado guarda o id da imagem de cada instancia, nao a familia AMI do node group; o enum AmiType (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) nao e deduzivel do id. |
 | campo | `capacityType` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `createdAt` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `diskSize` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `health` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `createdAt` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `diskSize` | Cada instancia EC2 do estado tem o proprio tamanho de volume raiz (32/64/128/256 GiB, por instancia); o node group tem UM diskSize e escolher um dos valores seria inventar a configuracao do grupo. |
+| campo | `health` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
 | campo | `instanceTypes` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `labels` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `launchTemplate` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `modifiedAt` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `nodegroupArn` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `nodeRepairConfig` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `labels` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `launchTemplate` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `modifiedAt` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `nodegroupArn` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `nodeRepairConfig` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
 | campo | `nodeRole` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `releaseVersion` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `remoteAccess` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `resources` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `releaseVersion` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `remoteAccess` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `resources` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
 | campo | `scalingConfig` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
 | campo | `subnets` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `tags` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `taints` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `updateConfig` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `version` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
-| campo | `warmPoolConfig` | O modelo canonico nao tem node groups (o eks.py do simulador deriva UM por cluster so pelo nome); nenhum atributo de capacidade, rede ou imagem tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `tags` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `taints` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `updateConfig` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `version` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
+| campo | `warmPoolConfig` | O modelo canonico nao tem node groups como recurso: o simulador deriva UM por cluster e so afirma o que o estado sustenta (sub-rede do cluster, tamanho e tipos das instancias EC2 da conta e regiao, ON_DEMAND, role derivada); este membro nao tem fonte, e o consumidor aplica default quando ausente (resources.py:288-312). |
 
 ## `aws/iam-get-login-profile` — 3 item(ns)
 
@@ -934,7 +934,7 @@ Spec: [`specs/gcp/compute-disks-aggregated-list.schema.json`]](../specs/gcp/comp
 | campo | `Disk.creationTimestamp` | O estado nao afirma instante de criacao do disco. |
 | tema | `membros restantes de DiskAggregatedList e Disk` | warning, unreachables, selfLink, id do envelope e os demais membros de Disk (arquitetura, IOPS, criptografia, snapshots...) nao tem fonte no estado. |
 
-## `gcp/sqladmin-instances-list` — 4 item(ns)
+## `gcp/sqladmin-instances-list` — 6 item(ns)
 
 
 Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-instances-list.schema.json)
@@ -946,3 +946,23 @@ Spec: [`specs/gcp/sqladmin-instances-list.schema.json`]](../specs/gcp/sqladmin-i
 | campo | `DatabaseInstance.settings` | settings.tier e lido pelo CloudPilot; o SKU do estado (gcp-sql-db-n1-2) nao e um tier publicado e mapeá-lo seria invencao. |
 | campo | `DatabaseInstance.selfLink` | O estado nao emite URL de recurso do Google; o consumidor cai em name quando ausente. |
 | tema | `membros restantes de DatabaseInstance` | ipAddresses, connectionName, gceZone, instanceType, createTime e os demais nao tem fonte no estado. |
+| campo | `DatabaseInstance.settings (membros alem de tier)` | Somente settings.tier tem fonte (SqlInstanceProfile); activationPolicy, availabilityType, dataDiskSizeGb, ipConfiguration, backupConfiguration e os demais membros de Settings nao tem fonte no estado. |
+| campo | `DatabaseInstance.databaseVersion (conjunto de valores)` | O estado escolhe entre MYSQL_5_7, MYSQL_8_0 e MYSQL_8_4, valores do enum SqlDatabaseVersion lidos na pagina em 2026-11-28; a pagina nao diz qual versao cada instancia real roda, e as demais versoes do enum (PostgreSQL, SQL Server) nao foram transcritas. |
+
+## `aws/cur-legacy` — 9 item(ns)
+
+
+Spec: [`specs/aws/cur-legacy.schema.json`]](../specs/aws/cur-legacy.schema.json)
+
+
+| tipo | item | motivo declarado |
+|---|---|---|
+| tema | `Semantic data type of each column (decimal, timestamp, integer)` | O dicionario de dados do CUR legado nao publica tipo por coluna; so a descricao e, para quatro datas, o formato. |
+| tema | `Parquet (Athena integration) column types and schema` | A entrega Parquet e citada, mas os tipos das colunas vem do create-table.sql entregue com o relatorio e nao estao publicados na documentacao. |
+| tema | `<report-name>-Manifest.json key names, order and nesting (legacy CUR)` | A documentacao descreve o conteudo do manifesto em prosa (colunas, lista de arquivos, periodo) e nao publica chaves nem exemplo. |
+| tema | `CSV header row, delimiter, quoting and character encoding` | A pagina diz apenas que o formato e csv; nao afirma cabecalho, delimitador, aspas nem codificacao. |
+| tema | `Format of <assemblyId>` | A pagina diz 'An ID that AWS creates each time that the report is updated' e nao publica o formato. |
+| tema | `File-number zero padding in <report-name>-<file-number>.csv.<zip|gz>` | A pagina mostra <1>, <2>, <3> como exemplo e nao afirma preenchimento com zeros. |
+| tema | `savingsPlan/SavingsPlanArn on line items other than SavingsPlanUpfrontFee` | A pagina limita 'Line items applicable' da coluna a SavingsPlanUpfrontFee; o modelo nao tem essa linha. |
+| tema | `savingsPlan/StartTime and savingsPlan/EndTime value format` | A pagina nao publica formato nem exemplo para as duas colunas (a reservation/StartTime publica 2018-07-29T02:56:10.000Z). |
+| tema | `Value format of lineItem/UnblendedCost, UnblendedRate, UsageAmount` | As paginas nao publicam casas decimais nem notacao; os valores seguem a mesma formatacao de 6 casas usada nos outros exports AWS do projeto. |

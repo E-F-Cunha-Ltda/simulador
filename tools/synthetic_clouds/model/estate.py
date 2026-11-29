@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
 from tools.synthetic_clouds.model.audit import AwsAuditPosture, AwsVpcFlowLog
 from tools.synthetic_clouds.model.azure import AzurePolicyAssignment
 from tools.synthetic_clouds.model.billing import (
@@ -19,7 +20,7 @@ from tools.synthetic_clouds.model.billing import (
     DailyConsumption,
     ListPrice,
 )
-from tools.synthetic_clouds.model.commitments import Commitment, Credit, Tax
+from tools.synthetic_clouds.model.commitments import AzureReservation, Commitment, Credit, Tax
 from tools.synthetic_clouds.model.compute import InstanceProfile
 from tools.synthetic_clouds.model.hierarchy import AwsOrg, AzureMgmtGroup, BillingAccount, GcpOrg
 from tools.synthetic_clouds.model.iac import IacStateSnapshot, InventoryAsset
@@ -39,6 +40,7 @@ from tools.synthetic_clouds.model.network import (
     NetworkSegment,
 )
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.model.service_config import EksNodegroupProfile, SqlInstanceProfile
 from tools.synthetic_clouds.model.storage import AwsBucketPosture
 
 
@@ -135,6 +137,19 @@ class CanonicalEstate:
     # situacao que a propria pagina exemplifica com a causa ``OffByPolicy``. Ver
     # ``model/azure.py::AzurePolicyAssignment``.
     azure_policy_assignments: tuple[AzurePolicyAssignment, ...] = ()
+    # O ANEXO de disco: a capacidade e a instancia de cada disco que tem instancia candidata.
+    # Entram por ultimo e com default pela razao dos campos acima -- o consumidor le a relacao
+    # como valor (volume sem "Attachments" = ocioso), e o estado nao a carregava. Ver
+    # "model/attachment.py".
+    disk_profiles: tuple[DiskProfile, ...] = ()
+    # O endereco publico da Azure e a VM a que esta ligado (``model/attachment.py``).
+    public_ip_profiles: tuple[PublicIpProfile, ...] = ()
+    # Motor/versao e tier de cada Cloud SQL (``model/service_config.py``).
+    sql_profiles: tuple[SqlInstanceProfile, ...] = ()
+    # O node group de cada cluster EKS (``model/service_config.py``).
+    eks_nodegroup_profiles: tuple[EksNodegroupProfile, ...] = ()
+    # As reservas ``Microsoft.Capacity`` da Azure (``model/commitments.py::AzureReservation``).
+    azure_reservations: tuple[AzureReservation, ...] = ()
 
     def resource_uuids(self) -> frozenset[str]:
         """Return the set of all resource identity UUIDs in the estate (P2 base set)."""

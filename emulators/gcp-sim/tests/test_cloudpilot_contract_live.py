@@ -56,13 +56,27 @@ def _logging(client: Any) -> dict[str, Any]:
     return client.post("/v2/entries:list", headers=_AUTH, json={"resourceNames": [f"projects/{_project(client)}"]}).json()  # type: ignore[no-any-return]
 
 
+def _attached_disks(client: Any) -> dict[str, Any]:
+    """The aggregated disk list narrowed to disks the estate attaches (the consumer reads ``users``)."""
+    disks = _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")(client)["value"]
+    return {"value": [disk for disk in disks if disk.get("users")]}
+
+
+def _gke_get(client: Any) -> dict[str, Any]:
+    project = _project(client)
+    cluster = client.get(f"/container/v1/projects/{project}/locations/-/clusters", headers=_AUTH).json()["clusters"][0]
+    return client.get(  # type: ignore[no-any-return]
+        f"/container/v1/projects/{project}/locations/{cluster['location']}/clusters/{cluster['name']}", headers=_AUTH
+    ).json()
+
+
 _INSTANCE = ("name", "machineType", "status", "zone", "labels")
 CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-compute-instances", "value", _INSTANCE, pins=("machine_type", "status")), _aggregated("/compute/v1/projects/{p}/aggregated/instances", "instances")),
-    (Contract("gcp-compute-disks", "value", ("name", "status", "type"), absent=("sizeGb", "users"), pins=("size_gb", "users")), _aggregated("/compute/v1/projects/{p}/aggregated/disks", "disks")),
+    (Contract("gcp-compute-disks", "value", ("name", "status", "type", "sizeGb", "users"), pins=("size_gb", "users")), _attached_disks),
     (Contract("gcp-compute-addresses", "value", empty=True, pins=("aggregated_list",)), _aggregated("/compute/v1/projects/{p}/aggregated/addresses", "addresses")),
     (Contract("gcp-compute-global-addresses", "items", empty=True, pins=("GlobalAddresses",)), _get("/compute/v1/projects/{p}/global/addresses")),
-    (Contract("gcp-sqladmin", "items", ("name", "state", "region"), absent=("databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
+    (Contract("gcp-sqladmin", "items", ("name", "state", "region", "databaseVersion", "settings.tier"), pins=("databaseVersion", "tier")), _get("/sql/v1beta4/projects/{p}/instances")),
     (Contract("gcp-storage-buckets", "items", ("name", "location", "storageClass", "labels"), pins=("location", "storage_class")), _get("/storage/v1/b?project={p}")),
     (Contract("gcp-functions", "functions", ("name", "status", "labels"), pins=("functions",)), _get("/v1/projects/{p}/locations/-/functions")),
     (Contract("gcp-firewalls", "items", ("name", "direction", "allowed", "sourceRanges", "disabled", "priority"), pins=("source_ranges", "allowed", "direction")), _get("/compute/v1/projects/{p}/global/firewalls")),
@@ -75,6 +89,8 @@ CASES: tuple[tuple[Contract, Any], ...] = (
     (Contract("gcp-logging-entries", "entries", ("insertId", "logName", "resource", "timestamp"), pins=("entries", "logName")), _logging),
     (Contract("gcp-service-health", "events", empty=True, pins=("events",)), _get("/v1/projects/{p}/locations/global/events")),
     (Contract("gcp-recommender", "recommendations", ("name", "stateInfo.state"), pins=("recommendations",)), _get(f"/v1/projects/{{p}}/locations/global/recommenders/{_RECOMMENDER}/recommendations")),
+    (Contract("gcp-gke-get", "", ("name", "selfLink", "location"), absent=("nodePools",), pins=("nodePools", "autoprovisioned")), _gke_get),
+    (Contract("gcp-alert-policies", "alertPolicies", ("name", "displayName"), absent=("severity",), pins=("display_name", "severity", "list_alert_policies")), _get("/v3/projects/{p}/alertPolicies")),
     (Contract("gcp-gke-list", "clusters", ("name", "location", "selfLink"), pins=("selfLink", "location")), _get("/container/v1/projects/{p}/locations/-/clusters")),
 )
 

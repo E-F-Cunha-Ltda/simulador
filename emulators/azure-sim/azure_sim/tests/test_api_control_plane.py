@@ -93,7 +93,23 @@ def test_advisor_recommendations(api_client) -> None:
         f"{_SCOPE}/providers/Microsoft.Advisor/recommendations?api-version={_ADVISOR_VERSION}"
     )
     assert resp.status_code == 200
-    assert "value" in resp.json()
+    rows = resp.json()["value"]
+    assert rows
+    for row in rows:
+        assert row["type"] == "Microsoft.Advisor/recommendations"
+        assert row["name"] == row["id"]
+        properties = row["properties"]
+        assert properties["category"] == "Cost"
+        # Only what the estate backs: no impact, no sentence, no risk (Advisor writes those per
+        # recommendation type and the estate carries none).
+        assert not {"impact", "shortDescription", "risk", "lastUpdated", "recommendationTypeId"} & set(properties)
+        if "impactedField" in properties:
+            arm_id = properties["resourceMetadata"]["resourceId"]
+            # the type the row says is the type its own ARM id carries (a database is nested
+            # under its server, so the id has more segments than the type)
+            assert arm_id.split("/providers/")[1].split("/")[0] == properties["impactedField"].split("/")[0]
+            assert arm_id.endswith(f"/{properties['impactedValue']}")
+    assert any("impactedField" in row["properties"] for row in rows)
 
 
 def test_graph_users_and_mfa(api_client) -> None:
