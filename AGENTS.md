@@ -32,6 +32,12 @@ O `--destinations` deriva o destino de cada superfície de **três** fontes, nes
    `fidelity/destinations.py::LIVE_API_SURFACES` (é uma tabela *declarada*, porque o emulador é código
    e o que ele serve está no código dele);
 3. o **entregador** decide o que existe — `deliver/core.py::PUBLISHED_SURFACES` é a fonte única.
+   *(2026-11-27, Bloco 4)* Cinco superfícies sem leitor no CloudPilot (VPC flow logs e Config snapshot da AWS,
+   export OCSF do Security Hub, NSG e VNet flow logs da Azure) são **sob demanda**: ficam fora da entrega diária
+   e só são publicadas com `python -m tools.synthetic_clouds.deliver --include-opt-in` (ou `DELIVERY_INCLUDE_OPT_IN=1`).
+   O estado mora na tabela `deliver/surfaces.py` (`opt_in`), **não** no bloco `delivery` da spec, que
+   descreve o contrato do provedor. O `--destinations` as mostra como *SOB DEMANDA*: nem lacuna, nem publicada.
+   Medição atual: **11 publicadas · 5 sob demanda · 44 rotas ao vivo · 0 lacunas** (60 superfícies).
 
 Duas regras que o `--destinations` impõe e que os testes exigem:
 
