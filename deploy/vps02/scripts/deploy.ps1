@@ -121,7 +121,7 @@ switch ($Action) {
         Send-Tree "$stage\containers\systemd" $script:QuadletDir
         Send-Tree "$stage\systemd-user" '/home/deploy/.config/systemd/user'
         Invoke-Vps02 'systemctl --user daemon-reload'
-        Write-Host 'units installed; nothing started (the timer is installed but not enabled)'
+        Write-Host 'units installed; nothing started (Units never enables or disables sim-generate.timer)'
     }
     'Up' {
         Assert-Memory
