@@ -585,7 +585,7 @@ agendada 2026-12-04 12:00) e os scripts `scripts/*.ps1`. Relatório final com as
 * **Medido localmente (Docker, perfil medium, sem entrega):** um dia gerado em 31 s, 12 157 artefatos, 198 MB.
 
 **O que está implantado (medido na vps-02 em 2026-12-03).** Imagens `simulador-*:df5e39fb`,
-`cloudpilot-backend:a3ea27b0` (a mesma da produção) e `cloudpilot-frontend:a3ea27b0-hml`. Desvios do desenho
+`cloudpilot-backend:f8ac5a1c` (a mesma da produção; a vps-02 subiu de `a3ea27b0` para `f8ac5a1c` em 2026-12-03 pelo `SyncProd`) e `cloudpilot-frontend:f8ac5a1c-hml`. Desvios do desenho
 encontrados no deploy, corrigidos e versionados:
 
 * **Postgres é `pgvector/pgvector:0.8.7-pg17`**, não `postgres:17-alpine`: a migração 084 exige a extensão `vector`
@@ -608,6 +608,8 @@ encontrados no deploy, corrigidos e versionados:
   esse campo com 12 dígitos (*"CUR payer account configuration must be a 12-digit AWS account ID"*): 0 linhas promovidas
   até ele existir. O `seed-hml-accounts.ps1` grava `911368690069` direto no banco de HML (idempotente).
 * **O plano do workspace `CloudPilot HML` foi para `enterprise`** só no banco de HML (o `free` permite 2 contas).
+
+**Alinhar o HML à versão da produção (`deploy.ps1 -Action SyncProd`, 2026-12-03).** A HML roda a **mesma tag** que a vps-01. A ação lê a tag do `backend`, `celery-worker`, `celery-beat` e `frontend` da vps-01 (só `podman ps`, nada lá é tocado; tags diferentes entre si abortam), constrói o frontend HML (`VITE_API_URL=http://localhost:8020`, tag `<tag>-hml`) a partir de um worktree temporário e limpo do commit em `D:\Projetos\cloudpilot-deploy\.worktrees\hml-<tag>` (removido no fim; nunca do checkout sujo; `packages/ui` recebe `npm ci` e `npm run build` dentro do worktree), copia backend e frontend por `docker save | ssh | podman load` (sem token do GHCR), reescreve **só** as cinco units `hml-backend/worker/beat/migrate/frontend` (as units do simulador mantêm a tag `df5e39fb`), faz o `pg_dump` pré-migração (`Backup-HmlDatabase`), para os quatro serviços, reexecuta `hml-migrate` (`alembic upgrade head`) e sobe backend, worker, beat e frontend com a checagem de `MemAvailable` (aborta abaixo de 6 GiB). Repetível: se o HML já roda a tag, termina sem backup nem reinício. `-ProdTag <tag>` força uma tag. Pré-requisito local: a imagem `cloudpilot-backend:<tag>` no docker (ou `docker login ghcr.io` para o pull). Medido na primeira execução: tag `f8ac5a1c`, backup `~/backups/hml-db-20261203-160259.sql.gz` (433 920 bytes, modo 600), alembic em `179_v179_plane_sync_plugin (head)`, os 4 serviços `healthy`, vps-01 `HEALTHY` antes e depois.
 
 **Medido na vps-02 (2026-12-03):** os 15 containers de longa duração somam 6,5–7,5 GB em regime (duas amostras do `podman stats`); `MemAvailable` caiu de
 19 180 MiB para ≈13–14 GiB. Um dia gerado ocupa ≈174 MB em `sim-out` (dia 1 do mês, cresce com o mês); a entrega
