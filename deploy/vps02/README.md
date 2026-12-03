@@ -69,7 +69,8 @@ azure-sim cold start there, delivery duration.
    `/costs`, `/finops`, `/security` and k8s pages through the tunnel
    (`ssh -L 3020:127.0.0.1:3020 -L 8020:127.0.0.1:8020 admin@85.208.156.93`).
 
-Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`.
+Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
+Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, set the previous image tag, then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
 
 ## Known limits
 

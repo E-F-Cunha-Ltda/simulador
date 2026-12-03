@@ -5,7 +5,14 @@
   Stop     stop every hml-*/sim-* service and the generation timer (data kept).
   Remove   Stop + delete the unit files and daemon-reload (volumes and env kept).
   Purge    Remove + delete the named volumes and ~/.config/cloudpilot-hml. Needs -Confirm:$true
-           typed by the operator; the volumes hold only regenerable synthetic data.
+           typed by the operator. WARNING: ~/.config/cloudpilot-hml holds the generated secrets (including
+           the Infisical ENCRYPTION_KEY/KMS key in env/hml-infisical.env, NOT regenerable once any data was
+           encrypted with it), the HML CA bundle and the server certificates. The synthetic volumes are
+           regenerable; the HML database and Infisical data are not, without a dump (~/backups, outside
+           this tree, is not deleted).
+  Restore a schema/database rollback (after Stop of hml-backend/worker/beat/migrate, previous image tag
+  in the unit comment):
+    gunzip -c ~/backups/hml-db-<ts>.sql.gz | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'
   Plane, AFFiNE and observability units are never named here. After any action, check that the
   non-HML container count is unchanged (24 at 2026-12-03) and that vps-01 `stackctl healthcheck`
   still says HEALTHY.

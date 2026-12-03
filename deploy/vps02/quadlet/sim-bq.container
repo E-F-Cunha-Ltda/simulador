@@ -1,11 +1,12 @@
 [Unit]
 Description=BigQuery emulator
 After=hml-network.service
+# No release tag exists for this build: the digest below is what the registry tags 'main' and 'latest' (checked 2026-12-03); the semver tags 1.0.0/1.0.1 are different digests.
 
 [Container]
 ContainerName=sim-bq
 Network=hml.network
-Image=ghcr.io/jjviscomi/bqemulator:latest@sha256:74a00b12add6e5676ea7fb15b78a31aff0c5904ddc2bcf5481194edd5ebcdadc
+Image=ghcr.io/jjviscomi/bqemulator:main@sha256:74a00b12add6e5676ea7fb15b78a31aff0c5904ddc2bcf5481194edd5ebcdadc
 NetworkAlias=bigquery-emulator
 Volume=sim-bq-data.volume:/data
 Environment=PROJECTS=synthetic

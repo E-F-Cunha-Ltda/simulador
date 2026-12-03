@@ -5,7 +5,7 @@ After=hml-network.service
 [Container]
 ContainerName=sim-s3
 Network=hml.network
-Image=docker.io/adobe/s3mock:latest@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+Image=docker.io/adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
 NetworkAlias=s3mock
 Volume=sim-s3-data.volume:/s3mock-data
 Environment=COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=synthetic-focus12-daily-full

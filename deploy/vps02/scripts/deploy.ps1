@@ -13,7 +13,10 @@
     Certs     upload ca.crt, server*.crt/key from the local HML CA dir (never ca.key), then build
               ca-bundle.pem inside the backend image.
     Units     render and upload the Quadlet files, daemon-reload.
-    Up        start data stores -> simulator -> HML app, one health gate and one memory check per
+    Backup    pg_dump of cloudpilot_hml to ~/backups/hml-db-<ts>.sql.gz (mode 600). Up runs it itself right before
+              hml-migrate (on every deploy, including the first, where the dump is just empty); a schema
+              change from `alembic upgrade` can only be undone by restoring this file.
+    Up        start data stores -> simulator -> pg_dump -> HML app, one health gate and one memory check per
               step; aborts if MemAvailable < 6 GB.
     Status    read-only: units, podman ps, free, df.
   The unit files record the previous image tag in a comment so rollback is a tag change.
@@ -23,7 +26,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Env', 'Certs', 'Units', 'Up', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Status')][string]$Action,
     [string]$SimTag = (Get-SimTag),
     [string]$CpTag = 'a3ea27b0',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
@@ -59,6 +62,12 @@ function Assert-Memory {
     if ($available -lt $MinAvailableMiB) { throw "MemAvailable $available MiB < $MinAvailableMiB MiB: aborting before the next step" }
 }
 
+function Backup-HmlDatabase {
+    # Dump of the application database only (the Infisical DB is rebuilt by its own bootstrap).
+    # The password stays inside the container environment; nothing is printed.
+    Write-Host '==> pg_dump cloudpilot_hml (pre-migration backup)'
+    Invoke-Vps02 'umask 077; mkdir -p /home/deploy/backups && podman exec hml-postgres sh -c "pg_dump -U \"$POSTGRES_USER\" --no-owner --clean --if-exists cloudpilot_hml" | gzip > /home/deploy/backups/hml-db-$(date +%Y%m%d-%H%M%S).sql.gz && ls -l /home/deploy/backups/hml-db-*.sql.gz | tail -1'
+}
 function Start-Step([string[]]$Units) {
     foreach ($unit in $Units) {
         Write-Host "==> start $unit"
@@ -109,6 +118,7 @@ switch ($Action) {
     'Up' {
         Assert-Memory
         Start-Step @('hml-network', 'hml-postgres', 'hml-redis', 'sim-azurite', 'sim-s3', 'sim-bq', 'sim-render', 'sim-aws', 'sim-gcp-provision', 'sim-gcp', 'sim-k8s', 'sim-front', 'sim-azure')
+        Backup-HmlDatabase
         Start-Step @('hml-infisical', 'hml-migrate', 'hml-backend')
         Write-Host '==> create the HML admin (idempotent; the script is read from the CloudPilot checkout, not copied into this repo)'
         $adminScript = Join-Path $CloudPilotRepo 'backend\scripts\create_admin_user.py'
@@ -117,6 +127,7 @@ switch ($Action) {
         Start-Step @('hml-worker', 'hml-beat', 'hml-frontend')
         Write-Host 'The daily timer is NOT enabled here: measure one generate-day run first (README, step 5).'
     }
+    'Backup' { Backup-HmlDatabase }
     'Status' {
         Invoke-Vps02 "systemctl --user list-units 'hml-*' 'sim-*' --no-legend --no-pager; podman ps --format '{{.Names}} {{.Status}}' | grep -E '^(hml|sim)-' ; free -m; df -h /"
     }

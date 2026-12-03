@@ -6,7 +6,7 @@ Requires=hml-postgres.service hml-redis.service
 [Container]
 ContainerName=hml-infisical
 Network=hml.network
-Image=docker.io/infisical/infisical:latest@sha256:cb1791b1f283664b938e5cc6fb91dc5b4b6a2b986c76b514d66a4043aa915a37
+Image=docker.io/infisical/infisical:v0.167.20@sha256:cb1791b1f283664b938e5cc6fb91dc5b4b6a2b986c76b514d66a4043aa915a37
 NetworkAlias=infisical
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-infisical.env
 Volume=hml-infisical-data.volume:/backend/data
