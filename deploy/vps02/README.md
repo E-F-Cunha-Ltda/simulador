@@ -3,7 +3,7 @@
 Rootless Quadlet units for the user `deploy` on vps-02 (`85.208.156.93`, podman 6.1.4, no
 `stackctl`, no docker). Design and decisions: `.agents/tasks/simulador-vps02/design.md`.
 Decisions in force: browser access by SSH tunnel only (1b), production backend tag
-`a3ea27b0` with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
+(`f8ac5a1c` since 2026-12-03, kept equal to vps-01 by `deploy.ps1 -Action SyncProd`) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
 versioned here (4a), daily timer 12:00 BRT (5a), memory limits on every unit (6a), empty database
 seeded by script (7a).
 
@@ -73,6 +73,21 @@ azure-sim cold start there, delivery duration.
 Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
 Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, re-run `deploy.ps1 -Action Units` with the previous `-SimTag`/`-CpTag` (note them from `podman ps` before deploying; units do not record them), then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
 
+## Aligning HML with the production version (`deploy.ps1 -Action SyncProd`)
+HML runs the same CloudPilot tag as vps-01 (decision of 2026-12-03). One command does it, and it can be repeated:
+```powershell
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action SyncProd            # tag read from vps-01
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action SyncProd -ProdTag f8ac5a1c   # force a tag
+```
+What it does, in order:
+1. Reads the tag of `backend`, `celery-worker`, `celery-beat` and `frontend` on vps-01 with one read-only `podman ps` (it aborts if they differ). Production is never restarted, pulled or reconfigured.
+2. Returns early ("nothing to do") when `hml-backend`, `hml-worker`, `hml-beat` and `hml-frontend` already run that tag.
+3. Backend: uses the local `ghcr.io/efcunha/cloudpilot-backend:<tag>` image (needs it in docker, or `docker login ghcr.io` for a pull).
+4. Frontend: creates `<CloudPilotRepo>\.worktrees\hml-<tag>` (a detached, clean checkout of the commit), runs `npm ci` and `npm run build` in `packages/ui` (git-ignored inputs of the Dockerfile), builds `cloudpilot-frontend:<tag>-hml` with `VITE_API_URL=http://localhost:8020` via `build-frontend-hml.ps1`, and removes the worktree. The dirty checkout is never built.
+5. `docker save | ssh | podman load` of both images (no GHCR token on vps-02).
+6. Re-renders and uploads only `hml-backend`, `hml-worker`, `hml-beat`, `hml-migrate` and `hml-frontend`; simulator units keep their tag.
+7. `Backup-HmlDatabase` (`~/backups/hml-db-<ts>.sql.gz`), stops the four app units, restarts `hml-migrate` (`alembic upgrade head`), starts backend, worker, beat and frontend, aborting if `MemAvailable` < 6 GiB. Prints the images and `alembic current` / `heads`.
+Rollback of a schema change: restore the dump as described under "Rollback" and re-run `-Action Units` with the previous `-CpTag`.
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
 ```powershell
