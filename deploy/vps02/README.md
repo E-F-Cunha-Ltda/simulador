@@ -93,7 +93,13 @@ synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP
   check goes to the real STS with a synthetic key and fails; the seed re-checks after the config.
 * The `aws_focus` upload into s3mock done by `aws-up.ps1` (`aws_sim.upload`) is not replayed: the
   daily tick delivers the S3 surfaces. Add a one-shot if aws-sim must serve that tree.
-* CloudPilot-side bugs that distort HML results are listed in the design, section 12.
+* CloudPilot-side bugs that distort HML results are listed in the design, section 12, and in
+  `.agents/tasks/simulador-vps02/final-report.md`.
+* Restarting `sim-bq` cascades through `Requires=`: `sim-gcp-provision` (reloads the topology),
+  `sim-gcp`, `sim-front` and `hml-backend` restart, and `hml-worker`/`hml-beat` are **stopped** and stay
+  down. Run `systemctl --user start hml-worker hml-beat` afterwards (measured: about 6 minutes in total).
+* No CloudPilot API sets `external_account_id` on a `static_keys` AWS account, and the CUR promotion
+  needs it; `seed-hml-accounts.ps1` writes `911368690069` straight into the HML database.
 
 ## Phase C checklist (open review items, not implemented in Phase B)
 

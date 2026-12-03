@@ -538,7 +538,9 @@ simulador a partir da VPS; um túnel reverso para a máquina do operador não é
 * units **Quadlet** no usuário `deploy` (podman 6.1.4 rootless, linger ativo) — o mesmo modelo da
   vps-01. **Não há `docker` nem `compose` na instância**: os `scripts/synthetic-clouds/*.ps1` e os
   `compose*.yaml` são o caminho local, não o da VPS;
-* imagens **construídas no Windows e publicadas no GHCR**, como o `deploy-vps.ps1` do CloudPilot;
+* imagens **construídas no Windows** a partir de um commit limpo. O plano era publicá-las no GHCR; no deploy
+  (2026-12-03) elas foram **copiadas por ssh** (`docker save | ssh -C | podman load`, `deploy.ps1 -Action Images`):
+  nada foi publicado no GHCR e **nenhum token do GHCR existe na vps-02**. As units não têm `Pull=`;
 * **nenhuma porta do simulador publicada no host**. O acesso do navegador ao CloudPilot de HML é por **túnel SSH** (decisão de 2026-12-03): só hml-backend (127.0.0.1:8020) e hml-frontend (127.0.0.1:3020) publicam, em loopback; nenhuma mudança de Traefik, DNS ou ufw. Traefik da vps-01 só entraria numa decisão futura;
 * **limite de memória por unit**: a vps-02 não tem swap.
 
@@ -546,7 +548,7 @@ simulador a partir da VPS; um túnel reverso para a máquina do operador não é
 `medium`): **≈3,7 GiB** de RAM (`azure-sim` 2,0 GiB, `aws-sim` 895 MiB, `bigquery-emulator`
 377 MiB, `s3mock` 214 MiB, `gcp-sim` 211 MiB, `azurite` 75 MiB), CPU ≈0 em repouso, subida a frio
 **340 s**, imagens ≈1,1 GB. A vps-02: 8 vCPU, 23 GiB (≈18 GiB disponíveis com os ≈6 GiB que já
-rodam), 267 GB livres. O consumo do CloudPilot de HML **não** foi medido.
+rodam), 267 GB livres. O consumo do CloudPilot de HML só foi medido depois do deploy (abaixo).
 
 **Armadilha medida: `docker cp` no cliente Kiri.** O `gcp-up.ps1` copia as fixtures para os volumes
 com `docker cp` num container auxiliar; no Kiri o comando **sai com 0 e não copia nada**, e o
@@ -559,10 +561,11 @@ funciona. O deploy na VPS não herda esse mecanismo.
 `ssh-cloudpilot-vps-02` ainda fixava outra (`SHA256:JnYItqfE…`) e recusa a conexão: atualize o
 `trustedHostKey` depois de conferir a chave pelo console da Contabo.
 
-**Implementação (`deploy/vps02/`, fase B de 2026-12-03; nada escrito nas VPS ainda).** Units Quadlet
+**Implementação (`deploy/vps02/`, branch `feat/simulador-vps02-hml`; implantada na vps-02 em 2026-12-03).** Units Quadlet
 `sim-*` e `hml-*` (19 containers, 8 volumes, rede `cloudpilot-hml` 10.90.0.0/24), timer
-`sim-generate.timer` (12:00 America/Sao_Paulo, instalado e **não habilitado** até medir uma execução) e os
-scripts `scripts/*.ps1`. Fatos que a implementação mediu ou corrigiu e que valem para quem mexer aqui:
+`sim-generate.timer` (12:00 America/Sao_Paulo, **habilitado** depois de uma execução medida; primeira execução
+agendada 2026-12-04 12:00) e os scripts `scripts/*.ps1`. Relatório final com as medições:
+`.agents/tasks/simulador-vps02/final-report.md`. Fatos que a implementação mediu ou corrigiu e que valem para quem mexer aqui:
 
 * **Chave privada na imagem.** O `COPY emulators/azure-sim` do `Containerfile` levava o diretório
   `tls/` (git-ignorado) com `ca.key` e `server.key` para dentro da imagem do azure-sim. Os
@@ -579,9 +582,38 @@ scripts `scripts/*.ps1`. Fatos que a implementação mediu ou corrigiu e que val
   montam somente leitura.
 * **`ENVIRONMENT` do CloudPilot é um `Literal`** (`development|staging|production|test`): HML usa `staging`.
   A senha do admin é `ADMIN_BOOTSTRAP_SECRET`. `COST_SYNC_CRON_HOUR` é em **UTC**.
-* **Medido localmente (Docker, perfil medium, sem entrega):** um dia gerado em 31 s, 12 157 artefatos, 198 MB. Não medido
-  (precisa da VPS): pico de RAM, subida a frio do azure-sim lá, duração da entrega. O bootstrap do Infisical de HML
-  (projeto, identidade, chave KMS) **não está automatizado**.
+* **Medido localmente (Docker, perfil medium, sem entrega):** um dia gerado em 31 s, 12 157 artefatos, 198 MB.
+
+**O que está implantado (medido na vps-02 em 2026-12-03).** Imagens `simulador-*:df5e39fb`,
+`cloudpilot-backend:a3ea27b0` (a mesma da produção) e `cloudpilot-frontend:a3ea27b0-hml`. Desvios do desenho
+encontrados no deploy, corrigidos e versionados:
+
+* **Postgres é `pgvector/pgvector:0.8.7-pg17`**, não `postgres:17-alpine`: a migração 084 exige a extensão `vector`
+  (a mesma versão do pgvector da produção).
+* **O Infisical de HML é configurado por script** (`deploy.ps1 -Action Infisical`: projeto, identidade, chave KMS,
+  verificação de cifra/decifra). A identidade tem papel de admin no projeto KMS de HML, não um papel só de KMS.
+* **A entrega não é `tick --deliver`**: esse caminho ignora os `DELIVERY_*` e manda tudo para `localhost`. O
+  `bin/generate-day.sh` gera com `tick` e entrega cada dia ainda não entregue com
+  `python -m tools.synthetic_clouds.deliver --day`, registrando-o em `_state/delivered.txt`.
+* **O `bqemulator` guarda os dados em `/var/lib/bqemulator`** (o `BQEMU_DATA_DIR` da imagem); `DATA_DIR` não é lido.
+  O volume `sim-bq-data` montado em `/data` ficava vazio e as tabelas viviam na camada do container, perdidas num
+  restart. Corrigido na fase D: o volume vai em `/var/lib/bqemulator` (108 MB depois do provisionamento e da entrega).
+* **Reiniciar o `sim-bq` reinicia em cascata** (`Requires=`): `sim-gcp-provision` (≈90 s de carga), `sim-gcp`,
+  `sim-front`, `hml-backend`, e **para** `hml-worker` e `hml-beat`, que **não voltam sozinhos**:
+  `systemctl --user start hml-worker hml-beat` depois. A cascata completa levou ≈6 min.
+* **Worker e beat precisam de `CHOWN SETUID SETGID`** para trocar de usuário, e o health check deles é "o celery está
+  rodando" (o da imagem só serve para a API). O certificado do front cobre todos os aliases, incluindo
+  `opencost.synthetic-clouds.test`.
+* **A conta AWS `static_keys` não ganha `external_account_id` por nenhuma API** do CloudPilot, e a promoção do CUR exige
+  esse campo com 12 dígitos (*"CUR payer account configuration must be a 12-digit AWS account ID"*): 0 linhas promovidas
+  até ele existir. O `seed-hml-accounts.ps1` grava `911368690069` direto no banco de HML (idempotente).
+* **O plano do workspace `CloudPilot HML` foi para `enterprise`** só no banco de HML (o `free` permite 2 contas).
+
+**Medido na vps-02 (2026-12-03):** os 15 containers de longa duração somam 6,5–7,5 GB em regime (duas amostras do `podman stats`); `MemAvailable` caiu de
+19 180 MiB para ≈13–14 GiB. Um dia gerado ocupa ≈174 MB em `sim-out` (dia 1 do mês, cresce com o mês); a entrega
+diária soma ≈1 MB no s3mock e ≈18 MB no BigQuery. Ingestão de um dia no banco de HML: AWS cur-legacy 2 970 linhas
+(3 dias), GCP 1 110, Azure 475. Os aliases de hostname real resolvem para `10.90.0.x` só na rede `cloudpilot-hml`;
+os containers da rede `cloudpilot` da vps-02 e o backend da produção na vps-01 resolvem os endereços públicos reais.
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo

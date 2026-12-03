@@ -32,13 +32,15 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'Status')][string]$Action,
-    [string]$SimTag = (Get-SimTag),
+    [string]$SimTag = '',
     [string]$CpTag = 'a3ea27b0',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
     [int]$MinAvailableMiB = 6144
 )
 . "$PSScriptRoot\_common.ps1"
+# Get-SimTag lives in _common.ps1, which is not loaded yet when the param defaults are evaluated.
+if (-not $SimTag) { $SimTag = Get-SimTag }
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) "hml-stage-$SimTag"
 
