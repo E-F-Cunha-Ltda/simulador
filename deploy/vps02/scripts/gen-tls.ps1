@@ -16,15 +16,16 @@ $resolvedOut = [IO.Path]::GetFullPath($OutDir)
 if ($resolvedOut.StartsWith($script:RepoRoot, [StringComparison]::OrdinalIgnoreCase)) {
     throw "refusing to write key material inside the repository: $resolvedOut"
 }
-if ((Test-Path (Join-Path $resolvedOut 'ca.crt')) -and -not $Force) {
-    Write-Host "CA already exists in $resolvedOut (use -Force to regenerate). Nothing to do."
-    exit 0
-}
 $python = Join-Path $script:RepoRoot '.venv\Scripts\python.exe'
 Push-Location $script:RepoRoot
 try {
-    Invoke-Checked 'generate CA + Azure leaf' { & $python emulators\azure-sim\scripts\gen_dev_tls.py --out $resolvedOut }
-    Invoke-Checked 'generate cloud-front leaf' { & $python emulators\azure-sim\scripts\gen_cloud_front_tls.py --out $resolvedOut }
+    if ((Test-Path (Join-Path $resolvedOut 'ca.crt')) -and -not $Force) {
+        Write-Host "CA already exists in $resolvedOut (use -Force to regenerate); checking the front leaf only."
+    } else {
+        Invoke-Checked 'generate CA + Azure leaf' { & $python emulators\azure-sim\scripts\gen_dev_tls.py --out $resolvedOut }
+    }
+    # The front leaf must name every sim-front alias (opencost.synthetic-clouds.test is not a generator default).
+    Invoke-Checked 'generate/verify cloud-front leaf' { & $python (Join-Path $PSScriptRoot 'front_leaf.py') $resolvedOut }
 } finally { Pop-Location }
 
 # Lock the directory down to the current user (ca.key must not be readable by others).
