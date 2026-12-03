@@ -50,16 +50,25 @@ function Assert-HostKey {
 function Invoke-Vps02 {
     # Runs a command as the `deploy` user (rootless podman/systemd --user) on vps-02.
     param([Parameter(Mandatory)][string]$Command, [string]$StdinFile)
-    $remote = "sudo -u deploy env $($script:UserEnv) sh -c '$($Command -replace "'", "'\''")'"
+    # cd /tmp: admin's home is not readable by deploy; -n: never prompt for a sudo password.
+    $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) sh -c '$($Command -replace "'", "'\''")'"
     $sshArgs = @('-i', $script:SshKey, '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes', "admin@$($script:Vps02Host)", $remote)
     if ($StdinFile) { Get-Content -Raw -Path $StdinFile | & ssh @sshArgs } else { & ssh @sshArgs }
     if ($LASTEXITCODE -ne 0) { throw "remote command failed (exit $LASTEXITCODE): $Command" }
 }
 
+function Send-Image {
+    # Copies a locally built image to the deploy user's podman store (no registry credential on vps-02).
+    # cmd /c keeps the docker save stream binary-clean end to end.
+    param([Parameter(Mandatory)][string]$Ref)
+    $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman load"
+    cmd /c "docker save $Ref | ssh -i `"$($script:SshKey)`" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes admin@$($script:Vps02Host) `"$remote`""
+    if ($LASTEXITCODE -ne 0) { throw "image transfer failed: $Ref" }
+}
 function Send-Tree {
     # Streams a local directory into $RemoteDest (as deploy) through tar over ssh.
     param([Parameter(Mandatory)][string]$LocalDir, [Parameter(Mandatory)][string]$RemoteDest)
-    $remote = "sudo -u deploy sh -c 'mkdir -p $RemoteDest && tar -C $RemoteDest -xf -'"
+    $remote = "cd /tmp; sudo -n -u deploy sh -c 'mkdir -p $RemoteDest && tar -C $RemoteDest -xf -'"
     tar -C $LocalDir -cf - . | ssh -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "admin@$($script:Vps02Host)" $remote
     if ($LASTEXITCODE -ne 0) { throw "upload to $RemoteDest failed" }
 }

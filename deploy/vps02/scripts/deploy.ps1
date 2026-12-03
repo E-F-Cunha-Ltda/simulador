@@ -8,6 +8,8 @@
     Plan      render units locally into a staging dir and print what would be uploaded (no ssh).
     Snapshot  read-only pre-state on vps-02 saved to ~/backups/hml-pre-<ts>/ (units, podman ps,
               networks, ufw, df, free) -- the rollback reference.
+    Images    docker save | ssh | podman load of the private images (simulador-*:<SimTag>,
+              cloudpilot-backend:<CpTag>, cloudpilot-frontend:<CpTag>-hml); no GHCR token on vps-02.
     Env       upload bin/ + postgres-init/ + nginx.conf, run bin/init-env.sh (secrets generated ON
               the host, never printed).
     Certs     upload ca.crt, server*.crt/key from the local HML CA dir (never ca.key), then build
@@ -26,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Status')][string]$Action,
     [string]$SimTag = (Get-SimTag),
     [string]$CpTag = 'a3ea27b0',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
@@ -129,6 +131,14 @@ switch ($Action) {
         Invoke-Vps02 'podman exec -i hml-backend /app/.venv/bin/python - --from-env --if-not-exists' -StdinFile $adminScript
         Start-Step @('hml-worker', 'hml-beat', 'hml-frontend')
         Write-Host 'The daily timer is NOT enabled here: measure one generate-day run first (README, step 5).'
+    }
+    'Images' {
+        foreach ($repo in 'simulador-azure-sim', 'simulador-aws-sim', 'simulador-gcp-sim', 'simulador-k8s-sim', 'simulador-generator') {
+            Write-Host "==> load $repo`:$SimTag"; Send-Image "$($script:Registry)/$repo`:$SimTag"
+        }
+        foreach ($ref in "cloudpilot-backend:$CpTag", "cloudpilot-frontend:$CpTag-hml") {
+            Write-Host "==> load $ref"; Send-Image "$($script:Registry)/$ref"
+        }
     }
     'Backup' { Backup-HmlDatabase }
     'Status' {

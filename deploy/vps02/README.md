@@ -50,10 +50,11 @@ azure-sim cold start there, delivery duration.
 
 ## PHASE C runbook
 
-1. `scripts/gen-tls.ps1` (local). `scripts/build-push.ps1 -Push` and
-   `scripts/build-frontend-hml.ps1 -Push` (needs `docker login ghcr.io` with write scope).
-2. On vps-02, once, as `deploy`: `podman login ghcr.io` with a `read:packages` token typed on the
-   host (stored in `~/.config/containers/auth.json`, mode 600).
+1. `scripts/gen-tls.ps1` (local). `scripts/build-push.ps1` and `scripts/build-frontend-hml.ps1`
+   (local build from a clean tree; `-Push` to GHCR is optional).
+2. `deploy.ps1 -Action Images`: `docker save | ssh | podman load` of the seven private images into
+   the `deploy` store. No GHCR token is stored on vps-02 (Phase C decision, 2026-12-03); the
+   units have no `Pull=`, so podman uses the loaded image.
 3. `deploy.ps1 -Action Snapshot`, `Env`, `Certs`, `Units`, then `Up`. Check `-Action Status`, and
    on vps-01 `sudo stackctl healthcheck` = `HEALTHY` after every step.
 4. **Infisical bootstrap (not automated, not verified here).** `hml-infisical` starts empty. Create
