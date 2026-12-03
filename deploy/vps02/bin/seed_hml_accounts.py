@@ -92,7 +92,10 @@ def ensure_account(token: str, name: str, payload: dict[str, object]) -> str | N
                 return str(item["id"])
     status, created = call("POST", "/cloud-accounts/", payload, token)
     if status != 201 or not isinstance(created, dict):
-        print(f"account {name!r}: create failed HTTP {status}", file=sys.stderr)
+        # Only a string `detail` is shown: a 422 body echoes the input (credentials), a 4xx detail does not.
+        detail = created.get("detail") if isinstance(created, dict) else None
+        reason = detail[:200] if isinstance(detail, str) else "(no text detail)"
+        print(f"account {name!r}: create failed HTTP {status}: {reason}", file=sys.stderr)
         return None
     print(f"account {name!r}: created (connection_status={created.get('connection_status')})")
     return str(created["id"])

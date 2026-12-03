@@ -20,6 +20,9 @@
               change from `alembic upgrade` can only be undone by restoring this file.
     Up        start data stores -> simulator -> pg_dump -> HML app, one health gate and one memory check per
               step; aborts if MemAvailable < 6 GB.
+    Infisical bin/infisical_bootstrap.py in a backend one-shot: instance bootstrap, machine identity,
+              KMS project and key, round-trip check, INFISICAL_* into hml-app.env (backup kept);
+              then restarts hml-backend/worker/beat. Idempotent; prints no value.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -28,7 +31,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'Status')][string]$Action,
     [string]$SimTag = (Get-SimTag),
     [string]$CpTag = 'a3ea27b0',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
@@ -139,6 +142,13 @@ switch ($Action) {
         foreach ($ref in "cloudpilot-backend:$CpTag", "cloudpilot-frontend:$CpTag-hml") {
             Write-Host "==> load $ref"; Send-Image "$($script:Registry)/$ref"
         }
+    }
+    'Infisical' {
+        New-Stage
+        Send-Tree "$stage\cloudpilot-hml\bin" "$($script:RemoteBase)/bin"
+        Invoke-Vps02 "podman run --rm --network cloudpilot-hml --user 0 --entrypoint /app/.venv/bin/python -v $($script:RemoteBase)/env:/env -v $($script:RemoteBase)/bin:/opt/hml-bin:ro $($script:Registry)/cloudpilot-backend:$CpTag /opt/hml-bin/infisical_bootstrap.py"
+        Write-Host '==> restart the app units so they read the INFISICAL_* values'
+        Invoke-Vps02 'systemctl --user restart hml-backend.service hml-worker.service hml-beat.service'
     }
     'Backup' { Backup-HmlDatabase }
     'Status' {

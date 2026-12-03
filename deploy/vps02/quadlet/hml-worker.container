@@ -16,6 +16,8 @@ Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
 Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
 Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
 DropCapability=ALL
+# The image entrypoint drops to uid 100 with setpriv (and chowns the beat schedule): it needs these three.
+AddCapability=CHOWN SETUID SETGID
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=512m
 PodmanArgs=--oom-score-adj=500 --memory=3g
