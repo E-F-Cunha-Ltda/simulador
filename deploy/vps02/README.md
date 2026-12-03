@@ -3,7 +3,8 @@
 Rootless Quadlet units for the user `deploy` on vps-02 (`85.208.156.93`, podman 6.1.4, no
 `stackctl`, no docker). Design and decisions: `.agents/tasks/simulador-vps02/design.md`.
 Decisions in force: browser access by SSH tunnel only (1b), production backend tag
-(`f8ac5a1c` since 2026-12-03, kept equal to vps-01 by `deploy.ps1 -Action SyncProd`) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
+(`f8ac5a1c` since 2026-12-03, kept equal to vps-01 by `deploy.ps1 -Action SyncProd`; **since 2026-12-03 17:38 BRT the
+backend runs AHEAD of production** with `f8ac5a1c-costfix-hml`, see "HML ahead of production" below) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
 versioned here (4a), daily timer 12:00 BRT (5a), memory limits on every unit (6a), empty database
 seeded by script (7a).
 
@@ -88,6 +89,21 @@ What it does, in order:
 6. Re-renders and uploads only `hml-backend`, `hml-worker`, `hml-beat`, `hml-migrate` and `hml-frontend`; simulator units keep their tag.
 7. `Backup-HmlDatabase` (`~/backups/hml-db-<ts>.sql.gz`), stops the four app units, restarts `hml-migrate` (`alembic upgrade head`), starts backend, worker, beat and frontend, aborting if `MemAvailable` < 6 GiB. Prints the images and `alembic current` / `heads`.
 Rollback of a schema change: restore the dump as described under "Rollback" and re-run `-Action Units` with the previous `-CpTag`.
+## HML ahead of production: `f8ac5a1c-costfix-hml` (2026-12-03)
+`hml-backend`, `hml-worker`, `hml-beat` and `hml-migrate` run `ghcr.io/efcunha/cloudpilot-backend:f8ac5a1c-costfix-hml`;
+`hml-frontend` stays on `f8ac5a1c-hml`. The image is built locally (`docker build -f backend\Dockerfile --target production`)
+from CloudPilot commit `428929a1` on branch `fix/cost-window-half-open` (= production tag `f8ac5a1c` plus one fix, not pushed,
+no PR), and was copied over ssh (no GHCR). The fix: the cost readers bounded `charge_period_start` with `<= midnight of end_date`,
+so the last day of a window kept only rows stamped at 00:00 and HML's GCP rows (12:00 UTC) vanished from `/costs/analyze`
+(`no_cur_data`) and `/costs/unified`. Root cause and measurements: `.agents/tasks/hml-data/root-cause.md`.
+Switch done with `.agents/tasks/hml-data/switch-backend-costfix.ps1` (same steps as SyncProd: `Send-Image`, re-render those four
+units, `deploy.ps1 -Action Backup` -> `~/backups/hml-db-20261203-173815.sql.gz`, stop, `hml-migrate`, start with the 6 GiB
+memory check). Alembic stayed at `179_v179_plane_sync_plugin (head)`: the fix has no migration.
+
+**HML is not equal to production while this lasts.** `deploy.ps1 -Action SyncProd` returns HML to the production tag: its
+"already aligned" check compares against `cloudpilot-backend:<prod tag>`, so it sees `-costfix-hml` as different and re-renders
+the units. Run it once the fix is deployed to production (then the production tag already contains the fix), or earlier to
+drop the fix from HML. The PR and the production deploy are the user's decision.
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
 ```powershell
