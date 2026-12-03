@@ -1,0 +1,13 @@
+# Context = emulators/k8s-sim; the root .dockerignore does not apply here.
+__pycache__
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.pytest_cache
+**/tls
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*

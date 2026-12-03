@@ -5,6 +5,61 @@ superfície em `specs/<provedor>/*.schema.json` declara colunas que precisam exi
 **oficial** do provedor, com URL e data. Nada é preenchido por analogia, por plausibilidade ou por
 exemplo inventado — o que a fonte não publica fica em `unverified`, **fora** do artefato.
 
+## Documentação, prompts e handoffs vivem no AFFiNE (decidido em 2026-12-03)
+
+**Todo artefato de documentação, prompt e handoff é criado no AFFiNE**
+(`https://affine.cloudpilot.app.br`, workspace CloudPilot `3607fa8c-0a6e-48b7-854c-8de08f2142a1`),
+não só no repositório. Documento que existe apenas em `docs/`, `specs/*.md`, `.agents/`, `.kiro/` ou
+`.artifacts/` e não existe no AFFiNE é lacuna a fechar na mesma entrega. Isso inclui planos, relatórios
+de revisão, relatórios finais, designs, instruções de agente (steering/skills), memórias do projeto e
+capturas da documentação oficial usadas como evidência.
+
+A árvore no painel "Organizar" é **esta**, e nenhum documento do projeto mora fora dela:
+
+```
+Equipe - Simulador                        (node amE9Nl3ckY5JTyCg4luMK)
+└── Espaço da Equipe - Simulador          (node 6ak4AilJvgSO3eHs7yMy4)
+    └── Simulador - Biblioteca de Prompts (node I_6a-vwnQqnNQ5TmymVUp)
+        ├── Simulador Documentation       (node l8X8iX4ELYalNCajSMAwa)
+        ├── Simulador Prompt Library      (node q__KmvGNdbajZSbvPkEoS)
+        └── Simulador Specs & Handoffs    (node jVCw3JIdKims5oeS4vsms)
+```
+
+Três bases, uma página-índice cada **dentro da própria pasta**:
+
+| Base | Página-índice (doc id) | O que entra |
+|---|---|---|
+| Simulador Documentation | `VSL3hm0CRhGb6wBw0OPxw` | `AGENTS.md`, READMEs, `docs/**`, `docs/regression/**`, runbooks de `deploy/`, capturas da documentação oficial (`docs-*`, `azdocs`, `.agents/tasks/*/docs-f*`) |
+| Simulador Prompt Library | `Lm5nrCgcTeUlTtf-YUmnt` | steering (`.kiro/steering`), skills/personas de agente (`.agents/skills`), prompts de execução |
+| Simulador Specs & Handoffs | `XHGP55gxoB4kFqCkDgjW6` | `specs/**` (contratos por superfície), planos, revisões, relatórios finais e designs de `.agents/tasks/**`, memórias do projeto (`.kiro/memories`) |
+
+**A ponte MCP (`affine-bridge`) cria e move pastas**, ao contrário do MCP nativo do AFFiNE (que só tem
+`create_document`, `read_document`, `update_document`, `update_document_meta`, `doc_search`). O caminho
+para colocar um documento na base certa é `create_doc_from_markdown` com `folderId` (ou
+`move_organize_node` para um link que já existe) — **não** criar no root e deixar solto. Documento em
+`(unfiled)` é erro de publicação, não um estado aceitável.
+
+Como publicar (o caminho oficial é o script do CloudPilot; ele grava via o MCP nativo do AFFiNE, com
+`AFFINE_MCP_TOKEN` do ambiente, e põe o bloco Type/Area/Status/Owner/Source/Tags no topo):
+
+```powershell
+pwsh -File D:\Projetos\cloudpilot-deploy\scripts\affine\publish-doc.ps1 -Path <arquivo.md> `
+  -Title "Simulador — <título>" -Type <Guide|Spec|Plan|Report|Prompt|Runbook|Reference> `
+  -Area "Simulador / <Documentation|Prompt Library|Specs & Handoffs>" -Owner Simulador `
+  -Source "https://github.com/efcunha/simulador/blob/main/<caminho>"        # -DocId <id> atualiza em vez de criar
+```
+
+Regras:
+
+* Título começa com `Simulador — `. Documento acima de ~70 mil caracteres é dividido em `(parte n/m)` em
+  fronteira de seção, fora de cerca de código.
+* Depois de criar ou atualizar uma página, **acrescente-a ao índice da base** (a página-índice é uma
+  lista de links, não tabela: tabela com links chega vazia ao AFFiNE).
+* Atualizou um `.md` do repositório que já existe no AFFiNE? Republique com `-DocId`, não crie outra página.
+* Logs brutos de execução (`.txt` de pytest, `--verify`, baselines), código vendorizado e caches não são
+  documentação e ficam fora. Segredos nunca entram: nem no AFFiNE, nem no log.
+* Nenhuma entrega fecha com handoff, prompt ou relatório só no disco.
+
 ## Rodar
 
 A config de pytest, ruff e mypy **já existe** em `tools/synthetic_clouds/pyproject.toml`. Não
@@ -457,6 +512,108 @@ nova o allocation respondia `200` com `data: []`. A correção foi carregar o id
 `docs/k8s-sim-opencost-contract.md` e em `docs/regression/mapa-impacto-s4b1d.md` (§8 e o addendum
 S4b1-E).
 
+## Onde o simulador roda para a homologação do CloudPilot (decidido em 2026-12-02)
+
+A homologação (HML) do CloudPilot lê os dados do simulador **numa instância própria**, a
+**`cloudpilot-vps-02`** (Contabo, `85.208.156.93`; rede privada `10.0.0.2/22`). A produção do
+CloudPilot fica na **`cloudpilot-vps-01`** (`86.48.21.112`; `10.0.0.1` na rede privada) e **não**
+recebe o simulador.
+
+**Por que não na vps-01.** O simulador atende o CloudPilot dando **alias de rede a hostnames
+reais** (`management.azure.com`, `login.microsoftonline.com`, `*.googleapis.com`). Na rede da
+produção esses aliases capturam também as contas **reais** — foi o que o sequestro do `sts.*` fez
+em 2026-10-28 (`account_mismatch` numa credencial válida). A regra é a mesma: **alias de hostname
+real nunca entra numa rede onde rode uma conta real.** Usar só `endpoint_overrides` não basta:
+SCC (gRPC), Compute, Container e Infra Manager do GCP dependem do hostname.
+
+**Por que não na máquina local.** A ingestão do CloudPilot é agendada e precisaria alcançar o
+simulador a partir da VPS; um túnel reverso para a máquina do operador não é possível.
+
+**O desenho na vps-02:**
+
+* o simulador (`azure-sim`, `azurite`, `gcp-sim`, `bigquery-emulator`, `aws-sim`, `s3mock`,
+  `k8s-sim`, `tls-front`) e um **CloudPilot de HML completo** (backend, workers, beat, **Postgres e
+  Redis próprios**) numa rede podman **só deles**, separada da rede `cloudpilot` que já existe na
+  vps-02 (Plane, AFFiNE, observabilidade);
+* units **Quadlet** no usuário `deploy` (podman 6.1.4 rootless, linger ativo) — o mesmo modelo da
+  vps-01. **Não há `docker` nem `compose` na instância**: os `scripts/synthetic-clouds/*.ps1` e os
+  `compose*.yaml` são o caminho local, não o da VPS;
+* imagens **construídas no Windows** a partir de um commit limpo. O plano era publicá-las no GHCR; no deploy
+  (2026-12-03) elas foram **copiadas por ssh** (`docker save | ssh -C | podman load`, `deploy.ps1 -Action Images`):
+  nada foi publicado no GHCR e **nenhum token do GHCR existe na vps-02**. As units não têm `Pull=`;
+* **nenhuma porta do simulador publicada no host**. O acesso do navegador ao CloudPilot de HML é por **túnel SSH** (decisão de 2026-12-03): só hml-backend (127.0.0.1:8020) e hml-frontend (127.0.0.1:3020) publicam, em loopback; nenhuma mudança de Traefik, DNS ou ufw. Traefik da vps-01 só entraria numa decisão futura;
+* **limite de memória por unit**: a vps-02 não tem swap.
+
+**Medido em 2026-12-01/02, antes do deploy.** Simulador em regime (perfis azure/gcp `small`, aws
+`medium`): **≈3,7 GiB** de RAM (`azure-sim` 2,0 GiB, `aws-sim` 895 MiB, `bigquery-emulator`
+377 MiB, `s3mock` 214 MiB, `gcp-sim` 211 MiB, `azurite` 75 MiB), CPU ≈0 em repouso, subida a frio
+**340 s**, imagens ≈1,1 GB. A vps-02: 8 vCPU, 23 GiB (≈18 GiB disponíveis com os ≈6 GiB que já
+rodam), 267 GB livres. O consumo do CloudPilot de HML só foi medido depois do deploy (abaixo).
+
+**Armadilha medida: `docker cp` no cliente Kiri.** O `gcp-up.ps1` copia as fixtures para os volumes
+com `docker cp` num container auxiliar; no Kiri o comando **sai com 0 e não copia nada**, e o
+`gcp-sim` cai com `fixtures dir not found: /fixtures/gcp_rest_fixtures` (e o `gcp-bq-provision`
+com `FileNotFoundError` no `_provenance.json`). Um bind mount mais `cp -r` num `busybox`
+funciona. O deploy na VPS não herda esse mecanismo.
+
+**A chave de host da vps-02** gravada no `known_hosts` é
+`SHA256:fudm3517dGgCIbEtXWJakNcz1Cdxn9uqcW8bhyKhfHk` (ED25519). O perfil do MCP
+`ssh-cloudpilot-vps-02` ainda fixava outra (`SHA256:JnYItqfE…`) e recusa a conexão: atualize o
+`trustedHostKey` depois de conferir a chave pelo console da Contabo.
+
+**Implementação (`deploy/vps02/`, branch `feat/simulador-vps02-hml`; implantada na vps-02 em 2026-12-03).** Units Quadlet
+`sim-*` e `hml-*` (19 containers, 8 volumes, rede `cloudpilot-hml` 10.90.0.0/24), timer
+`sim-generate.timer` (12:00 America/Sao_Paulo, **habilitado** depois de uma execução medida; primeira execução
+agendada 2026-12-04 12:00) e os scripts `scripts/*.ps1`. Relatório final com as medições:
+`.agents/tasks/simulador-vps02/final-report.md`. Fatos que a implementação mediu ou corrigiu e que valem para quem mexer aqui:
+
+* **Chave privada na imagem.** O `COPY emulators/azure-sim` do `Containerfile` levava o diretório
+  `tls/` (git-ignorado) com `ca.key` e `server.key` para dentro da imagem do azure-sim. Os
+  `.dockerignore` (raiz, `emulators/k8s-sim` e o `Containerfile.dockerignore` do podman) agora excluem
+  `**/tls`, `*.key`, `*.pem`, `*.p12`, `*.pfx`. O `compose.yaml` passou a montar `emulators/azure-sim/tls`
+  em `/app/emulators/azure-sim/tls` (somente leitura), como o `compose.tls-front.yaml` já fazia; na VPS os certificados
+  vêm de `~/.config/cloudpilot-hml/tls`. A CA de HML é **própria** (`deploy/vps02/scripts/gen-tls.ps1`, fora do repositório)
+  e o `ca.key` nunca sai do Windows. `test_vps02_no_private_key_in_context.py` reprova se uma chave chegar a qualquer imagem.
+* **O gerador só escreve sob `/app/tools/synthetic_clouds`** (NFR-4/NFR-5): `schedule tick` e `--out` recusam outro caminho.
+  Por isso os volumes `sim-render` e `sim-out` são montados em `.../out/render` e `.../out/daily`. As opções
+  `--config/--state/--out` do `schedule` vão **depois** de `tick`, não antes. A imagem do gerador precisa de
+  `pandas`, `pyarrow`, `pydantic` e `cryptography` e de `/app/docs/synthetic-clouds` gravável (gabarito).
+* **Sem `docker cp`:** o `sim-render` (one-shot) renderiza direto no volume; `sim-gcp`, `sim-gcp-provision` e `sim-aws` o
+  montam somente leitura.
+* **`ENVIRONMENT` do CloudPilot é um `Literal`** (`development|staging|production|test`): HML usa `staging`.
+  A senha do admin é `ADMIN_BOOTSTRAP_SECRET`. `COST_SYNC_CRON_HOUR` é em **UTC**.
+* **Medido localmente (Docker, perfil medium, sem entrega):** um dia gerado em 31 s, 12 157 artefatos, 198 MB.
+
+**O que está implantado (medido na vps-02 em 2026-12-03).** Imagens `simulador-*:df5e39fb`,
+`cloudpilot-backend:a3ea27b0` (a mesma da produção) e `cloudpilot-frontend:a3ea27b0-hml`. Desvios do desenho
+encontrados no deploy, corrigidos e versionados:
+
+* **Postgres é `pgvector/pgvector:0.8.7-pg17`**, não `postgres:17-alpine`: a migração 084 exige a extensão `vector`
+  (a mesma versão do pgvector da produção).
+* **O Infisical de HML é configurado por script** (`deploy.ps1 -Action Infisical`: projeto, identidade, chave KMS,
+  verificação de cifra/decifra). A identidade tem papel de admin no projeto KMS de HML, não um papel só de KMS.
+* **A entrega não é `tick --deliver`**: esse caminho ignora os `DELIVERY_*` e manda tudo para `localhost`. O
+  `bin/generate-day.sh` gera com `tick` e entrega cada dia ainda não entregue com
+  `python -m tools.synthetic_clouds.deliver --day`, registrando-o em `_state/delivered.txt`.
+* **O `bqemulator` guarda os dados em `/var/lib/bqemulator`** (o `BQEMU_DATA_DIR` da imagem); `DATA_DIR` não é lido.
+  O volume `sim-bq-data` montado em `/data` ficava vazio e as tabelas viviam na camada do container, perdidas num
+  restart. Corrigido na fase D: o volume vai em `/var/lib/bqemulator` (108 MB depois do provisionamento e da entrega).
+* **Reiniciar o `sim-bq` reinicia em cascata** (`Requires=`): `sim-gcp-provision` (≈90 s de carga), `sim-gcp`,
+  `sim-front`, `hml-backend`, e **para** `hml-worker` e `hml-beat`, que **não voltam sozinhos**:
+  `systemctl --user start hml-worker hml-beat` depois. A cascata completa levou ≈6 min.
+* **Worker e beat precisam de `CHOWN SETUID SETGID`** para trocar de usuário, e o health check deles é "o celery está
+  rodando" (o da imagem só serve para a API). O certificado do front cobre todos os aliases, incluindo
+  `opencost.synthetic-clouds.test`.
+* **A conta AWS `static_keys` não ganha `external_account_id` por nenhuma API** do CloudPilot, e a promoção do CUR exige
+  esse campo com 12 dígitos (*"CUR payer account configuration must be a 12-digit AWS account ID"*): 0 linhas promovidas
+  até ele existir. O `seed-hml-accounts.ps1` grava `911368690069` direto no banco de HML (idempotente).
+* **O plano do workspace `CloudPilot HML` foi para `enterprise`** só no banco de HML (o `free` permite 2 contas).
+
+**Medido na vps-02 (2026-12-03):** os 15 containers de longa duração somam 6,5–7,5 GB em regime (duas amostras do `podman stats`); `MemAvailable` caiu de
+19 180 MiB para ≈13–14 GiB. Um dia gerado ocupa ≈174 MB em `sim-out` (dia 1 do mês, cresce com o mês); a entrega
+diária soma ≈1 MB no s3mock e ≈18 MB no BigQuery. Ingestão de um dia no banco de HML: AWS cur-legacy 2 970 linhas
+(3 dias), GCP 1 110, Azure 475. Os aliases de hostname real resolvem para `10.90.0.x` só na rede `cloudpilot-hml`;
+os containers da rede `cloudpilot` da vps-02 e o backend da produção na vps-01 resolvem os endereços públicos reais.
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo

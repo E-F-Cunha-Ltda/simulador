@@ -1,0 +1,38 @@
+[Unit]
+Description=TLS front: googleapis.com + opencost names -> emulators
+After=hml-network.service sim-gcp.service sim-bq.service sim-aws.service sim-k8s.service
+Requires=sim-gcp.service sim-bq.service sim-aws.service sim-k8s.service
+
+[Container]
+ContainerName=sim-front
+Network=hml.network
+Image=docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+NetworkAlias=bigquery.googleapis.com
+NetworkAlias=oauth2.googleapis.com
+NetworkAlias=cloudresourcemanager.googleapis.com
+NetworkAlias=compute.googleapis.com
+NetworkAlias=config.googleapis.com
+NetworkAlias=container.googleapis.com
+NetworkAlias=securitycenter.googleapis.com
+NetworkAlias=opencost.synthetic-clouds.test
+Volume=%h/.config/cloudpilot-hml/tls:/certs:ro
+Volume=%h/.config/cloudpilot-hml/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+DropCapability=ALL
+AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=128m
+HealthCmd=wget -qO- http://127.0.0.1/healthz
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=10s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+MemoryHigh=108M
+Restart=always
+RestartSec=10
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

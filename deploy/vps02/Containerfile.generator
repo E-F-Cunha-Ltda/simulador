@@ -1,0 +1,21 @@
+# Generator image: render + daily tick + deliver (vps-02 HML). Build context = repo root:
+#   docker build -f deploy/vps02/Containerfile.generator -t simulador-generator .
+# Same third-party deps as the emulator images (pandas, pyarrow); `deliver` stays urllib-only.
+# Root .dockerignore applies: tls/, *.key, *.pem never enter the context.
+FROM python:3.12-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install "pandas" "pyarrow" "pydantic" "cryptography"
+
+FROM python:3.12-slim AS runtime
+RUN useradd --create-home --uid 10001 generator
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
+COPY tools/synthetic_clouds /app/tools/synthetic_clouds
+COPY specs /app/specs
+# The generator also writes the scenarios gabarito to /app/docs/synthetic-clouds (docs/ is not in the context).
+RUN mkdir -p /app/docs/synthetic-clouds && chown -R generator /app/docs
+ENV PATH="/opt/venv/bin:$PATH" PYTHONPATH="/app" PYTHONUNBUFFERED=1 TZ=America/Sao_Paulo
+USER generator
+CMD ["python", "-m", "tools.synthetic_clouds", "--help"]

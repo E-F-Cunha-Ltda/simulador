@@ -1,0 +1,35 @@
+[Unit]
+Description=HML Redis 7.4
+After=hml-network.service
+
+[Container]
+ContainerName=hml-redis
+Network=hml.network
+Image=docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+NetworkAlias=redis
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-redis.env
+Volume=hml-redis-data.volume:/data
+# Password comes from the container env ($$ is a literal $ for the container shell).
+Exec=sh -c "exec redis-server --requirepass \"$${REDIS_PASSWORD}\" --maxmemory 192mb --maxmemory-policy allkeys-lru --appendonly no"
+HealthCmd=/bin/sh -c 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG'
+HealthInterval=10s
+HealthRetries=5
+HealthStartPeriod=15s
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=32m
+PodmanArgs=--oom-score-adj=500 --memory=256m
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+MemoryHigh=218M
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

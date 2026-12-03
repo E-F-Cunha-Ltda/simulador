@@ -1,0 +1,108 @@
+# deploy/vps02: simulator + HML CloudPilot on cloudpilot-vps-02
+
+Rootless Quadlet units for the user `deploy` on vps-02 (`85.208.156.93`, podman 6.1.4, no
+`stackctl`, no docker). Design and decisions: `.agents/tasks/simulador-vps02/design.md`.
+Decisions in force: browser access by SSH tunnel only (1b), production backend tag
+`a3ea27b0` with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
+versioned here (4a), daily timer 12:00 BRT (5a), memory limits on every unit (6a), empty database
+seeded by script (7a).
+
+**Phase B (this directory) writes nothing on any VPS.** Everything marked PHASE C needs the
+second explicit approval.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `quadlet/` | `hml.network` (`cloudpilot-hml`, 10.90.0.0/24), 8 volumes, 19 containers (`sim-*`, `hml-*`). Placeholders `__SIM_TAG__` / `__CP_TAG__` are rendered by `scripts/deploy.ps1`. |
+| `systemd/sim-generate.timer` | Plain user timer (Quadlet does not process timers): 12:00 America/Sao_Paulo, `Persistent=true`. Installed, **not enabled** until one run is measured. |
+| `bin/` | Mounted read-only into containers: `render.sh`, `generate-day.sh`, `estate_refresh.py`. Run on the host/in a one-shot: `init-env.sh`, `build_ca_bundle.py`, `seed_hml_accounts.py`. Local: `check_context_keys.py`. |
+| `postgres-init/` | First-start roles/databases of `hml-postgres` (passwords from env, never in the file). |
+| `Containerfile.generator` | Single image for render, tick and deliver. |
+| `scripts/` | `gen-tls`, `build-push`, `build-frontend-hml`, `deploy`, `seed-hml-accounts`, `rollback`. |
+
+## Guarantees and how they are checked
+
+* **No port of the simulator is published.** Only `hml-backend` (`127.0.0.1:8020`) and
+  `hml-frontend` (`127.0.0.1:3020`) publish, on loopback, for the SSH tunnel. No ufw, Traefik or
+  DNS change.
+* **A memory limit on every unit** (`--memory` as the hard cap, `[Service] MemoryHigh=` at about 85 % as the throttle, `--oom-score-adj=500`; `--memory-reservation` is not used because it is only a protection floor),
+  so with no swap the kernel kills HML before Plane or AFFiNE. Sum of ceilings is larger than RAM
+  by design; `deploy.ps1 -Action Up` aborts when `MemAvailable` < 6 GiB after each step.
+* **No private key in any image.** `.dockerignore` (root, `emulators/k8s-sim`, and the podman
+  `Containerfile.dockerignore`) excludes `**/tls`, `*.key`, `*.pem`, `*.p12`, `*.pfx`. The check
+  runs three times: `bin/check_context_keys.py` before each build, a scan of the built image in
+  `build-push.ps1`, and `tools/synthetic_clouds/tests/test_vps02_no_private_key_in_context.py`.
+  Certificates are mounted at run time from `~/.config/cloudpilot-hml/tls`; the HML CA key
+  (`ca.key`) stays on Windows under `%LOCALAPPDATA%\simulador-vps02\tls`.
+* **No `docker cp` fixtures.** `sim-render` runs the generator straight into the `sim-render`
+  volume; `sim-gcp`, `sim-gcp-provision` and `sim-aws` mount it read-only.
+  `tools/synthetic_clouds/tests/test_vps02_units.py` enforces all of the above.
+
+## Phase B verification (done, local only)
+
+`docker build` of the five images with `build-push.ps1 -AllowDirty` (no push) and a scan of each
+built image for key files and PEM armour: clean. The generator image, as a non-root user with a
+volume mounted at `out/daily`: `schedule tick` produced day 2026-12-03 in 31 s, 12,157 artefacts,
+198 MB (medium profile, no delivery). `render.sh` with the small profile filled the volume with
+`gcp_bigquery_topology`, `gcp_rest_fixtures`, `aws_focus`. Not measured (needs the VPS): peak RSS,
+azure-sim cold start there, delivery duration.
+
+## PHASE C runbook
+
+1. `scripts/gen-tls.ps1` (local). `scripts/build-push.ps1` and `scripts/build-frontend-hml.ps1`
+   (local build from a clean tree; `-Push` to GHCR is optional).
+2. `deploy.ps1 -Action Images`: `docker save | ssh | podman load` of the seven private images into
+   the `deploy` store. No GHCR token is stored on vps-02 (Phase C decision, 2026-12-03); the
+   units have no `Pull=`, so podman uses the loaded image.
+3. `deploy.ps1 -Action Snapshot`, `Env`, `Certs`, `Units`, then `Up`. Check `-Action Status`, and
+   on vps-01 `sudo stackctl healthcheck` = `HEALTHY` after every step.
+4. **Infisical bootstrap (not automated, not verified here).** `hml-infisical` starts empty. Create
+   the admin, project, machine identity (Universal Auth) and KMS key through its UI/API (see
+   `docs/cofre/03-deployment-checklist-infisical.md` in the CloudPilot repo) and write
+   `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `INFISICAL_KEY_ID`
+   into `hml-app.env` on the host, then restart `hml-backend`, `hml-worker`, `hml-beat`.
+5. Run `systemctl --user start sim-generate.service` once by hand; record duration, peak RSS
+   (`podman stats`), bytes written, and `MemAvailable`. Only then
+   `systemctl --user enable --now sim-generate.timer` and tune `COST_SYNC_CRON_HOUR` (UTC) in
+   `hml-app.env`.
+6. `scripts/seed-hml-accounts.ps1`, then "Verificar Conexão", a manual ingestion and the
+   `/costs`, `/finops`, `/security` and k8s pages through the tunnel
+   (`ssh -L 3020:127.0.0.1:3020 -L 8020:127.0.0.1:8020 admin@85.208.156.93`).
+
+Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
+Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, re-run `deploy.ps1 -Action Units` with the previous `-SimTag`/`-CpTag` (note them from `podman ps` before deploying; units do not record them), then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
+
+## Accessing the HML (operator)
+The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_ed25519_contabo -N -L 3020:127.0.0.1:3020 -L 8020:127.0.0.1:8020 admin@85.208.156.93
+```
+Then open `http://localhost:3020` and log in as `admin@cloudpilot.io`. The password is
+`ADMIN_BOOTSTRAP_SECRET` in the mode-600 `~/.config/cloudpilot-hml/env/hml-app.env` of user `deploy`.
+Read it yourself, straight into the Windows clipboard, so it never shows on screen, in a log or in a chat:
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_ed25519_contabo admin@85.208.156.93 "cd /tmp; sudo -n -u deploy sed -n 's/^ADMIN_BOOTSTRAP_SECRET=//p' /home/deploy/.config/cloudpilot-hml/env/hml-app.env" | Set-Clipboard
+```
+The HML workspace `CloudPilot HML` is on plan `enterprise` (set in the HML database only, 2026-12-03, so the four
+synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP, Azure, Kubernetes (OpenCost at
+`https://opencost.synthetic-clouds.test`).
+## Known limits
+
+* The AWS account is created before its `endpoint_overrides.sts` exists, so its first connection
+  check goes to the real STS with a synthetic key and fails; the seed re-checks after the config.
+* The `aws_focus` upload into s3mock done by `aws-up.ps1` (`aws_sim.upload`) is not replayed: the
+  daily tick delivers the S3 surfaces. Add a one-shot if aws-sim must serve that tree.
+* CloudPilot-side bugs that distort HML results are listed in the design, section 12, and in
+  `.agents/tasks/simulador-vps02/final-report.md`.
+* Restarting `sim-bq` cascades through `Requires=`: `sim-gcp-provision` (reloads the topology),
+  `sim-gcp`, `sim-front` and `hml-backend` restart, and `hml-worker`/`hml-beat` are **stopped** and stay
+  down. Run `systemctl --user start hml-worker hml-beat` afterwards (measured: about 6 minutes in total).
+* No CloudPilot API sets `external_account_id` on a `static_keys` AWS account, and the CUR promotion
+  needs it; `seed-hml-accounts.ps1` writes `911368690069` straight into the HML database.
+
+## Phase C checklist (open review items, not implemented in Phase B)
+
+* [ ] On vps-02 run `systemctl --user show -p MemoryHigh` for a few `sim-*`/`hml-*` units. If it reports `infinity`, the memory controller is not delegated to the `deploy` user and only the `--memory` hard cap applies.
+* [ ] The sum of the memory ceilings (about 24 GB) exceeds the 23 GiB host, which has no swap. `deploy.ps1 -Action Up` checks `MemAvailable` only between steps. Keep `sim-generate.timer` disabled until one generate run is measured (peak RAM, duration), then size the ceilings.
+* [ ] `hml-frontend` has no `DropCapability=ALL`. Add it only after confirming the nginx image runs unprivileged on 8080.

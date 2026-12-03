@@ -1,0 +1,30 @@
+[Unit]
+Description=Daily generation + delivery (schedule tick --deliver, then Azure estate refresh)
+After=hml-network.service sim-azure.service sim-s3.service sim-bq.service sim-gcp-provision.service sim-azurite.service
+Requires=sim-azure.service sim-s3.service sim-bq.service sim-azurite.service
+
+[Container]
+ContainerName=sim-generate
+Network=hml.network
+Image=ghcr.io/efcunha/simulador-generator:__SIM_TAG__
+Volume=sim-out.volume:/app/tools/synthetic_clouds/out/daily:U
+Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro
+EnvironmentFile=%h/.config/cloudpilot-hml/env/sim.env
+Environment=DELIVERY_AWS_ENDPOINT=http://s3mock:9090
+Environment=DELIVERY_AWS_BUCKET=synthetic-focus12-daily-full
+Environment=DELIVERY_GCP_ENDPOINT=http://bigquery-emulator:9050
+Environment=DELIVERY_GCP_PROJECT=synthetic
+Environment=DELIVERY_AZURE_ENDPOINT=http://azure-sim:8080
+Environment=DELIVERY_AZURITE_ENDPOINT=http://azurite:10000
+Environment=AZURE_SIM_URL=http://azure-sim:8080
+Environment=TZ=America/Sao_Paulo
+Exec=sh /opt/hml-bin/generate-day.sh
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=4g
+
+[Service]
+Type=oneshot
+OOMScoreAdjust=500
+MemoryHigh=3400M
+TimeoutStartSec=7200

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily simulator generation at 12:00 America/Sao_Paulo (schedule/config.json)
+
+[Timer]
+# systemd evaluates OnCalendar in the unit's own time zone suffix; the host is already -03.
+OnCalendar=*-*-* 12:00:00 America/Sao_Paulo
+Persistent=true
+Unit=sim-generate.service
+
+[Install]
+WantedBy=timers.target

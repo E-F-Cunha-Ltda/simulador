@@ -1,0 +1,30 @@
+[Unit]
+Description=HML Infisical (KMS for cloud credentials)
+After=hml-network.service hml-postgres.service hml-redis.service
+Requires=hml-postgres.service hml-redis.service
+
+[Container]
+ContainerName=hml-infisical
+Network=hml.network
+Image=docker.io/infisical/infisical:v0.167.20@sha256:cb1791b1f283664b938e5cc6fb91dc5b4b6a2b986c76b514d66a4043aa915a37
+NetworkAlias=infisical
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-infisical.env
+Volume=hml-infisical-data.volume:/backend/data
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=2g
+HealthCmd=curl -fsS http://localhost:8230/api/status
+HealthInterval=30s
+HealthRetries=5
+HealthStartPeriod=120s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+# 1g/850M throttled Infisical at the ceiling on first start (measured on vps-02, 2026-12-03).
+MemoryHigh=1700M
+Restart=always
+RestartSec=10
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target

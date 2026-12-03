@@ -1,0 +1,3 @@
+# s3mock root. Regenerable synthetic data; removed only after explicit confirmation (rollback.ps1).
+[Volume]
+VolumeName=sim-s3-data

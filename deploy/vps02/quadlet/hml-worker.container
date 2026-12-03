@@ -1,0 +1,37 @@
+[Unit]
+Description=HML CloudPilot Celery worker (all queues)
+After=hml-network.service hml-backend.service
+Requires=hml-backend.service
+
+[Container]
+ContainerName=hml-worker
+Network=hml.network
+Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Environment=SERVICE_TYPE=worker
+Environment=CELERY_CONCURRENCY=2
+Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=SSL_CERT_FILE=/certs/ca-bundle.pem
+Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
+Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
+DropCapability=ALL
+# The image entrypoint drops to uid 100 with setpriv (and chowns the beat schedule): it needs these three.
+AddCapability=CHOWN SETUID SETGID
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=512m
+# The image HEALTHCHECK curls :8000/health, which only the API serves: check that celery is PID 1 instead.
+HealthCmd=grep -aq celery /proc/1/cmdline
+HealthInterval=60s
+HealthRetries=3
+PodmanArgs=--oom-score-adj=500 --memory=3g
+
+[Service]
+OOMScoreAdjust=500
+MemoryHigh=2600M
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

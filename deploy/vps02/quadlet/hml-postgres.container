@@ -1,0 +1,38 @@
+[Unit]
+Description=HML PostgreSQL 17 with pgvector
+After=hml-network.service
+
+[Container]
+ContainerName=hml-postgres
+Network=hml.network
+# pgvector: migration 084 runs CREATE EXTENSION vector, and postgres:17-alpine has no vector.control (measured on
+# vps-02, 2026-12-03). Production records vector 0.8.7 in pg_extension, hence the same pgvector version on PG 17.12.
+Image=docker.io/pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+NetworkAlias=postgres
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-postgres.env
+Volume=hml-pg-data.volume:/var/lib/postgresql/data
+Volume=%h/.config/cloudpilot-hml/postgres-init:/docker-entrypoint-initdb.d:ro
+Exec=postgres -c shared_buffers=512MB -c effective_cache_size=2GB -c work_mem=16MB -c maintenance_work_mem=128MB -c max_wal_size=1GB -c max_connections=100
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+Tmpfs=/var/run/postgresql:rw,noexec,nosuid,size=16m
+PodmanArgs=--oom-score-adj=500 --memory=1500m
+HealthCmd=pg_isready -U cloudpilot
+HealthInterval=15s
+HealthRetries=5
+HealthStartPeriod=60s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+MemoryHigh=1275M
+Restart=always
+RestartSec=10
+TimeoutStartSec=600
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

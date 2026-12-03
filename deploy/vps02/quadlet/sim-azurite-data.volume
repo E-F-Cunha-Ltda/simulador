@@ -1,0 +1,3 @@
+# Azurite blob store. Regenerable synthetic data; removed only after explicit confirmation (rollback.ps1).
+[Volume]
+VolumeName=sim-azurite-data

@@ -36,3 +36,17 @@ tests
 scripts
 services
 **/*.xml
+
+# PRIVATE KEYS NEVER ENTER A BUILD CONTEXT (2026-12-03, simulador-vps02 design).
+# azure-sim's Containerfile does `COPY emulators/azure-sim`; that tree holds the
+# git-ignored `tls/` directory with `ca.key` and `server.key`, so the image
+# carried the CA private key. Certificates are mounted at run time instead
+# (compose: bind mount of `emulators/azure-sim/tls`; VPS: Quadlet `Volume=`).
+# tests/test_vps02_no_private_key_in_context.py fails if a key reaches an image.
+**/tls
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*

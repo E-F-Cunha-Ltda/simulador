@@ -1,0 +1,3 @@
+# HML Redis data. Stateful: NOT regenerable (Infisical KMS key / DB state is lost on removal); removed only by rollback.ps1 -Action Purge after explicit confirmation.
+[Volume]
+VolumeName=hml-redis-data

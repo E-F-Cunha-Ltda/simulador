@@ -1,0 +1,26 @@
+[Unit]
+Description=s3mock (S3 emulator)
+After=hml-network.service
+
+[Container]
+ContainerName=sim-s3
+Network=hml.network
+Image=docker.io/adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+NetworkAlias=s3mock
+Volume=sim-s3-data.volume:/s3mock-data
+Environment=COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=synthetic-focus12-daily-full
+Environment=COM_ADOBE_TESTING_S3MOCK_STORE_ROOT=/s3mock-data
+Environment=COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT=true
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=512m
+
+[Service]
+OOMScoreAdjust=500
+MemoryHigh=435M
+Restart=always
+RestartSec=10
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,35 @@
+[Unit]
+Description=BigQuery emulator
+After=hml-network.service
+# No release tag exists for this build: the digest below is what the registry tags 'main' and 'latest' (checked 2026-12-03); the semver tags 1.0.0/1.0.1 are different digests.
+
+[Container]
+ContainerName=sim-bq
+Network=hml.network
+Image=ghcr.io/jjviscomi/bqemulator:main@sha256:74a00b12add6e5676ea7fb15b78a31aff0c5904ddc2bcf5481194edd5ebcdadc
+NetworkAlias=bigquery-emulator
+# The image stores its DuckDB file under BQEMU_DATA_DIR=/var/lib/bqemulator (its CMD is
+# `start --data-dir /var/lib/bqemulator`); DATA_DIR is not read. Mounted at /data, the volume stayed
+# empty and every row lived in the container layer, lost on restart (measured on vps-02, 2026-12-03).
+Volume=sim-bq-data.volume:/var/lib/bqemulator:U
+Environment=PROJECTS=synthetic
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=2g
+HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9050/healthz', timeout=3)"
+HealthInterval=15s
+HealthRetries=20
+HealthStartPeriod=20s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+# 640m/544M (sized on the 377 MB steady state) throttled the emulator to a halt while the
+# 110 MB topology was streamed in (measured on vps-02, 2026-12-03): the load needs headroom.
+MemoryHigh=1700M
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
