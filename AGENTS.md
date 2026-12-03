@@ -457,6 +457,54 @@ nova o allocation respondia `200` com `data: []`. A correção foi carregar o id
 `docs/k8s-sim-opencost-contract.md` e em `docs/regression/mapa-impacto-s4b1d.md` (§8 e o addendum
 S4b1-E).
 
+## Onde o simulador roda para a homologação do CloudPilot (decidido em 2026-12-02)
+
+A homologação (HML) do CloudPilot lê os dados do simulador **numa instância própria**, a
+**`cloudpilot-vps-02`** (Contabo, `85.208.156.93`; rede privada `10.0.0.2/22`). A produção do
+CloudPilot fica na **`cloudpilot-vps-01`** (`86.48.21.112`; `10.0.0.1` na rede privada) e **não**
+recebe o simulador.
+
+**Por que não na vps-01.** O simulador atende o CloudPilot dando **alias de rede a hostnames
+reais** (`management.azure.com`, `login.microsoftonline.com`, `*.googleapis.com`). Na rede da
+produção esses aliases capturam também as contas **reais** — foi o que o sequestro do `sts.*` fez
+em 2026-10-28 (`account_mismatch` numa credencial válida). A regra é a mesma: **alias de hostname
+real nunca entra numa rede onde rode uma conta real.** Usar só `endpoint_overrides` não basta:
+SCC (gRPC), Compute, Container e Infra Manager do GCP dependem do hostname.
+
+**Por que não na máquina local.** A ingestão do CloudPilot é agendada e precisaria alcançar o
+simulador a partir da VPS; um túnel reverso para a máquina do operador não é possível.
+
+**O desenho na vps-02:**
+
+* o simulador (`azure-sim`, `azurite`, `gcp-sim`, `bigquery-emulator`, `aws-sim`, `s3mock`,
+  `k8s-sim`, `tls-front`) e um **CloudPilot de HML completo** (backend, workers, beat, **Postgres e
+  Redis próprios**) numa rede podman **só deles**, separada da rede `cloudpilot` que já existe na
+  vps-02 (Plane, AFFiNE, observabilidade);
+* units **Quadlet** no usuário `deploy` (podman 6.1.4 rootless, linger ativo) — o mesmo modelo da
+  vps-01. **Não há `docker` nem `compose` na instância**: os `scripts/synthetic-clouds/*.ps1` e os
+  `compose*.yaml` são o caminho local, não o da VPS;
+* imagens **construídas no Windows e publicadas no GHCR**, como o `deploy-vps.ps1` do CloudPilot;
+* **nenhuma porta do simulador publicada no host**; o acesso de fora, se houver, passa pela rede
+  privada e pelo Traefik da vps-01, que é o padrão já usado pelo Plane e pelo AFFiNE;
+* **limite de memória por unit**: a vps-02 não tem swap.
+
+**Medido em 2026-12-01/02, antes do deploy.** Simulador em regime (perfis azure/gcp `small`, aws
+`medium`): **≈3,7 GiB** de RAM (`azure-sim` 2,0 GiB, `aws-sim` 895 MiB, `bigquery-emulator`
+377 MiB, `s3mock` 214 MiB, `gcp-sim` 211 MiB, `azurite` 75 MiB), CPU ≈0 em repouso, subida a frio
+**340 s**, imagens ≈1,1 GB. A vps-02: 8 vCPU, 23 GiB (≈18 GiB disponíveis com os ≈6 GiB que já
+rodam), 267 GB livres. O consumo do CloudPilot de HML **não** foi medido.
+
+**Armadilha medida: `docker cp` no cliente Kiri.** O `gcp-up.ps1` copia as fixtures para os volumes
+com `docker cp` num container auxiliar; no Kiri o comando **sai com 0 e não copia nada**, e o
+`gcp-sim` cai com `fixtures dir not found: /fixtures/gcp_rest_fixtures` (e o `gcp-bq-provision`
+com `FileNotFoundError` no `_provenance.json`). Um bind mount mais `cp -r` num `busybox`
+funciona. O deploy na VPS não herda esse mecanismo.
+
+**A chave de host da vps-02** gravada no `known_hosts` é
+`SHA256:fudm3517dGgCIbEtXWJakNcz1Cdxn9uqcW8bhyKhfHk` (ED25519). O perfil do MCP
+`ssh-cloudpilot-vps-02` ainda fixava outra (`SHA256:JnYItqfE…`) e recusa a conexão: atualize o
+`trustedHostKey` depois de conferir a chave pelo console da Contabo.
+
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo
