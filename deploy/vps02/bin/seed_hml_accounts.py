@@ -33,6 +33,8 @@ AZURE_SUBSCRIPTION = "61a34ffc-2128-56dd-b7ac-46c52a64fb77"
 AWS_NAME = "HML AWS (synthetic)"
 GCP_NAME = "HML GCP (synthetic)"
 AZURE_NAME = "HML Azure (synthetic)"
+# sim-front alias on cloudpilot-hml (same value as K8S_PROMETHEUS_URL in hml-app.env).
+K8S_OPENCOST_URL = "https://opencost.synthetic-clouds.test"
 
 
 def call(method: str, path: str, body: object | None = None, token: str | None = None) -> tuple[int, object]:
@@ -178,6 +180,18 @@ def main() -> int:
         outcome = result.get("status") if isinstance(result, dict) else None
         print(f"{label} check-connection: HTTP {status} status={outcome}")
         failures += status != 200 or outcome not in ("connected", "success", "ok")
+    # Kubernetes: the workspace-level OpenCost provider (k8s-sim behind sim-front on cloudpilot-hml).
+    # PUT is an upsert, so re-running the seed is idempotent. No token: the OpenCost plane has none.
+    k8s_config = {"provider_type": "opencost", "provider_endpoint": K8S_OPENCOST_URL, "sync_interval_hours": 24}
+    status, _ = call("PUT", "/finops/kubernetes/config", k8s_config, token)
+    print(f"k8s opencost config: HTTP {status}")
+    failures += status != 200
+    if status == 200:
+        status, result = call("POST", "/finops/kubernetes/config/test-connection", None, token)
+        data = result.get("data") if isinstance(result, dict) else None
+        success = data.get("success") if isinstance(data, dict) else None
+        print(f"k8s test-connection: HTTP {status} success={success}")
+        failures += status != 200 or success is not True
     print(f"seed finished, failures={failures}")
     return 1 if failures else 0
 

@@ -73,6 +73,20 @@ azure-sim cold start there, delivery duration.
 Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
 Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, re-run `deploy.ps1 -Action Units` with the previous `-SimTag`/`-CpTag` (note them from `podman ps` before deploying; units do not record them), then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
 
+## Accessing the HML (operator)
+The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_ed25519_contabo -N -L 3020:127.0.0.1:3020 -L 8020:127.0.0.1:8020 admin@85.208.156.93
+```
+Then open `http://localhost:3020` and log in as `admin@cloudpilot.io`. The password is
+`ADMIN_BOOTSTRAP_SECRET` in the mode-600 `~/.config/cloudpilot-hml/env/hml-app.env` of user `deploy`.
+Read it yourself, straight into the Windows clipboard, so it never shows on screen, in a log or in a chat:
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_ed25519_contabo admin@85.208.156.93 "cd /tmp; sudo -n -u deploy sed -n 's/^ADMIN_BOOTSTRAP_SECRET=//p' /home/deploy/.config/cloudpilot-hml/env/hml-app.env" | Set-Clipboard
+```
+The HML workspace `CloudPilot HML` is on plan `enterprise` (set in the HML database only, 2026-12-03, so the four
+synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP, Azure, Kubernetes (OpenCost at
+`https://opencost.synthetic-clouds.test`).
 ## Known limits
 
 * The AWS account is created before its `endpoint_overrides.sts` exists, so its first connection
