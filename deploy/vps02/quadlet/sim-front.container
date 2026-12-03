@@ -20,7 +20,7 @@ Volume=%h/.config/cloudpilot-hml/nginx/nginx.conf:/etc/nginx/conf.d/default.conf
 DropCapability=ALL
 AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=128m --memory-reservation=108m
+PodmanArgs=--oom-score-adj=500 --memory=128m
 HealthCmd=wget -qO- http://127.0.0.1/healthz
 HealthInterval=30s
 HealthRetries=3
@@ -29,6 +29,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=108M
 Restart=always
 RestartSec=10
 TimeoutStartSec=120

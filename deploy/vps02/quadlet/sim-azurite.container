@@ -11,7 +11,7 @@ Volume=sim-azurite-data.volume:/data
 Exec=azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --skipApiVersionCheck
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=256m --memory-reservation=218m
+PodmanArgs=--oom-score-adj=500 --memory=256m
 HealthCmd=node -e "require('http').get('http://127.0.0.1:10000/devstoreaccount1?comp=list',r=>process.exit(0)).on('error',()=>process.exit(1))"
 HealthInterval=15s
 HealthRetries=5
@@ -20,6 +20,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=218M
 Restart=always
 RestartSec=10
 TimeoutStartSec=120

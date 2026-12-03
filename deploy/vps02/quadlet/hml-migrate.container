@@ -12,10 +12,11 @@ Entrypoint=/app/.venv/bin/alembic
 Exec=upgrade head
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=1g --memory-reservation=850m
+PodmanArgs=--oom-score-adj=500 --memory=1g
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=850M
 Restart=always
 RestartSec=10
 Type=oneshot

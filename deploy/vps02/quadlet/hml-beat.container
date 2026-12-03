@@ -17,10 +17,11 @@ Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
 DropCapability=ALL
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=256m
-PodmanArgs=--oom-score-adj=500 --memory=512m --memory-reservation=435m
+PodmanArgs=--oom-score-adj=500 --memory=512m
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=435M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

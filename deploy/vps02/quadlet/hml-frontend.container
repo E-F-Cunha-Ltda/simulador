@@ -9,7 +9,7 @@ Image=ghcr.io/efcunha/cloudpilot-frontend:__CP_TAG__-hml
 PublishPort=127.0.0.1:3020:8080
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
-PodmanArgs=--oom-score-adj=500 --memory=128m --memory-reservation=108m
+PodmanArgs=--oom-score-adj=500 --memory=128m
 HealthCmd=wget -q -O /dev/null http://127.0.0.1:8080/
 HealthInterval=30s
 HealthRetries=3
@@ -19,6 +19,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=108M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

@@ -11,7 +11,7 @@ NetworkAlias=infisical
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-infisical.env
 Volume=hml-infisical-data.volume:/backend/data
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=1g --memory-reservation=850m
+PodmanArgs=--oom-score-adj=500 --memory=1g
 HealthCmd=curl -fsS http://localhost:8230/api/status
 HealthInterval=30s
 HealthRetries=5
@@ -20,6 +20,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=850M
 Restart=always
 RestartSec=10
 TimeoutStartSec=600

@@ -45,8 +45,11 @@ def test_every_unit_has_a_memory_limit_and_oom_score(unit: Path) -> None:
     assert match, f"{unit.name}: no --memory limit"
     assert "--oom-score-adj=500" in args, f"{unit.name}: no OOM score so HML dies before Plane/AFFiNE"
     assert "OOMScoreAdjust=500" in _lines(unit), f"{unit.name}: no [Service] OOMScoreAdjust"
-    reservation = re.search(r"--memory-reservation=(\d+)([mg])\b", args)
-    assert reservation, f"{unit.name}: no soft limit (MemoryHigh equivalent)"
+    assert "--memory-reservation" not in args, f"{unit.name}: reservation is a protection floor, not MemoryHigh"
+    high = re.search(r"^MemoryHigh=(\d+)M$", "\n".join(_lines(unit)), re.M)
+    assert high, f"{unit.name}: no [Service] MemoryHigh"
+    hard = int(match.group(1)) * (1024 if match.group(2) == "g" else 1)
+    assert 0 < int(high.group(1)) < hard, f"{unit.name}: MemoryHigh must sit below --memory"
 
 
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)

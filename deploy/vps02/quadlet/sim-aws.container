@@ -19,7 +19,7 @@ Environment=AWS_SIM_RENDER_DIR=/render
 Environment=AWS_SIM_S3_STORE_DIR=/render/aws_focus
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=1200m --memory-reservation=1020m
+PodmanArgs=--oom-score-adj=500 --memory=1200m
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8086/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
@@ -28,6 +28,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=1020M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

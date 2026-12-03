@@ -17,7 +17,7 @@ NoNewPrivileges=true
 ReadOnly=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
 Tmpfs=/var/run/postgresql:rw,noexec,nosuid,size=16m
-PodmanArgs=--oom-score-adj=500 --memory=1500m --memory-reservation=1275m
+PodmanArgs=--oom-score-adj=500 --memory=1500m
 HealthCmd=pg_isready -U cloudpilot
 HealthInterval=15s
 HealthRetries=5
@@ -26,6 +26,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=1275M
 Restart=always
 RestartSec=10
 TimeoutStartSec=600

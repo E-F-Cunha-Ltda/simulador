@@ -66,7 +66,10 @@ function Backup-HmlDatabase {
     # Dump of the application database only (the Infisical DB is rebuilt by its own bootstrap).
     # The password stays inside the container environment; nothing is printed.
     Write-Host '==> pg_dump cloudpilot_hml (pre-migration backup)'
-    Invoke-Vps02 'umask 077; mkdir -p /home/deploy/backups && podman exec hml-postgres sh -c "pg_dump -U \"$POSTGRES_USER\" --no-owner --clean --if-exists cloudpilot_hml" | gzip > /home/deploy/backups/hml-db-$(date +%Y%m%d-%H%M%S).sql.gz && ls -l /home/deploy/backups/hml-db-*.sql.gz | tail -1'
+    # The container-side command is single-quoted so $POSTGRES_USER is expanded by the container shell, not the host.
+    # The dump goes to a file first: a failed pg_dump aborts here (Up stops before hml-migrate), and a dump without
+    # pg_dump's completion trailer is rejected, so an empty or truncated backup cannot pass.
+    Invoke-Vps02 'umask 077; mkdir -p /home/deploy/backups; f=/home/deploy/backups/hml-db-$(date +%Y%m%d-%H%M%S).sql; podman exec hml-postgres sh -c ''pg_dump -U "$POSTGRES_USER" --no-owner --clean --if-exists cloudpilot_hml'' > "$f" && grep -q "PostgreSQL database dump complete" "$f" && gzip "$f" && ls -l "$f.gz" || { rm -f "$f"; echo "pg_dump failed or incomplete" >&2; exit 1; }'
 }
 function Start-Step([string[]]$Units) {
     foreach ($unit in $Units) {

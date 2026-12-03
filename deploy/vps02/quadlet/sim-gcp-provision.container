@@ -11,10 +11,11 @@ Volume=sim-render.volume:/provision:ro
 Exec=python -m gcp_sim.provision --manifest /provision/gcp_bigquery_topology/_provenance.json --endpoint http://bigquery-emulator:9050 --project synthetic
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=512m --memory-reservation=435m
+PodmanArgs=--oom-score-adj=500 --memory=512m
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=435M
 Restart=always
 RestartSec=10
 Type=oneshot

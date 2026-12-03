@@ -10,7 +10,7 @@ vps-02 in `/home/deploy/.config/cloudpilot-hml/env/` (mode 600) and are created 
 | `hml-postgres.env` | `hml-postgres` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGDATA`, `APP_ROLE_PASSWORD`, `INFISICAL_DB_PASSWORD` |
 | `hml-redis.env` | `hml-redis` | `REDIS_PASSWORD` |
 | `hml-infisical.env` | `hml-infisical` | `AUTH_SECRET`, `ENCRYPTION_KEY`, `DB_CONNECTION_URI`, `REDIS_URL`, `SITE_URL`, `HOST`, `PORT`, `TELEMETRY_ENABLED` |
-| `hml-app.env` | `hml-migrate`, `hml-backend`, `hml-worker`, `hml-beat` | production `app.env` schema with `ENVIRONMENT=hml`, own datastores, the HML origin (`http://localhost:3020` through the SSH tunnel) and every outbound integration off |
+| `hml-app.env` | `hml-migrate`, `hml-backend`, `hml-worker`, `hml-beat` | production `app.env` schema with `ENVIRONMENT=staging` (the closed `Literal`), own datastores, the HML origin (`http://localhost:3020` through the SSH tunnel) and every outbound integration off |
 
 The admin password key is `ADMIN_BOOTSTRAP_SECRET` (the name the production template
 `app.env.tmpl` and `backend/scripts/create_admin_user.py --from-env` use).

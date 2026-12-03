@@ -26,7 +26,7 @@ second explicit approval.
 * **No port of the simulator is published.** Only `hml-backend` (`127.0.0.1:8020`) and
   `hml-frontend` (`127.0.0.1:3020`) publish, on loopback, for the SSH tunnel. No ufw, Traefik or
   DNS change.
-* **A memory limit on every unit** (`--memory`, `--memory-reservation`, `--oom-score-adj=500`),
+* **A memory limit on every unit** (`--memory` as the hard cap, `[Service] MemoryHigh=` at about 85 % as the throttle, `--oom-score-adj=500`; `--memory-reservation` is not used because it is only a protection floor),
   so with no swap the kernel kills HML before Plane or AFFiNE. Sum of ceilings is larger than RAM
   by design; `deploy.ps1 -Action Up` aborts when `MemAvailable` < 6 GiB after each step.
 * **No private key in any image.** `.dockerignore` (root, `emulators/k8s-sim`, and the podman

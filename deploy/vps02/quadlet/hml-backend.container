@@ -23,7 +23,7 @@ Exec=app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwa
 DropCapability=ALL
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=512m
-PodmanArgs=--oom-score-adj=500 --memory=1500m --memory-reservation=1275m
+PodmanArgs=--oom-score-adj=500 --memory=1500m
 HealthCmd=curl -fsS http://localhost:8000/health
 HealthInterval=30s
 HealthRetries=5
@@ -33,6 +33,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=1275M
 Restart=always
 RestartSec=10
 TimeoutStartSec=600

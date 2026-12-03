@@ -20,7 +20,7 @@ Exec=python -m azure_sim serve --host 0.0.0.0 --port 8080 --tls-port 443 --tls-c
 Sysctl=net.ipv4.ip_unprivileged_port_start=0
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=3g --memory-reservation=2600m
+PodmanArgs=--oom-score-adj=500 --memory=3g
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
@@ -29,6 +29,7 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=2600M
 Restart=always
 RestartSec=10
 TimeoutStartSec=900

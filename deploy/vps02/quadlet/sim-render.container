@@ -13,10 +13,11 @@ EnvironmentFile=%h/.config/cloudpilot-hml/env/sim.env
 Exec=sh /opt/hml-bin/render.sh
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=4g --memory-reservation=3400m
+PodmanArgs=--oom-score-adj=500 --memory=4g
 
 [Service]
 OOMScoreAdjust=500
+MemoryHigh=3400M
 Restart=always
 RestartSec=10
 Type=oneshot
