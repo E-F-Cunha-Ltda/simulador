@@ -14,13 +14,30 @@ não só no repositório. Documento que existe apenas em `docs/`, `specs/*.md`, 
 de revisão, relatórios finais, designs, instruções de agente (steering/skills), memórias do projeto e
 capturas da documentação oficial usadas como evidência.
 
-Três bases, uma página-índice cada (a árvore lateral "Organizar" é montada na interface; o MCP não cria pastas):
+A árvore no painel "Organizar" é **esta**, e nenhum documento do projeto mora fora dela:
 
-| Base | Página-índice | O que entra |
+```
+Equipe - Simulador                        (node amE9Nl3ckY5JTyCg4luMK)
+└── Espaço da Equipe - Simulador          (node 6ak4AilJvgSO3eHs7yMy4)
+    └── Simulador - Biblioteca de Prompts (node I_6a-vwnQqnNQ5TmymVUp)
+        ├── Simulador Documentation       (node l8X8iX4ELYalNCajSMAwa)
+        ├── Simulador Prompt Library      (node q__KmvGNdbajZSbvPkEoS)
+        └── Simulador Specs & Handoffs    (node jVCw3JIdKims5oeS4vsms)
+```
+
+Três bases, uma página-índice cada **dentro da própria pasta**:
+
+| Base | Página-índice (doc id) | O que entra |
 |---|---|---|
-| Simulador Documentation | `VSL3hm0CRhGb6wBw0OPxw` | `AGENTS.md`, READMEs, `docs/**`, `docs/regression/**`, runbooks de `deploy/`, capturas da documentação oficial (`docs-*`, `azdocs`) |
+| Simulador Documentation | `VSL3hm0CRhGb6wBw0OPxw` | `AGENTS.md`, READMEs, `docs/**`, `docs/regression/**`, runbooks de `deploy/`, capturas da documentação oficial (`docs-*`, `azdocs`, `.agents/tasks/*/docs-f*`) |
 | Simulador Prompt Library | `Lm5nrCgcTeUlTtf-YUmnt` | steering (`.kiro/steering`), skills/personas de agente (`.agents/skills`), prompts de execução |
 | Simulador Specs & Handoffs | `XHGP55gxoB4kFqCkDgjW6` | `specs/**` (contratos por superfície), planos, revisões, relatórios finais e designs de `.agents/tasks/**`, memórias do projeto (`.kiro/memories`) |
+
+**A ponte MCP (`affine-bridge`) cria e move pastas**, ao contrário do MCP nativo do AFFiNE (que só tem
+`create_document`, `read_document`, `update_document`, `update_document_meta`, `doc_search`). O caminho
+para colocar um documento na base certa é `create_doc_from_markdown` com `folderId` (ou
+`move_organize_node` para um link que já existe) — **não** criar no root e deixar solto. Documento em
+`(unfiled)` é erro de publicação, não um estado aceitável.
 
 Como publicar (o caminho oficial é o script do CloudPilot; ele grava via o MCP nativo do AFFiNE, com
 `AFFINE_MCP_TOKEN` do ambiente, e põe o bloco Type/Area/Status/Owner/Source/Tags no topo):
