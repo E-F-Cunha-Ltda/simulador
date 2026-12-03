@@ -70,7 +70,7 @@ azure-sim cold start there, delivery duration.
    (`ssh -L 3020:127.0.0.1:3020 -L 8020:127.0.0.1:8020 admin@85.208.156.93`).
 
 Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
-Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, set the previous image tag, then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
+Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, re-run `deploy.ps1 -Action Units` with the previous `-SimTag`/`-CpTag` (note them from `podman ps` before deploying; units do not record them), then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
 
 ## Known limits
 
@@ -79,3 +79,9 @@ Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/bac
 * The `aws_focus` upload into s3mock done by `aws-up.ps1` (`aws_sim.upload`) is not replayed: the
   daily tick delivers the S3 surfaces. Add a one-shot if aws-sim must serve that tree.
 * CloudPilot-side bugs that distort HML results are listed in the design, section 12.
+
+## Phase C checklist (open review items, not implemented in Phase B)
+
+* [ ] On vps-02 run `systemctl --user show -p MemoryHigh` for a few `sim-*`/`hml-*` units. If it reports `infinity`, the memory controller is not delegated to the `deploy` user and only the `--memory` hard cap applies.
+* [ ] The sum of the memory ceilings (about 24 GB) exceeds the 23 GiB host, which has no swap. `deploy.ps1 -Action Up` checks `MemAvailable` only between steps. Keep `sim-generate.timer` disabled until one generate run is measured (peak RAM, duration), then size the ceilings.
+* [ ] `hml-frontend` has no `DropCapability=ALL`. Add it only after confirming the nginx image runs unprivileged on 8080.

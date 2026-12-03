@@ -24,6 +24,15 @@ write_once() { # name, content on stdin
   fi
 }
 
+# All-or-nothing: the secrets are generated together, so a partial set would desynchronize them.
+present=0; total=0
+for f in hml-postgres.env hml-redis.env hml-infisical.env hml-app.env sim.env; do
+  total=$((total+1)); [ -e "$ENV/$f" ] && present=$((present+1))
+done
+if [ "$present" -ne 0 ] && [ "$present" -ne "$total" ]; then
+  echo "error: partial env set in $ENV ($present of $total files); remove the leftovers or restore the rest, then re-run" >&2
+  exit 1
+fi
 PG_PASS="$(rand_alnum)"; APP_PASS="$(rand_alnum)"; INF_DB_PASS="$(rand_alnum)"; REDIS_PASS="$(rand_alnum)"
 write_once hml-postgres.env <<EOF
 POSTGRES_USER=cloudpilot

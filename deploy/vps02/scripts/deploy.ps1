@@ -19,7 +19,7 @@
     Up        start data stores -> simulator -> pg_dump -> HML app, one health gate and one memory check per
               step; aborts if MemAvailable < 6 GB.
     Status    read-only: units, podman ps, free, df.
-  The unit files record the previous image tag in a comment so rollback is a tag change.
+  Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
   Not accepted as a parameter on purpose: log in on vps-02 with `podman login ghcr.io` using a
   read:packages token typed on the host (stored in ~/.config/containers/auth.json, mode 600).
