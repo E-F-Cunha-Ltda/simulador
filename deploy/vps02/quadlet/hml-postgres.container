@@ -1,11 +1,13 @@
 [Unit]
-Description=HML PostgreSQL 17
+Description=HML PostgreSQL 17 with pgvector
 After=hml-network.service
 
 [Container]
 ContainerName=hml-postgres
 Network=hml.network
-Image=docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+# pgvector: migration 084 runs CREATE EXTENSION vector, and postgres:17-alpine has no vector.control (measured on
+# vps-02, 2026-12-03). Production records vector 0.8.7 in pg_extension, hence the same pgvector version on PG 17.12.
+Image=docker.io/pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
 NetworkAlias=postgres
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-postgres.env
 Volume=hml-pg-data.volume:/var/lib/postgresql/data

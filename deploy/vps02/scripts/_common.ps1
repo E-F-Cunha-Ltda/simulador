@@ -52,8 +52,8 @@ function Invoke-Vps02 {
     param([Parameter(Mandatory)][string]$Command, [string]$StdinFile)
     # cd /tmp: admin's home is not readable by deploy; -n: never prompt for a sudo password.
     $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) sh -c '$($Command -replace "'", "'\''")'"
-    $sshArgs = @('-i', $script:SshKey, '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes', "admin@$($script:Vps02Host)", $remote)
-    if ($StdinFile) { Get-Content -Raw -Path $StdinFile | & ssh @sshArgs } else { & ssh @sshArgs }
+    $sshArgs = @('-i', $script:SshKey, '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=4', "admin@$($script:Vps02Host)", $remote)
+    if ($StdinFile) { Get-Content -Raw -Path $StdinFile | & ssh @sshArgs } else { & ssh -n @sshArgs }
     if ($LASTEXITCODE -ne 0) { throw "remote command failed (exit $LASTEXITCODE): $Command" }
 }
 
@@ -63,7 +63,7 @@ function Send-Image {
     param([Parameter(Mandatory)][string]$Ref)
     $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman load"
     # Skips an image already in the store; -C compresses the (uncompressed) save stream on the wire.
-    $have = & ssh -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "admin@$($script:Vps02Host)" "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman image exists $Ref && echo present"
+    $have = & ssh -n -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "admin@$($script:Vps02Host)" "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman image exists $Ref && echo present"
     if ($have -eq 'present') { Write-Host "    already loaded: $Ref"; return }
     cmd /c "docker save $Ref | ssh -C -i `"$($script:SshKey)`" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes admin@$($script:Vps02Host) `"$remote`""
     if ($LASTEXITCODE -ne 0) { throw "image transfer failed: $Ref" }

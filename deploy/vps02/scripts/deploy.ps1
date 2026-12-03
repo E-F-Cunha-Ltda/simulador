@@ -54,7 +54,7 @@ function New-Stage {
 }
 
 function Get-AvailableMiB {
-    $line = & ssh -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "admin@$($script:Vps02Host)" "awk '/MemAvailable/ {print int(`$2/1024)}' /proc/meminfo"
+    $line = & ssh -n -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 "admin@$($script:Vps02Host)" "awk '/MemAvailable/ {print int(`$2/1024)}' /proc/meminfo"
     [int]$line
 }
 

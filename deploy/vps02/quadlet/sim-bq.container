@@ -13,7 +13,7 @@ Environment=PROJECTS=synthetic
 Environment=DATA_DIR=/data
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=640m
+PodmanArgs=--oom-score-adj=500 --memory=2g
 HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9050/healthz', timeout=3)"
 HealthInterval=15s
 HealthRetries=20
@@ -22,7 +22,9 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=544M
+# 640m/544M (sized on the 377 MB steady state) throttled the emulator to a halt while the
+# 110 MB topology was streamed in (measured on vps-02, 2026-12-03): the load needs headroom.
+MemoryHigh=1700M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
