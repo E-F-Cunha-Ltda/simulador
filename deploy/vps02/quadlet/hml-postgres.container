@@ -1,0 +1,35 @@
+[Unit]
+Description=HML PostgreSQL 17
+After=hml-network.service
+
+[Container]
+ContainerName=hml-postgres
+Network=hml.network
+Image=docker.io/library/postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+NetworkAlias=postgres
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-postgres.env
+Volume=hml-pg-data.volume:/var/lib/postgresql/data
+Volume=%h/.config/cloudpilot-hml/postgres-init:/docker-entrypoint-initdb.d:ro
+Exec=postgres -c shared_buffers=512MB -c effective_cache_size=2GB -c work_mem=16MB -c maintenance_work_mem=128MB -c max_wal_size=1GB -c max_connections=100
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+Tmpfs=/var/run/postgresql:rw,noexec,nosuid,size=16m
+PodmanArgs=--oom-score-adj=500 --memory=1500m --memory-reservation=1275m
+HealthCmd=pg_isready -U cloudpilot
+HealthInterval=15s
+HealthRetries=5
+HealthStartPeriod=60s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=600
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

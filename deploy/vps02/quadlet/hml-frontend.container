@@ -1,0 +1,27 @@
+[Unit]
+Description=HML CloudPilot frontend (nginx, -hml build)
+After=hml-network.service
+
+[Container]
+ContainerName=hml-frontend
+Network=hml.network
+Image=ghcr.io/efcunha/cloudpilot-frontend:__CP_TAG__-hml
+PublishPort=127.0.0.1:3020:8080
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+PodmanArgs=--oom-score-adj=500 --memory=128m --memory-reservation=108m
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:8080/
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=20s
+HealthTimeout=5s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

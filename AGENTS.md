@@ -5,6 +5,44 @@ superfície em `specs/<provedor>/*.schema.json` declara colunas que precisam exi
 **oficial** do provedor, com URL e data. Nada é preenchido por analogia, por plausibilidade ou por
 exemplo inventado — o que a fonte não publica fica em `unverified`, **fora** do artefato.
 
+## Documentação, prompts e handoffs vivem no AFFiNE (decidido em 2026-12-03)
+
+**Todo artefato de documentação, prompt e handoff é criado no AFFiNE**
+(`https://affine.cloudpilot.app.br`, workspace CloudPilot `3607fa8c-0a6e-48b7-854c-8de08f2142a1`),
+não só no repositório. Documento que existe apenas em `docs/`, `specs/*.md`, `.agents/`, `.kiro/` ou
+`.artifacts/` e não existe no AFFiNE é lacuna a fechar na mesma entrega. Isso inclui planos, relatórios
+de revisão, relatórios finais, designs, instruções de agente (steering/skills), memórias do projeto e
+capturas da documentação oficial usadas como evidência.
+
+Três bases, uma página-índice cada (a árvore lateral "Organizar" é montada na interface; o MCP não cria pastas):
+
+| Base | Página-índice | O que entra |
+|---|---|---|
+| Simulador Documentation | `VSL3hm0CRhGb6wBw0OPxw` | `AGENTS.md`, READMEs, `docs/**`, `docs/regression/**`, runbooks de `deploy/`, capturas da documentação oficial (`docs-*`, `azdocs`) |
+| Simulador Prompt Library | `Lm5nrCgcTeUlTtf-YUmnt` | steering (`.kiro/steering`), skills/personas de agente (`.agents/skills`), prompts de execução |
+| Simulador Specs & Handoffs | `XHGP55gxoB4kFqCkDgjW6` | `specs/**` (contratos por superfície), planos, revisões, relatórios finais e designs de `.agents/tasks/**`, memórias do projeto (`.kiro/memories`) |
+
+Como publicar (o caminho oficial é o script do CloudPilot; ele grava via o MCP nativo do AFFiNE, com
+`AFFINE_MCP_TOKEN` do ambiente, e põe o bloco Type/Area/Status/Owner/Source/Tags no topo):
+
+```powershell
+pwsh -File D:\Projetos\cloudpilot-deploy\scripts\affine\publish-doc.ps1 -Path <arquivo.md> `
+  -Title "Simulador — <título>" -Type <Guide|Spec|Plan|Report|Prompt|Runbook|Reference> `
+  -Area "Simulador / <Documentation|Prompt Library|Specs & Handoffs>" -Owner Simulador `
+  -Source "https://github.com/efcunha/simulador/blob/main/<caminho>"        # -DocId <id> atualiza em vez de criar
+```
+
+Regras:
+
+* Título começa com `Simulador — `. Documento acima de ~70 mil caracteres é dividido em `(parte n/m)` em
+  fronteira de seção, fora de cerca de código.
+* Depois de criar ou atualizar uma página, **acrescente-a ao índice da base** (a página-índice é uma
+  lista de links, não tabela: tabela com links chega vazia ao AFFiNE).
+* Atualizou um `.md` do repositório que já existe no AFFiNE? Republique com `-DocId`, não crie outra página.
+* Logs brutos de execução (`.txt` de pytest, `--verify`, baselines), código vendorizado e caches não são
+  documentação e ficam fora. Segredos nunca entram: nem no AFFiNE, nem no log.
+* Nenhuma entrega fecha com handoff, prompt ou relatório só no disco.
+
 ## Rodar
 
 A config de pytest, ruff e mypy **já existe** em `tools/synthetic_clouds/pyproject.toml`. Não
@@ -484,8 +522,7 @@ simulador a partir da VPS; um túnel reverso para a máquina do operador não é
   vps-01. **Não há `docker` nem `compose` na instância**: os `scripts/synthetic-clouds/*.ps1` e os
   `compose*.yaml` são o caminho local, não o da VPS;
 * imagens **construídas no Windows e publicadas no GHCR**, como o `deploy-vps.ps1` do CloudPilot;
-* **nenhuma porta do simulador publicada no host**; o acesso de fora, se houver, passa pela rede
-  privada e pelo Traefik da vps-01, que é o padrão já usado pelo Plane e pelo AFFiNE;
+* **nenhuma porta do simulador publicada no host**. O acesso do navegador ao CloudPilot de HML é por **túnel SSH** (decisão de 2026-12-03): só hml-backend (127.0.0.1:8020) e hml-frontend (127.0.0.1:3020) publicam, em loopback; nenhuma mudança de Traefik, DNS ou ufw. Traefik da vps-01 só entraria numa decisão futura;
 * **limite de memória por unit**: a vps-02 não tem swap.
 
 **Medido em 2026-12-01/02, antes do deploy.** Simulador em regime (perfis azure/gcp `small`, aws
@@ -505,6 +542,29 @@ funciona. O deploy na VPS não herda esse mecanismo.
 `ssh-cloudpilot-vps-02` ainda fixava outra (`SHA256:JnYItqfE…`) e recusa a conexão: atualize o
 `trustedHostKey` depois de conferir a chave pelo console da Contabo.
 
+**Implementação (`deploy/vps02/`, fase B de 2026-12-03; nada escrito nas VPS ainda).** Units Quadlet
+`sim-*` e `hml-*` (19 containers, 8 volumes, rede `cloudpilot-hml` 10.90.0.0/24), timer
+`sim-generate.timer` (12:00 America/Sao_Paulo, instalado e **não habilitado** até medir uma execução) e os
+scripts `scripts/*.ps1`. Fatos que a implementação mediu ou corrigiu e que valem para quem mexer aqui:
+
+* **Chave privada na imagem.** O `COPY emulators/azure-sim` do `Containerfile` levava o diretório
+  `tls/` (git-ignorado) com `ca.key` e `server.key` para dentro da imagem do azure-sim. Os
+  `.dockerignore` (raiz, `emulators/k8s-sim` e o `Containerfile.dockerignore` do podman) agora excluem
+  `**/tls`, `*.key`, `*.pem`, `*.p12`, `*.pfx`. O `compose.yaml` passou a montar `emulators/azure-sim/tls`
+  em `/app/emulators/azure-sim/tls` (somente leitura), como o `compose.tls-front.yaml` já fazia; na VPS os certificados
+  vêm de `~/.config/cloudpilot-hml/tls`. A CA de HML é **própria** (`deploy/vps02/scripts/gen-tls.ps1`, fora do repositório)
+  e o `ca.key` nunca sai do Windows. `test_vps02_no_private_key_in_context.py` reprova se uma chave chegar a qualquer imagem.
+* **O gerador só escreve sob `/app/tools/synthetic_clouds`** (NFR-4/NFR-5): `schedule tick` e `--out` recusam outro caminho.
+  Por isso os volumes `sim-render` e `sim-out` são montados em `.../out/render` e `.../out/daily`. As opções
+  `--config/--state/--out` do `schedule` vão **depois** de `tick`, não antes. A imagem do gerador precisa de
+  `pandas`, `pyarrow`, `pydantic` e `cryptography` e de `/app/docs/synthetic-clouds` gravável (gabarito).
+* **Sem `docker cp`:** o `sim-render` (one-shot) renderiza direto no volume; `sim-gcp`, `sim-gcp-provision` e `sim-aws` o
+  montam somente leitura.
+* **`ENVIRONMENT` do CloudPilot é um `Literal`** (`development|staging|production|test`): HML usa `staging`.
+  A senha do admin é `ADMIN_BOOTSTRAP_SECRET`. `COST_SYNC_CRON_HOUR` é em **UTC**.
+* **Medido localmente (Docker, perfil medium, sem entrega):** um dia gerado em 31 s, 12 157 artefatos, 198 MB. Não medido
+  (precisa da VPS): pico de RAM, subida a frio do azure-sim lá, duração da entrega. O bootstrap do Infisical de HML
+  (projeto, identidade, chave KMS) **não está automatizado**.
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo

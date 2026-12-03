@@ -1,0 +1,11 @@
+# Dedicated rootless bridge for the simulator + HML CloudPilot. Real-hostname aliases
+# (management.azure.com, *.googleapis.com) exist ONLY here: no real account lives on this
+# network and no HML container joins the `cloudpilot` network (Plane, AFFiNE, observability).
+[Network]
+NetworkName=cloudpilot-hml
+Subnet=10.90.0.0/24
+Gateway=10.90.0.1
+Driver=bridge
+
+[Install]
+WantedBy=default.target

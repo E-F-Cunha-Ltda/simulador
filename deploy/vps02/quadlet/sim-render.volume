@@ -1,0 +1,3 @@
+# Rendered trees (gcp topology/fixtures, aws focus); written by sim-render, read-only elsewhere. Regenerable synthetic data; removed only after explicit confirmation (rollback.ps1).
+[Volume]
+VolumeName=sim-render

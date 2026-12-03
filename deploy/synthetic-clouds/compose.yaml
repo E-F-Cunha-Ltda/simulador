@@ -105,6 +105,11 @@ services:
     # The image runs as the non-root ``azuresim`` user (uid 10001). Binding 443
     # needs the kernel to treat the port as unprivileged; this sysctl is
     # namespaced per container and changes nothing on the host.
+    # The TLS material is NOT baked into the image any more (the build context excludes
+    # `tls/`, so no private key can reach a pushed image): it is bind-mounted at run time,
+    # the same way compose.tls-front.yaml already mounts it.
+    volumes:
+      - ../../emulators/azure-sim/tls:/app/emulators/azure-sim/tls:ro
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     environment:

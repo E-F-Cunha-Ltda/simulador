@@ -1,0 +1,41 @@
+[Unit]
+Description=HML CloudPilot backend API
+After=hml-network.service hml-migrate.service hml-infisical.service sim-front.service
+Requires=hml-migrate.service hml-infisical.service sim-front.service
+
+[Container]
+ContainerName=hml-backend
+Network=hml.network
+Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+NetworkAlias=backend
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Environment=SERVICE_TYPE=api
+Environment=CONTAINER_NAME=hml-backend
+Environment=PORT=8000
+Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=SSL_CERT_FILE=/certs/ca-bundle.pem
+Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
+Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
+PublishPort=127.0.0.1:8020:8000
+Entrypoint=/app/.venv/bin/uvicorn
+Exec=app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips=*
+DropCapability=ALL
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=512m
+PodmanArgs=--oom-score-adj=500 --memory=1500m --memory-reservation=1275m
+HealthCmd=curl -fsS http://localhost:8000/health
+HealthInterval=30s
+HealthRetries=5
+HealthStartPeriod=300s
+HealthTimeout=10s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target

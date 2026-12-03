@@ -1,0 +1,132 @@
+"""Static contract of the vps-02 Quadlet units (design simulador-vps02, decisions 1 and 6).
+
+Rules enforced on ``deploy/vps02/quadlet``: a memory limit and an OOM score on every container,
+no host-published simulator port (only the two HML app ports, bound to 127.0.0.1), every unit on
+the dedicated network, no secret literal, third-party images pinned by digest, and no
+``docker cp`` / helper-container fixtures mechanism anywhere in the deployment scripts.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+VPS02 = Path(__file__).resolve().parents[3] / "deploy" / "vps02"
+QUADLET = VPS02 / "quadlet"
+CONTAINERS = sorted(QUADLET.glob("*.container"))
+LOOPBACK_PUBLISHED = {
+    "hml-backend": "127.0.0.1:8020:8000",
+    "hml-frontend": "127.0.0.1:3020:8080",
+}
+ALIAS_HOSTS = ("management.azure.com", "login.microsoftonline.com", ".googleapis.com", "opencost.synthetic-clouds.test")
+ALIAS_OWNERS = {"sim-azure", "sim-front"}
+OWN_IMAGE = re.compile(r"^ghcr\.io/efcunha/")
+
+
+def _lines(path: Path) -> list[str]:
+    return [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def _values(path: Path, key: str) -> list[str]:
+    return [ln.split("=", 1)[1] for ln in _lines(path) if ln.startswith(key + "=")]
+
+
+def test_units_exist() -> None:
+    names = {p.stem for p in CONTAINERS}
+    assert {"sim-azure", "sim-aws", "sim-gcp", "sim-k8s", "sim-front", "sim-generate", "hml-backend", "hml-worker"} <= names
+
+
+@pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
+def test_every_unit_has_a_memory_limit_and_oom_score(unit: Path) -> None:
+    args = " ".join(_values(unit, "PodmanArgs"))
+    match = re.search(r"--memory=(\d+)([mg])\b", args)
+    assert match, f"{unit.name}: no --memory limit"
+    assert "--oom-score-adj=500" in args, f"{unit.name}: no OOM score so HML dies before Plane/AFFiNE"
+    assert "OOMScoreAdjust=500" in _lines(unit), f"{unit.name}: no [Service] OOMScoreAdjust"
+    reservation = re.search(r"--memory-reservation=(\d+)([mg])\b", args)
+    assert reservation, f"{unit.name}: no soft limit (MemoryHigh equivalent)"
+
+
+@pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
+def test_unit_joins_only_the_dedicated_network(unit: Path) -> None:
+    assert _values(unit, "Network") == ["hml.network"], unit.name
+
+
+@pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
+def test_no_published_port_except_the_two_loopback_hml_ports(unit: Path) -> None:
+    published = _values(unit, "PublishPort")
+    assert published == ([LOOPBACK_PUBLISHED[unit.stem]] if unit.stem in LOOPBACK_PUBLISHED else []), unit.name
+    assert not any(p.startswith("0.0.0.0") or p.startswith("10.0.0.") for p in published)
+
+
+@pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
+def test_real_hostname_aliases_only_on_the_simulator_front_units(unit: Path) -> None:
+    aliases = _values(unit, "NetworkAlias")
+    real = [a for a in aliases if any(a.endswith(h) or a == h for h in ALIAS_HOSTS)]
+    assert not real or unit.stem in ALIAS_OWNERS, f"{unit.name} carries real-host aliases {real}"
+
+
+@pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
+def test_third_party_images_are_pinned_by_digest(unit: Path) -> None:
+    (image,) = _values(unit, "Image")
+    if OWN_IMAGE.match(image):
+        assert re.search(r":(__SIM_TAG__|__CP_TAG__(-hml)?)$", image), f"{unit.name}: own image must use the deploy tag placeholder"
+    else:
+        assert "@sha256:" in image, f"{unit.name}: {image} is not pinned by digest"
+        assert not image.split("@")[0].endswith(":latest") or "@sha256:" in image
+
+
+def test_no_secret_literals_in_units() -> None:
+    secret = re.compile(r"(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*=\S+", re.IGNORECASE)
+    for unit in QUADLET.iterdir():
+        for line in _lines(unit):
+            if line.startswith(("Environment=", "HealthCmd=", "Exec=")):
+                body = line.split("=", 1)[1]
+                if secret.search(body):
+                    assert "$$" in body or "${" in body, f"{unit.name}: literal secret-like value in {line!r}"
+
+
+def test_no_docker_cp_or_helper_container_fixture_mechanism() -> None:
+    forbidden = re.compile(r"docker\s+(cp|create)\b|podman\s+(cp|create)\b|busybox", re.IGNORECASE)
+    for path in VPS02.rglob("*"):
+        if not path.is_file() or path.suffix in {".pyc"}:
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.lstrip()
+            if stripped.startswith(("#", "//", "*", ".")) or stripped.startswith("Replaces"):
+                continue
+            assert not forbidden.search(line), f"{path.relative_to(VPS02)}: {line.strip()}"
+
+
+def test_fixtures_come_from_a_generator_oneshot_not_a_copy() -> None:
+    render = QUADLET / "sim-render.container"
+    assert "Type=oneshot" in _lines(render)
+    assert any(v.startswith("sim-render.volume:/app/tools/synthetic_clouds/out/render") for v in _values(render, "Volume"))
+    for consumer in ("sim-gcp", "sim-aws", "sim-gcp-provision"):
+        volume = [v for v in _values(QUADLET / f"{consumer}.container", "Volume") if v.startswith("sim-render.volume")]
+        assert volume
+        assert all(v.endswith(":ro") for v in volume), f"{consumer} must mount the render volume read-only"
+
+
+def test_certificates_are_mounted_not_baked_and_the_ca_key_never_leaves() -> None:
+    for unit in ("sim-azure", "sim-front"):
+        assert any(v.startswith("%h/.config/cloudpilot-hml/tls:/certs:ro") for v in _values(QUADLET / f"{unit}.container", "Volume"))
+    deploy = (VPS02 / "scripts" / "deploy.ps1").read_text(encoding="utf-8")
+    assert "ca.key must never be uploaded" in deploy
+    assert "'ca.crt', 'server.crt', 'server.key', 'server-clouds.crt', 'server-clouds.key'" in deploy
+
+
+def test_daily_timer_is_12h_sao_paulo_and_generate_unit_is_oneshot() -> None:
+    timer = (VPS02 / "systemd" / "sim-generate.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=*-*-* 12:00:00 America/Sao_Paulo" in timer
+    assert "Persistent=true" in timer
+    assert "Type=oneshot" in _lines(QUADLET / "sim-generate.container")
+
+
+def test_hml_env_selects_valid_environment_and_loopback_origin() -> None:
+    init_env = (VPS02 / "bin" / "init-env.sh").read_text(encoding="utf-8")
+    assert "\nENVIRONMENT=staging\n" in init_env  # config.py: Literal development|staging|production|test
+    assert "ALLOWED_ORIGINS=[\"http://localhost:3020\"" in init_env
+    assert "ADMIN_BOOTSTRAP_SECRET=" in init_env

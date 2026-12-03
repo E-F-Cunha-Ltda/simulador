@@ -1,0 +1,27 @@
+[Unit]
+Description=k8s-sim (OpenCost contract emulator)
+After=hml-network.service
+
+[Container]
+ContainerName=sim-k8s
+Network=hml.network
+Image=ghcr.io/efcunha/simulador-k8s-sim:__SIM_TAG__
+NetworkAlias=k8s-sim
+Environment=K8S_SIM_PORT=8089
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=300m --memory-reservation=255m
+HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8089/healthz', timeout=3).status==200 else 1)"
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=20s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target

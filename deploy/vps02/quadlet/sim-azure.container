@@ -1,0 +1,37 @@
+[Unit]
+Description=azure-sim (Azure Cost Management / ARM / AAD emulator, TLS aliases)
+After=hml-network.service sim-azurite.service
+
+[Container]
+ContainerName=sim-azure
+Network=hml.network
+Image=ghcr.io/efcunha/simulador-azure-sim:__SIM_TAG__
+NetworkAlias=azure-sim
+NetworkAlias=management.azure.com
+NetworkAlias=login.microsoftonline.com
+# Certificates are mounted at run time, never baked into the image. keep-id maps the
+# deploy user to the image user (10001) so the mode-600 key stays readable.
+UserNS=keep-id:uid=10001,gid=10001
+Volume=%h/.config/cloudpilot-hml/tls:/certs:ro
+EnvironmentFile=%h/.config/cloudpilot-hml/env/sim.env
+Environment=API_PORT=8080
+Environment=AZURE_BLOB_ENDPOINT=http://azurite:10000/devstoreaccount1
+Exec=python -m azure_sim serve --host 0.0.0.0 --port 8080 --tls-port 443 --tls-cert /certs/server.crt --tls-key /certs/server.key
+Sysctl=net.ipv4.ip_unprivileged_port_start=0
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=3g --memory-reservation=2600m
+HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status==200 else 1)"
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=600s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

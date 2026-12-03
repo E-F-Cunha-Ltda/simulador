@@ -1,0 +1,30 @@
+[Unit]
+Description=gcp-sim (GCP REST + SCC gRPC emulator)
+After=hml-network.service sim-gcp-provision.service sim-render.service
+Requires=sim-render.service sim-gcp-provision.service
+
+[Container]
+ContainerName=sim-gcp
+Network=hml.network
+Image=ghcr.io/efcunha/simulador-gcp-sim:__SIM_TAG__
+NetworkAlias=gcp-sim
+Volume=sim-render.volume:/fixtures:ro
+Environment=GCP_SIM_FIXTURES_DIR=/fixtures/gcp_rest_fixtures
+Exec=uvicorn gcp_sim.app:app --host 0.0.0.0 --port 8085
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=400m --memory-reservation=340m
+HealthCmd=wget -qO- http://localhost:8085/healthz
+HealthInterval=15s
+HealthRetries=20
+HealthStartPeriod=20s
+Notify=healthy
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

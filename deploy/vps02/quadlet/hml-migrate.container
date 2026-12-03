@@ -1,0 +1,27 @@
+[Unit]
+Description=HML CloudPilot migrations (alembic upgrade head)
+After=hml-network.service hml-postgres.service hml-redis.service
+Requires=hml-postgres.service hml-redis.service
+
+[Container]
+ContainerName=hml-migrate
+Network=hml.network
+Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Entrypoint=/app/.venv/bin/alembic
+Exec=upgrade head
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--oom-score-adj=500 --memory=1g --memory-reservation=850m
+
+[Service]
+OOMScoreAdjust=500
+Restart=always
+RestartSec=10
+Type=oneshot
+RemainAfterExit=yes
+Restart=no
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
