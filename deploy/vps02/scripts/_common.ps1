@@ -62,7 +62,10 @@ function Send-Image {
     # cmd /c keeps the docker save stream binary-clean end to end.
     param([Parameter(Mandatory)][string]$Ref)
     $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman load"
-    cmd /c "docker save $Ref | ssh -i `"$($script:SshKey)`" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes admin@$($script:Vps02Host) `"$remote`""
+    # Skips an image already in the store; -C compresses the (uncompressed) save stream on the wire.
+    $have = & ssh -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "admin@$($script:Vps02Host)" "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman image exists $Ref && echo present"
+    if ($have -eq 'present') { Write-Host "    already loaded: $Ref"; return }
+    cmd /c "docker save $Ref | ssh -C -i `"$($script:SshKey)`" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes admin@$($script:Vps02Host) `"$remote`""
     if ($LASTEXITCODE -ne 0) { throw "image transfer failed: $Ref" }
 }
 function Send-Tree {
