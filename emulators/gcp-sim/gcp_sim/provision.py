@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -160,16 +161,65 @@ def insert_rows(
     return sent
 
 
+def table_exists(client: httpx.Client, endpoint: str, project: str, table_fqtn: str) -> bool:
+    """Return whether ``project.dataset.table`` exists (REST tables.get: 200 / 404)."""
+    dataset, table = table_fqtn.split(".")[-2:]
+    url = f"{endpoint}/bigquery/v2/projects/{project}/datasets/{dataset}/tables/{table}"
+    resp = client.get(url)
+    if resp.status_code == 200:
+        return True
+    if resp.status_code == 404:
+        return False
+    raise ProvisionError(f"tables.get {table_fqtn} failed [{resp.status_code}]: {resp.text[:300]}")
+
+
+# ``CREATE TABLE `fqtn``` / ``INSERT INTO `fqtn``` -- the two statement kinds the
+# renderer's provision scripts carry; the target decides whether a re-run skips them.
+_STATEMENT_TARGET = re.compile(r"^\s*(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT\s+INTO)\s+`([^`]+)`", re.I)
+
+
+def _statement_target(statement: str) -> tuple[str, str] | None:
+    """Return ``("CREATE"|"INSERT", fqtn)`` for a table statement, else ``None``."""
+    match = _STATEMENT_TARGET.match(statement)
+    if match is None:
+        return None
+    return ("CREATE" if match.group(1).upper().startswith("CREATE") else "INSERT", match.group(2))
+
+
+def populated_tables(client: httpx.Client, endpoint: str, project: str, manifest: dict[str, Any]) -> dict[str, int]:
+    """Return ``{fqtn: rows}`` for every manifest table that already exists and holds rows.
+
+    The emulator store is a persistent volume, and the daily delivery appends to these
+    tables. A restart re-runs this one-shot provisioner against that store: streaming the
+    canonical estate again would duplicate it (measured on vps-02, 2026-12-04: 14,110 rows
+    streamed a second time into the resource and standard tables, then the row-count check
+    failed on the delivered asset inventory). A table with rows is therefore kept as it is.
+    """
+    kept: dict[str, int] = {}
+    for spec in manifest["tables"].values():
+        table = spec["table"]
+        if table_exists(client, endpoint, project, table):
+            rows = _count_rows(client, endpoint, project, table)
+            if rows > 0:
+                kept[table] = rows
+    return kept
+
+
 def bulk_load(
     client: httpx.Client,
     endpoint: str,
     project: str,
     manifest: dict[str, Any],
     script_dir: Path,
+    *,
+    skip: frozenset[str] = frozenset(),
 ) -> None:
     """Stream every table the manifest declares a bulk payload for (see insert_rows)."""
     for key, filename in manifest.get("bulk_rows", {}).items():
         spec = manifest["tables"][key]
+        if spec["table"] in skip:
+            print(f"skip: {filename} ({spec['table']} already holds rows)")
+            continue
         rows = json.loads((script_dir / filename).read_text(encoding="utf-8"))
         if not rows:
             print(f"ok: {filename} (0 rows)")
@@ -229,30 +279,62 @@ def provision(manifest_path: Path, endpoint: str, project: str, *, verify_counts
         for dataset in (manifest["user_dataset"], manifest["focus_dataset"]):
             create_dataset(client, endpoint, project, dataset)
             print(f"ok: dataset {dataset}")
-        # The emulator must be EMPTY at this point: gcp-up.ps1 recreates it first.
-        # Provisioning a populated emulator in place is not supported (CREATE TABLE
-        # collides with 400; DROP TABLE corrupts the catalog -- see reset_tables).
+        # The store may already be provisioned (persistent volume, restart): a table that
+        # exists is not created again and a table that holds rows is not loaded again, so
+        # a re-run changes no row count. Nothing is dropped (see reset_tables).
         # ``provision_scripts`` excludes the two INSERT scripts the manifest also
         # ships as a bulk payload: those rows arrive over insertAll instead (see
         # insert_rows). Falls back to the full list for a manifest without the key.
+        kept = populated_tables(client, endpoint, project, manifest)
+        for table, rows in sorted(kept.items()):
+            print(f"keep: {table} already holds {rows} rows")
         for script_name in manifest.get("provision_scripts") or manifest["scripts"]:
             script_path = script_dir / script_name
             statements = split_statements(script_path.read_text(encoding="utf-8"))
+            ran = 0
             for statement in statements:
+                target = _statement_target(statement)
+                if target is not None:
+                    kind, table = target
+                    if kind == "INSERT" and table in kept:
+                        continue
+                    if kind == "CREATE" and table_exists(client, endpoint, project, table):
+                        continue
                 run_query(client, endpoint, project, statement)
-            print(f"ok: {script_name} ({len(statements)} statements)")
-        bulk_load(client, endpoint, project, manifest, script_dir)
+                ran += 1
+            print(f"ok: {script_name} ({ran} of {len(statements)} statements)")
+        bulk_load(client, endpoint, project, manifest, script_dir, skip=frozenset(kept))
         if verify_counts:
-            _verify_counts(client, endpoint, project, manifest)
+            _verify_counts(client, endpoint, project, manifest, kept=kept)
     print("provisioning complete")
     return 0
 
 
-def _verify_counts(client: httpx.Client, endpoint: str, project: str, manifest: dict[str, Any]) -> None:
-    """Assert each table's row count matches the manifest's expected count."""
+def _verify_counts(
+    client: httpx.Client,
+    endpoint: str,
+    project: str,
+    manifest: dict[str, Any],
+    *,
+    kept: dict[str, int] | None = None,
+) -> None:
+    """Assert each table loaded by this run matches the manifest's expected count.
+
+    A ``kept`` table was not loaded by this run: its rows come from an earlier
+    provisioning plus the daily delivery, so the manifest count does not describe it.
+    It must still hold exactly the rows it had before this run.
+    """
+    kept = kept or {}
     for key, spec in manifest["tables"].items():
         expected = int(spec["expected_rows"])
         actual = _count_rows(client, endpoint, project, spec["table"])
+        if spec["table"] in kept:
+            if actual != kept[spec["table"]]:
+                raise ProvisionError(
+                    f"row count of kept table {key} ({spec['table']}) changed: {kept[spec['table']]} -> {actual}"
+                )
+            print(f"ok: {key} kept with {actual} rows")
+            continue
         if actual != expected:
             raise ProvisionError(f"row-count mismatch for {key} ({spec['table']}): expected {expected}, got {actual}")
         print(f"ok: {key} row count {actual} == {expected}")
