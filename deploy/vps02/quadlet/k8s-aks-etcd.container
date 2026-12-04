@@ -11,10 +11,10 @@ Exec=--name=node0 --auto-compaction-retention=1 --quota-backend-bytes=2147483648
 Volume=k8s-aks-etcd.volume:/etcd-data
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=75m
+PodmanArgs=--oom-score-adj=500 --memory=128m
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=63M
+MemoryHigh=108M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

@@ -18,10 +18,10 @@ Environment=HEALTH_PROBE_PORT=8083
 Environment=LOG_LEVEL=info
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=80m
+PodmanArgs=--oom-score-adj=500 --memory=128m
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=68M
+MemoryHigh=108M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

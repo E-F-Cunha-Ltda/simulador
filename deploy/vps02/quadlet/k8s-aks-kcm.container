@@ -13,10 +13,10 @@ Volume=%h/.config/cloudpilot-hml/k8s/aks/kubeconfig:/root/.kube/config:ro
 Volume=%h/.config/cloudpilot-hml/k8s/aks/pki:/etc/kubernetes/pki:ro
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=48m
+PodmanArgs=--oom-score-adj=500 --memory=96m
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=40M
+MemoryHigh=81M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

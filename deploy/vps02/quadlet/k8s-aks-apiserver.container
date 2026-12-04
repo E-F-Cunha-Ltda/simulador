@@ -14,10 +14,10 @@ Volume=%h/.config/cloudpilot-hml/k8s/aks/tokens.csv:/etc/sim/tokens.csv:ro
 AddCapability=NET_BIND_SERVICE
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=420m
+PodmanArgs=--oom-score-adj=500 --memory=600m
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=357M
+MemoryHigh=510M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

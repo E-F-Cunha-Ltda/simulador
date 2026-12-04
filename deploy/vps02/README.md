@@ -164,16 +164,17 @@ Full tables: `docs/regression/k8s-cobertura-abas.md`.
 
 | Container | Peak MiB | `--memory` | `MemoryHigh` |
 |---|---|---|---|
-| kube-apiserver | 318.8 (FEAT-006, AKS burst 299 / EKS 319) | 420m | 357M |
-| etcd | 56.1 (FEAT-006) | 75m | 63M |
-| kube-controller-manager | 35 | 48m | 40M |
-| kube-scheduler | 35 | 48m | 40M |
-| kwok controller | 33 | 48m | 40M |
-| metrics-server | 24 | 40m | 34M |
-| Karpenter KWOK | 51 | 80m | 68M |
-| metrics shim (EKS, GKE) | 103.1 (FEAT-006) | 136m | 115M |
+| kube-apiserver | 318.8 (FEAT-006, AKS burst 299 / EKS 319) | 600m | 510M |
+| etcd | 56.1 (FEAT-006) | 128m | 108M |
+| kube-controller-manager | 35 | 96m | 81M |
+| kube-scheduler | 35 | 96m | 81M |
+| kwok controller | 33 | 96m | 81M |
+| metrics-server | 24 | 96m | 81M |
+| Karpenter KWOK | 51 | 128m | 108M |
+| metrics shim (EKS, GKE) | 103.1 (FEAT-006) | 160m | 136M |
 
-Limits: EKS 895 MiB, AKS 759 MiB, GKE 895 MiB = **2549 MiB (2.5 GiB) <= 4 GiB** (measured use, all four phases: EKS <= 642, AKS <= 502, GKE <= 594 MiB), the budget for the Kubernetes part inside the
+**vps-02, 2026-12-04 (first podman rootless run):** the Docker-sized limits (EKS 895, AKS 759, GKE 895 = 2549 MiB) did not fit. The service cgroup that carries `MemoryHigh` also counts conmon and the binaries' page cache, every unit sat at `MemoryHigh` (`memory.events` high 800-74 000, load average 64 on 8 vCPU, apiserver `Handler timeout`, kube-controller-manager losing its watches and exiting) and the limits were raised to the table above.
+Limits: EKS 1400 MiB, AKS 1240 MiB, GKE 1400 MiB = **4040 MiB <= 4 GiB** (measured use, all four phases: EKS <= 642, AKS <= 502, GKE <= 594 MiB), the budget for the Kubernetes part inside the
 13-14 GiB `MemAvailable` of vps-02 (AGENTS.md). The one-shots (bundle 1.5 GiB, seed 512 MiB, tick 256 MiB) run briefly and are not part of the sum; the
 bundle's real peak is **not measured**. **Podman rootless 6.1.4 was never run with these units**: `Pod=`/`IP=`/`AddHost=` in `.pod` and `Entrypoint=` are
 assumptions to check at the first start (the deploy aborts if `MemAvailable` < 6 GiB).
