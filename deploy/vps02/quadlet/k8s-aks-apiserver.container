@@ -11,6 +11,7 @@ Entrypoint=kube-apiserver
 Exec=--etcd-prefix=/registry --allow-privileged=true --etcd-servers=http://127.0.0.1:2379 --authorization-mode=Node,RBAC --bind-address=0.0.0.0 --secure-port=6443 --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key --client-ca-file=/etc/kubernetes/pki/ca.crt --service-account-key-file=/etc/kubernetes/pki/admin.key --service-account-signing-key-file=/etc/kubernetes/pki/admin.key --service-account-issuer=https://kubernetes.default.svc.cluster.local --proxy-client-key-file=/etc/kubernetes/pki/admin.key --proxy-client-cert-file=/etc/kubernetes/pki/admin.crt --token-auth-file=/etc/sim/tokens.csv --event-ttl=8760h --disable-admission-plugins=TaintNodesByCondition
 Volume=%h/.config/cloudpilot-hml/k8s/aks/pki:/etc/kubernetes/pki:ro
 Volume=%h/.config/cloudpilot-hml/k8s/aks/tokens.csv:/etc/sim/tokens.csv:ro
+AddCapability=NET_BIND_SERVICE
 DropCapability=ALL
 NoNewPrivileges=true
 PodmanArgs=--oom-score-adj=500 --memory=420m

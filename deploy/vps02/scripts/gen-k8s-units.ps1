@@ -100,8 +100,10 @@ foreach ($c in $Clusters.Keys) {
     New-PodContainer $c 'etcd' "etcd of the kwok $c cluster" $Etcd @("Volume=k8s-$c-etcd.volume:/etcd-data") -Entrypoint 'etcd' `
         -Exec '--name=node0 --auto-compaction-retention=1 --quota-backend-bytes=2147483648 --data-dir=/etcd-data --listen-client-urls=http://127.0.0.1:2379 --advertise-client-urls=http://127.0.0.1:2379 --listen-peer-urls=http://127.0.0.1:2380 --initial-advertise-peer-urls=http://127.0.0.1:2380 --initial-cluster=node0=http://127.0.0.1:2380'
 
+    # The kube-apiserver binary carries the file capability cap_net_bind_service: with DropCapability=ALL the bounding set lacks
+    # it and exec fails with EPERM (measured on vps-02, podman 6.1.4 rootless, 2026-12-04). NET_BIND_SERVICE is the only one kept.
     New-PodContainer $c 'apiserver' "kube-apiserver $($k.version) of the kwok $c cluster (static token auth, TaintNodesByCondition off)" $k.apiserver `
-        @("Volume=$pki", "Volume=$state/tokens.csv:/etc/sim/tokens.csv:ro") -Requires @("k8s-$c-etcd.service") -Entrypoint 'kube-apiserver' `
+        @("Volume=$pki", "Volume=$state/tokens.csv:/etc/sim/tokens.csv:ro", 'AddCapability=NET_BIND_SERVICE') -Requires @("k8s-$c-etcd.service") -Entrypoint 'kube-apiserver' `
         -Exec '--etcd-prefix=/registry --allow-privileged=true --etcd-servers=http://127.0.0.1:2379 --authorization-mode=Node,RBAC --bind-address=0.0.0.0 --secure-port=6443 --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key --client-ca-file=/etc/kubernetes/pki/ca.crt --service-account-key-file=/etc/kubernetes/pki/admin.key --service-account-signing-key-file=/etc/kubernetes/pki/admin.key --service-account-issuer=https://kubernetes.default.svc.cluster.local --proxy-client-key-file=/etc/kubernetes/pki/admin.key --proxy-client-cert-file=/etc/kubernetes/pki/admin.crt --token-auth-file=/etc/sim/tokens.csv --event-ttl=8760h --disable-admission-plugins=TaintNodesByCondition'
 
     New-PodContainer $c 'kcm' "kube-controller-manager of the kwok $c cluster (D3 controller allowlist)" $k.kcm @("Volume=$kubeconfig", "Volume=$pki") `
