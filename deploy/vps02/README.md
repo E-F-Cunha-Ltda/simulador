@@ -206,6 +206,16 @@ a pod member declares no `Network=` (podman refuses it next to `--pod`), so the 
 - **The GCP service account of HML belongs to `contoso-prod-01`**, the project of the seeded GKE cluster: CloudPilot
   lists the clusters of the SA's own project. `sim-bq` serves `PROJECTS=synthetic,contoso-prod-01` (the billing
   export stays in `synthetic`, fully qualified).
+- **BigQuery goes through the gcp-sim proxy (decision A).** `sim-gcp` sets `GCP_SIM_BIGQUERY_UPSTREAM=http://bigquery-emulator:9050`
+  and the `bigquery.googleapis.com` server of `tls-front/nginx.conf` proxies to `gcp-sim:8085`. This is a
+  **workaround of a limit of the third-party emulator** (bqemulator answers `Ambiguous reference to column name
+  "labels"` to `UNNEST(labels) AS labels`, the form the GKE cost allocation page publishes and CloudPilot sends), not
+  of the BigQuery contract: only the colliding alias is renamed, everything else is forwarded unchanged.
+- **SSM read sets (decision 6).** `deploy.ps1` uploads CloudPilot's SSM document (`git show`), `sim-aws` mounts it as
+  `AWS_SIM_K8S_SSM_DOCUMENT` and `init-env` sets `K8S_OPS_SSM_DOCUMENT_NAME`/`OWNER_ACCOUNT`: the EKS private path
+  (`ops`, `nodes`, `metrics`, `consolidation`) runs the product's own program on a simulated managed node.
+- **Seeded events follow the tick (decision B).** The daily tick moves the seeded events to its own clock keeping
+  every age, so the product's 1 h events window shows them.
 
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:

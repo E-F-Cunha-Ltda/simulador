@@ -2,7 +2,7 @@
 
 > Medido em 2026-12-04 com o código **real** do CloudPilot (`D:\Projetos\cloudpilot-deploy`, commit `2c2e4258`,
 > somente leitura) contra os três clusters kwok locais (`deploy/k8s-kwok`) e os simuladores. Contrato:
-> `tests/contract_cloudpilot/` (65 testes, todos passando), rodado com o interpretador do CloudPilot:
+> `tests/contract_cloudpilot/` (71 testes, todos passando, 170 s), rodado com o interpretador do CloudPilot:
 >
 > ```powershell
 > $env:K8S_CONTRACT='1'; $env:PYTHONDONTWRITEBYTECODE='1'
@@ -37,19 +37,19 @@ A13; nada foi alterado no repositório do CloudPilot.
 | Aba | Dado | EKS | AKS | GKE |
 |---|---|---|---|---|
 | Overview | cluster registrado em `clusters` e `cluster_account_map` | OK | OK | OK |
-| Overview | custo do dia = estate | OK (CUR/FOCUS por tag `aws:eks:cluster-name`, tier RESOURCE_TAG) | OK com **ACHADO**: `_sum_query_rows` soma o `UsageDate` (20260210) ao custo | **LIMITE (simulador)**: o bqemulator não liga `UNNEST(labels) AS labels`; leitura levanta `ProviderUnavailableError` |
-| Overview | rateio por namespace (requests) | OK (fórmula EKS 0,5/0,5, aws.py:1311) | OK (0,6/0,4, azure.py:1129) | LIMITE (mesmo bloqueio) |
-| Overview | uso vivo (metrics.k8s.io), `collection_method=k8s_metrics_api` | OK | OK | LIMITE (mesmo bloqueio) |
+| Overview | custo do dia = estate | OK (CUR/FOCUS por tag `aws:eks:cluster-name`, tier RESOURCE_TAG) | OK com **ACHADO**: `_sum_query_rows` soma o `UsageDate` (20260210) ao custo | OK (export detalhado por `goog-k8s-cluster-name`, custo líquido de créditos; via o proxy de BigQuery do gcp-sim, ver abaixo) |
+| Overview | rateio por namespace (requests) | OK (fórmula EKS 0,5/0,5, aws.py:1311) | OK (0,6/0,4, azure.py:1129) | OK (0,6/0,4) |
+| Overview | uso vivo (metrics.k8s.io), `collection_method=k8s_metrics_api` | OK | OK | OK |
 | Overview | storage/network | LIMITE: 0 no modo nativo | LIMITE: 0 | LIMITE: 0 |
-| Overview | `estimated` | OK | **ACHADO**: só em `metadata`, o campo tipado fica `False` | — |
-| Allocation | namespaces, % somando 100, modelos `request` e `actual_usage` | OK | OK | LIMITE (sync do GKE bloqueado) |
-| Allocation | workload | OK (`replicaset/<rs>`, aws.py:422) | OK (nome do dono do 1º pod) | LIMITE |
-| Allocation | team/environment/product | OK com **ACHADO**: labels do Deployment nunca chegam (o workload é `<kind>/<rs>`), autotag preenche | OK com **ACHADO**: só StatefulSet/DaemonSet acham o objeto; Deployment cai no autotag | LIMITE |
-| Allocation/Chargeback | `cpu_cost + memory_cost` = total da linha | **ACHADO**: `cpu = custo × cpu_pct`, `mem = custo × mem_pct` (fatias do cluster); modelo `request` reporta fração | OK | LIMITE |
-| Chargeback | `actual_usage`, `request`, `showback` por team | OK | OK | LIMITE |
-| Chargeback | `department` | OK com **ACHADO**: sem autotag, sempre `unassigned` | OK com o mesmo ACHADO | LIMITE |
-| Rightsizing | 7 dias consecutivos `k8s_metrics_api` → recomendações `ready` | OK | OK | LIMITE |
-| Governance | compliance e tagging (violações = namespaces sem team/environment/product) | OK | OK | LIMITE (sem snapshots do GKE) |
+| Overview | `estimated` | OK | **ACHADO**: só em `metadata`, o campo tipado fica `False` | OK |
+| Allocation | namespaces, % somando 100, modelos `request` e `actual_usage` | OK | OK | OK |
+| Allocation | workload | OK (`replicaset/<rs>`, aws.py:422) | OK (nome do dono do 1º pod) | OK (nome do dono do 1º pod) |
+| Allocation | team/environment/product | OK com **ACHADO**: labels do Deployment nunca chegam (o workload é `<kind>/<rs>`), autotag preenche | OK com **ACHADO**: só StatefulSet/DaemonSet acham o objeto; Deployment cai no autotag | OK com o mesmo ACHADO do AKS |
+| Allocation/Chargeback | `cpu_cost + memory_cost` = total da linha | **ACHADO**: `cpu = custo × cpu_pct`, `mem = custo × mem_pct` (fatias do cluster); modelo `request` reporta fração | OK | OK |
+| Chargeback | `actual_usage`, `request`, `showback` por team | OK | OK | OK |
+| Chargeback | `department` | OK com **ACHADO**: sem autotag, sempre `unassigned` | OK com o mesmo ACHADO | OK com o mesmo ACHADO |
+| Rightsizing | 7 dias consecutivos `k8s_metrics_api` → recomendações `ready` | OK | OK | OK |
+| Governance | compliance e tagging (violações = namespaces sem team/environment/product) | OK | OK | OK |
 | Nodes | detector de add-ons (karpenter, provider NodeClass, vpa, goldilocks, metrics-server; sem cluster-autoscaler/prometheus) | OK (`karpenter_aws`) | OK (`aks_nap`) | OK (`karpenter_gcp`) |
 | Nodes | NodePool/NodeClaim/NodeClass com kinds e versões reais | OK (EC2NodeClass v1) | OK (AKSNodeClass v1beta1) | OK (GCENodeClass v1alpha1) |
 | Nodes | `kwok-lab` (D2) | LIMITE: `KWOKNodeClass`, `providerID kwok://` | LIMITE | LIMITE |
@@ -60,9 +60,9 @@ A13; nada foi alterado no repositório do CloudPilot.
 | Nodes | NAP | — | OK (`nodeProvisioningProfile.mode=Auto`) | OK (`enableNodeAutoprovisioning`, pool `nap-default`) |
 | Operations | nodes, pods, Deployments | OK | OK | OK |
 | Operations | eventos: dedupe por motivo + objeto | OK (janela aberta até o evento mais antigo do estate) | OK | OK |
-| Operations | eventos na janela do produto (1 h de relógio real) | **LIMITE (simulador, pendente de decisão)**: os eventos semeados têm o relógio do estate (≤ 2026-02-10), só os eventos dos controllers aparecem | igual | igual |
+| Operations | eventos na janela do produto (1 h de relógio real) | OK: o tick redata os eventos semeados para o seu relógio, mantendo a idade de cada um (`event_stamp = at - (as_of - created_at)`, field manager `sim-tick`); dedupe e contagens iguais ao bundle | OK | OK |
 | Operations | caminho privado SSM (Karpenter) | OK (`collect_karpenter_crds` = leitura direta) | — | — |
-| Operations | SSM readSets ops/nodes/metrics/consolidation | **PENDENTE (decisão 6)**: terminam `Failed` no aws-sim; entram antes do relatório final | — | — |
+| Operations | SSM readSets ops/nodes/metrics/consolidation | OK: o `ssm_node` do aws-sim roda o programa do próprio documento SSM do CloudPilot contra o apiserver do cluster (relay em loopback com o token estático); o nó é escolhido pelo `amiType` do node group (`AL2023_x86_64_STANDARD`) | — | — |
 | Config | discover-clusters | OK (ARN) | OK (id ARM) | OK (selfLink completo) |
 | Config | test-connection do provedor | OK (STS) | OK (Resource Groups-List, rota nova no azure-sim) | OK |
 | Config | cliente READ do apiserver (EKS presigned STS, AKS listClusterUserCredential + AAD, GKE token Google), CA verificada | OK | OK | OK |
@@ -114,8 +114,19 @@ Observados em 2026-12-04. Nada foi alterado no CloudPilot.
   (decisão 4).
 - **k8s_seed**: PVC e PV com `pv.kubernetes.io/bind-completed` / `bound-by-controller` (página oficial lida em
   2026-12-04); sem elas, o pod recriado de um StatefulSet nunca agendava.
+- **gcp-sim (decisão A)**: proxy de BigQuery (`gcp_sim/routers/bigquery_proxy.py`, ativo com
+  `GCP_SIM_BIGQUERY_UPSTREAM`) na frente do bqemulator. É **contorno de uma limitação do emulador de terceiros**, não
+  do contrato do BigQuery: o BigQuery liga `FROM t, UNNEST(labels) AS labels WHERE labels.key ...` (a forma que a página
+  GKE cost allocation publica e a que `providers/gcp.py` envia), o bqemulator responde
+  `Binder Error: Ambiguous reference to column name "labels"`. O proxy renomeia **só** o alias igual à coluna
+  (`labels__unnest`) e as referências pontilhadas a ele; o SQL do produto não muda, qualquer outra requisição passa
+  byte a byte. `test_bigquery_proxy_contract.py` prova que as queries publicadas respondem pelo proxy igual ao
+  emulador com o alias renomeado à mão.
+- **aws-sim (decisão 6)**: `ssm_node` executa o programa do documento SSM do CloudPilot (`AWS_SIM_K8S_SSM_DOCUMENT`)
+  num nó gerenciado simulado; o cluster semeado lista o node group com o `amiType` capturado.
+- **k8s_seed (decisão B)**: o tick redata os eventos semeados de forma determinística (sem `datetime.now`).
 - **vps02**: aliases de STS/EKS só no `sim-front` (decisão 5); conta AWS → aws-sim e volume S3 gravável (decisão 4); SA
-  GCP em `contoso-prod-01` (decisão 3); memória do apiserver, etcd e shim elevada pela medição abaixo.
+  GCP em `contoso-prod-01` (decisão 3); memória do apiserver, etcd e shim elevada pela medição abaixo; `sim-gcp` com `GCP_SIM_BIGQUERY_UPSTREAM` e o `server` de `bigquery.googleapis.com` do `tls-front/nginx.conf` apontado ao gcp-sim (decisão A); documento SSM montado no `sim-aws` (decisão 6).
 
 ## Recursos medidos
 

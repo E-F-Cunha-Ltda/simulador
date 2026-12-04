@@ -527,6 +527,24 @@ real nunca entra numa rede onde rode uma conta real.** Usar só `endpoint_overri
 SCC (gRPC), Compute, Container e Infra Manager do GCP dependem do hostname.
 
 **Exceção decidida (2026-12-04, FEAT-006):** `sts.amazonaws.com`, `sts.us-east-1.amazonaws.com` e `eks.us-east-1.amazonaws.com` são alias do `sim-front` **somente** na rede `cloudpilot-hml` da vps-02 (o caminho de escrita governada do EKS no CloudPilot disca esses nomes sem endpoint override). Nunca na vps-01, nunca num compose: `test_vps02_units.py::test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network` reprova o resto. Detalhes em `deploy/vps02/README.md`.
+**Proxy de BigQuery no gcp-sim: contorno do emulador de terceiros, não do contrato (decisão A, 2026-12-04, FEAT-006).**
+O BigQuery liga `FROM t, UNNEST(labels) AS labels WHERE labels.key ...` (o alias do array desaninhado sombreia a
+coluna); é a forma que a página GKE cost allocation publica
+(`https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cost-allocations`, lida em 2026-12-04) e a que o
+CloudPilot envia (`k8s_finops/providers/gcp.py`). O `bqemulator` (DuckDB) responde
+`Binder Error: Ambiguous reference to column name "labels"`. O `gcp-sim` serve `/bigquery/**` quando
+`GCP_SIM_BIGQUERY_UPSTREAM` está definido (`gcp_sim/routers/bigquery_proxy.py`) e renomeia **só** o alias igual à
+coluna (`labels__unnest`) e as referências pontilhadas a ele; query sem colisão e qualquer outra requisição passam byte
+a byte, e o SQL do produto não muda. O `server` de `bigquery.googleapis.com` do `tls-front/nginx.conf` aponta para o
+`gcp-sim`, que encaminha ao `bigquery-emulator:9050` (HML: `sim-gcp.container`; local: `compose.gcp.yaml`).
+`emulators/gcp-sim/tests/test_bigquery_proxy.py` e `tests/contract_cloudpilot/test_bigquery_proxy_contract.py`
+(a query publicada responde pelo proxy igual ao emulador com o alias renomeado à mão) provam o contorno.
+**Dois outros comportamentos do simulador que a FEAT-006 decidiu (2026-12-04).** O `tick` redata os eventos semeados
+para o próprio relógio, de forma determinística (`event_stamp = at - (as_of - created_at)`, field manager `sim-tick`,
+sem `datetime.now` no gerador), mantendo dedupe e contagens iguais ao bundle: sem isso a janela de 1 h do produto
+só via os eventos dos controllers (decisão B). O `aws-sim` executa o programa do **próprio** documento SSM do
+CloudPilot (`AWS_SIM_K8S_SSM_DOCUMENT`, `aws_sim/ssm_node.py`) contra o apiserver do cluster, e os read sets
+`ops`, `nodes`, `metrics` e `consolidation` do caminho privado do EKS terminam `Success` (decisão 6).
 
 **Por que não na máquina local.** A ingestão do CloudPilot é agendada e precisaria alcançar o
 simulador a partir da VPS; um túnel reverso para a máquina do operador não é possível.
