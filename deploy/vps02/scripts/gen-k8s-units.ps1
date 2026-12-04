@@ -50,9 +50,10 @@ $Clusters = [ordered]@{
         hosts = @('gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
         server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com' }
 }
-# Memory per container (MiB) = peak of 5 `docker stats` samples on the local harness, 2026-12-04 (see README, "Memory
-# sizing") + 30 %, rounded up. MemoryHigh is 85 % of it, so systemd throttles before the cgroup OOM killer acts.
-$Memory = [ordered]@{ etcd = 64; apiserver = 330; kcm = 48; scheduler = 48; kwok = 48; 'metrics-server' = 40; karpenter = 80; shim = 96 }
+# Memory per container (MiB) = peak of the `docker stats` samples on the local harness + 30 %, rounded up: FEAT-005 idle peaks,
+# raised by the FEAT-006 measurement over four phases (idle, seed, CloudPilot read burst, kcm scale; deploy/k8s-kwok/measure.ps1,
+# 2026-12-04) where the new peak + 30 % exceeded them: apiserver 318.8, etcd 56.1, shim 103.1 MiB. MemoryHigh is 85 % of it, so systemd throttles before the cgroup OOM killer acts.
+$Memory = [ordered]@{ etcd = 75; apiserver = 420; kcm = 48; scheduler = 48; kwok = 48; 'metrics-server' = 40; karpenter = 80; shim = 136 }
 
 # ---- helpers ----------------------------------------------------------------------------------------------------------
 function Write-Unit([string]$RelPath, [string[]]$Lines) {

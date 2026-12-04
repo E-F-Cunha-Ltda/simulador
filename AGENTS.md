@@ -526,6 +526,8 @@ em 2026-10-28 (`account_mismatch` numa credencial válida). A regra é a mesma: 
 real nunca entra numa rede onde rode uma conta real.** Usar só `endpoint_overrides` não basta:
 SCC (gRPC), Compute, Container e Infra Manager do GCP dependem do hostname.
 
+**Exceção decidida (2026-12-04, FEAT-006):** `sts.amazonaws.com`, `sts.us-east-1.amazonaws.com` e `eks.us-east-1.amazonaws.com` são alias do `sim-front` **somente** na rede `cloudpilot-hml` da vps-02 (o caminho de escrita governada do EKS no CloudPilot disca esses nomes sem endpoint override). Nunca na vps-01, nunca num compose: `test_vps02_units.py::test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network` reprova o resto. Detalhes em `deploy/vps02/README.md`.
+
 **Por que não na máquina local.** A ingestão do CloudPilot é agendada e precisaria alcançar o
 simulador a partir da VPS; um túnel reverso para a máquina do operador não é possível.
 

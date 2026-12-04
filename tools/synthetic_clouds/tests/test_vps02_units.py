@@ -27,6 +27,7 @@ ALIAS_HOSTS = (
     "opencost.synthetic-clouds.test",
     ".eks.amazonaws.com",
     ".azmk8s.io",
+    ".amazonaws.com",
 )
 ALIAS_OWNERS = {"sim-azure", "sim-front", "sim-k8s-front"}
 OWN_IMAGE = re.compile(r"^ghcr\.io/efcunha/")
@@ -83,6 +84,24 @@ def test_real_hostname_aliases_only_on_the_simulator_front_units(unit: Path) -> 
     aliases = _values(unit, "NetworkAlias")
     real = [a for a in aliases if any(a.endswith(h) or a == h for h in ALIAS_HOSTS)]
     assert not real or unit.stem in ALIAS_OWNERS, f"{unit.name} carries real-host aliases {real}"
+
+
+#: FEAT-006 (decided 2026-12-04): the real AWS STS/EKS names the EKS governed-write path dials. They hijack every
+#: AWS account on the network they resolve in (the 2026-10-28 ``account_mismatch`` incident), so they live ONLY on
+#: sim-front, whose only network is cloudpilot-hml (no real account), and in no compose file of the local plane.
+AWS_WRITE_PATH_ALIASES = ("sts.amazonaws.com", "sts.us-east-1.amazonaws.com", "eks.us-east-1.amazonaws.com")
+
+
+def test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network() -> None:
+    owners = {unit.stem: _values(unit, "NetworkAlias") for unit in CONTAINERS}
+    carrying = {stem for stem, aliases in owners.items() if set(aliases) & set(AWS_WRITE_PATH_ALIASES)}
+    assert carrying == {"sim-front"}
+    assert set(AWS_WRITE_PATH_ALIASES) <= set(owners["sim-front"])
+    assert _values(QUADLET / "sim-front.container", "Network") == ["hml.network"]
+    compose = Path(__file__).resolve().parents[3] / "deploy" / "synthetic-clouds"
+    for path in compose.glob("compose*.yaml"):
+        text = path.read_text(encoding="utf-8")
+        assert not any(f"- {name}" in text for name in AWS_WRITE_PATH_ALIASES), f"{path.name} aliases a real AWS name"
 
 
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)

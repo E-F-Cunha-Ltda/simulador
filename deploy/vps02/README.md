@@ -127,20 +127,25 @@ come from `scripts/gen-k8s-units.ps1` (`-Check` exits 0 when the committed files
 | `sim-k8s-front` | the three apiserver hostnames |
 | `sim-aws`, `sim-azure`, `sim-gcp` | now `Requires=sim-k8s-bundle` and read the bundles (`*_K8S_*` env of FEAT-004) |
 
-### Memory sizing (measured 2026-12-04, local Docker harness, 5 `docker stats` samples after seeding, peak; limit = peak + 30 %, rounded)
+### Memory sizing (measured 2026-12-04, local Docker harness; limit = peak + 30 %, rounded up)
+
+FEAT-005 measured 5 `docker stats` samples at rest after seeding; FEAT-006 (`deploy/k8s-kwok/measure.ps1`) measured 5 samples in each of
+four phases (idle, seed, CloudPilot read burst, kcm scale) and raised the three rows whose new peak + 30 % exceeded the limit.
+Full tables: `docs/regression/k8s-cobertura-abas.md`.
+
 
 | Container | Peak MiB | `--memory` | `MemoryHigh` |
 |---|---|---|---|
-| kube-apiserver | 251 | 330m | 280M |
-| etcd | 42 | 64m | 54M |
+| kube-apiserver | 318.8 (FEAT-006, AKS burst 299 / EKS 319) | 420m | 357M |
+| etcd | 56.1 (FEAT-006) | 75m | 63M |
 | kube-controller-manager | 35 | 48m | 40M |
 | kube-scheduler | 35 | 48m | 40M |
 | kwok controller | 33 | 48m | 40M |
 | metrics-server | 24 | 40m | 34M |
 | Karpenter KWOK | 51 | 80m | 68M |
-| metrics shim (EKS, GKE) | 69 | 96m | 81M |
+| metrics shim (EKS, GKE) | 103.1 (FEAT-006) | 136m | 115M |
 
-Steady state: EKS 754 MiB, AKS 658 MiB, GKE 754 MiB = **2166 MiB (2.1 GiB) <= 4 GiB**, the budget for the Kubernetes part inside the
+Limits: EKS 895 MiB, AKS 759 MiB, GKE 895 MiB = **2549 MiB (2.5 GiB) <= 4 GiB** (measured use, all four phases: EKS <= 642, AKS <= 502, GKE <= 594 MiB), the budget for the Kubernetes part inside the
 13-14 GiB `MemAvailable` of vps-02 (AGENTS.md). The one-shots (bundle 1.5 GiB, seed 512 MiB, tick 256 MiB) run briefly and are not part of the sum; the
 bundle's real peak is **not measured**. **Podman rootless 6.1.4 was never run with these units**: `Pod=`/`IP=`/`AddHost=` in `.pod` and `Entrypoint=` are
 assumptions to check at the first start (the deploy aborts if `MemAvailable` < 6 GiB).
@@ -180,6 +185,28 @@ set them to `false` and restart the three CloudPilot units.
 `docker save`; only our own images and the Karpenter image are copied (no registry credential is needed for registry.k8s.io). (2) `test_vps02_units.py` was extended, not run unchanged:
 a pod member declares no `Network=` (podman refuses it next to `--pod`), so the test checks the pod unit instead. (3) The front token is a separate least-privilege identity
 (`cloudpilot-hml` ClusterRole), not the `system:masters` seed token.
+### FEAT-006 decisions applied to these artifacts (2026-12-04, user-approved, not deployed)
+
+- **Real AWS STS/EKS names, ONLY on `sim-front` in `cloudpilot-hml`.** The EKS governed-write path of CloudPilot
+  (`management/write_identity.py` AssumeRole of the write role, then the EKS describe and the token of that session)
+  builds its boto3 clients without the account's `endpoint_url`, so it dials `sts.amazonaws.com`,
+  `sts.us-east-1.amazonaws.com` and `eks.us-east-1.amazonaws.com`. Those three are `NetworkAlias` of `sim-front`
+  (served by the `server` block of `tls-front/nginx.conf` -> `aws-sim:8086`). **Why only here:** a real-name alias
+  captures every AWS account on its network (the 2026-10-28 `account_mismatch` incident on the local CloudPilot
+  network); `cloudpilot-hml` holds only simulated accounts. **Never on vps-01, never in a compose file.**
+  `tools/synthetic_clouds/tests/test_vps02_units.py::test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network`
+  fails otherwise. The front leaf gets the three SANs through `front_leaf.py` (it reads the aliases of the unit).
+- **The AWS account addresses aws-sim, and the CUR is in aws-sim's S3.** `AWSClient` applies the account's
+  `cur_config.endpoint_url` to EVERY service, so `seed_hml_accounts.py` sets it to `http://aws-sim:8086` (EKS, EC2,
+  SSM, Pricing, STS and S3 on one endpoint). `sim-aws` serves a writable S3 store (`sim-aws-s3.volume`,
+  `AWS_SIM_S3_WRITABLE=1`, PutObject only into `AWS_SIM_BUCKET`) and `sim-generate` delivers into it
+  (`DELIVERY_AWS_ENDPOINT=http://aws-sim:8086`). s3mock stays deployed but is no longer the store CloudPilot reads.
+  Revalidated by `tests/contract_cloudpilot/test_cur_ingestion.py` (the real deliverer -> aws-sim -> CloudPilot's
+  `CurS3Reader` + parser).
+- **The GCP service account of HML belongs to `contoso-prod-01`**, the project of the seeded GKE cluster: CloudPilot
+  lists the clusters of the SA's own project. `sim-bq` serves `PROJECTS=synthetic,contoso-prod-01` (the billing
+  export stays in `synthetic`, fully qualified).
+
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
 ```powershell

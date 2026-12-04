@@ -16,7 +16,12 @@ Environment=AWS_SIM_PORT=8086
 Environment=S3_ENDPOINT=http://s3mock:9090
 Environment=AWS_SIM_BUCKET=synthetic-focus12-daily-full
 Environment=AWS_SIM_RENDER_DIR=/render
-Environment=AWS_SIM_S3_STORE_DIR=/render/aws_focus
+# FEAT-006: the S3 store is the writable sim-aws-s3 volume the daily delivery PUTs into (DELIVERY_AWS_ENDPOINT =
+# aws-sim). CloudPilot's AWS account addresses EVERY service at aws-sim (AWSClient applies cur_config.endpoint_url to
+# all clients), so the CUR the ingestion reads must be here, not in s3mock.
+Volume=sim-aws-s3.volume:/s3store:U
+Environment=AWS_SIM_S3_STORE_DIR=/s3store
+Environment=AWS_SIM_S3_WRITABLE=1
 Volume=sim-k8s-state.volume:/k8s:ro
 Volume=%h/.config/cloudpilot-hml/tls/ca.crt:/k8s-secrets/front-ca.crt:ro
 Volume=%h/.config/cloudpilot-hml/k8s/eks/pki/ca.crt:/k8s-secrets/kwok-ca.crt:ro

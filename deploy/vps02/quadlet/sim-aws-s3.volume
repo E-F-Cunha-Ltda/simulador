@@ -1,0 +1,5 @@
+# The S3 store aws-sim serves (AWS_SIM_S3_STORE_DIR): the daily delivery PUTs the FOCUS 1.2, CUR 2.0 and legacy CUR
+# objects here, and CloudPilot's AWS account (cur_config.endpoint_url = aws-sim) reads the CUR from it (FEAT-006).
+# Regenerable synthetic data; removed only after explicit confirmation (rollback.ps1).
+[Volume]
+VolumeName=sim-aws-s3

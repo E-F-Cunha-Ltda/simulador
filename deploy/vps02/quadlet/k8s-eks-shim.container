@@ -11,14 +11,14 @@ Environment=K8S_SIM_KARPENTER_CLOUD=aws
 Environment=KARPENTER_SCRAPE_URL=http://127.0.0.1:8082/metrics
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=96m
+PodmanArgs=--oom-score-adj=500 --memory=136m
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
 HealthStartPeriod=20s
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=81M
+MemoryHigh=115M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

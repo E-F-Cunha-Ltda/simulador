@@ -31,6 +31,7 @@ AWS_ACCOUNT_ID = "911368690069"
 AWS_BUCKET = "synthetic-focus12-daily-full"
 AWS_EXPORT_NAME = "synthetic-cur-legacy-daily"
 GCP_BILLING_TABLE = "synthetic.all_billing_data.gcp_billing_export_resource_v1_ba_gcp_1"
+K8S_GCP_PROJECT = "contoso-prod-01"  # project of the seeded GKE cluster (bundle identity, FEAT-001)
 AZURE_SUBSCRIPTION = "61a34ffc-2128-56dd-b7ac-46c52a64fb77"
 AWS_NAME = "HML AWS (synthetic)"
 GCP_NAME = "HML GCP (synthetic)"
@@ -96,7 +97,11 @@ def gcp_service_account_json() -> str:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ).decode()
-    project = "synthetic"
+    # The project of the cluster CloudPilot discovers: it lists the GKE clusters of the SA's OWN project
+    # (providers/gcp.py::_list_gke_clusters, parent projects/<sa project>/locations/-), and the seeded cluster lives
+    # in the estate project contoso-prod-01 (FEAT-006: with "synthetic" the discovery listed 0 clusters). The billing
+    # export stays in the project synthetic: GCP_BILLING_TABLE is fully qualified, and sim-bq serves both projects.
+    project = K8S_GCP_PROJECT
     return json.dumps(
         {
             "type": "service_account",
@@ -239,7 +244,9 @@ def main() -> int:
             "export_name": AWS_EXPORT_NAME,
             "export_format": "cur-legacy",
             "region": "us-east-1",
-            "endpoint_url": "http://s3mock:9090",
+            # aws-sim, not s3mock (FEAT-006): AWSClient applies endpoint_url to EVERY service of the account (EKS, EC2,
+            # SSM, Pricing, STS, S3), and the daily delivery publishes the CUR into aws-sim's S3 store.
+            "endpoint_url": "http://aws-sim:8086",
             "s3_force_path_style": True,
             "endpoint_overrides": {"sts": "http://aws-sim:8086"},
         }
