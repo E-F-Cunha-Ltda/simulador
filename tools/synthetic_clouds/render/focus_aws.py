@@ -202,6 +202,7 @@ from tools.synthetic_clouds.model.billing import BillingLine, ContractedPrice, L
 from tools.synthetic_clouds.model.commitments import Commitment
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
+from tools.synthetic_clouds.render.aws_cluster_tag import cluster_name_tags
 from tools.synthetic_clouds.render.base import RenderError
 from tools.synthetic_clouds.render.markers import unmarked_name
 
@@ -767,9 +768,14 @@ def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
     }
 
 
-def _tag_json(line: BillingLine) -> str:
-    """``Tags`` in the ONE encoding both csv and parquet use (see the docstring)."""
-    return json.dumps([[k, v] for k, v in line.tags], sort_keys=False)
+def _tag_json(line: BillingLine, lookups: _Lookups) -> str:
+    """``Tags`` in the ONE encoding both csv and parquet use (see the docstring).
+
+    An EKS cluster line also carries the AWS-generated ``aws:eks:cluster-name`` tag
+    (``render/aws_cluster_tag.py`` cites the source and declares the model deviation).
+    """
+    pairs = (*line.tags, *cluster_name_tags(line, lookups.resource_by_uuid))
+    return json.dumps([[k, v] for k, v in pairs], sort_keys=False)
 
 
 def _require_columns(record: dict[str, Any]) -> None:
@@ -804,7 +810,7 @@ def _rows(estate: CanonicalEstate, lines: list[BillingLine]) -> list[dict[str, A
     checked = False
     for line in lines:
         record = _record(line, lookups)
-        record["Tags"] = _tag_json(line)
+        record["Tags"] = _tag_json(line, lookups)
         if not checked:
             _require_columns(record)
             checked = True

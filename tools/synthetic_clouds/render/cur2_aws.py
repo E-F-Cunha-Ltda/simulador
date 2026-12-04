@@ -225,6 +225,7 @@ import pyarrow.parquet as pq
 from tools.synthetic_clouds.fidelity.spec import SurfaceSpec, load_spec
 from tools.synthetic_clouds.model.billing import BillingLine
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render.aws_cluster_tag import cluster_name_tags
 from tools.synthetic_clouds.render.base import RenderError
 
 # Reused from ``focus_aws`` ON PURPOSE. The two AWS FinOps exports are projections of
@@ -457,8 +458,9 @@ def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
 
     # ``tags`` is the unified map: the ONE prefix the estate can back is ``resourceTags/``
     # (the spec documents four more; nothing in the model produces them).
-    resource_tags = _map_document(dict(line.tags))
-    tags = _map_document({f"resourceTags/{key}": value for key, value in line.tags})
+    cluster_tags = cluster_name_tags(line, lookups.resource_by_uuid)
+    resource_tags = _map_document({**dict(line.tags), **dict(cluster_tags)})
+    tags = _map_document({f"resourceTags/{key}": value for key, value in (*line.tags, *cluster_tags)})
 
     # The product map carries exactly the facts the static ``product_*`` columns carry,
     # under their legacy CUR key names -- one source, two shapes.
