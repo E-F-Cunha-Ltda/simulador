@@ -1,0 +1,1292 @@
+{
+ "as_of": "2026-02-10T12:00:00Z",
+ "cloud": "aws",
+ "cluster": {
+  "cloud": "aws",
+  "cluster_id": "arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171",
+  "name": "eks_cluster-0171",
+  "region": "us-east-1",
+  "resource_uuid": "2aef227f-4be1-54ea-aa12-4ad71645377c"
+ },
+ "cost_days": [
+  {
+   "billed_cost": "4.187954",
+   "day": "2026-01-01",
+   "node_hours": "25.661481",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.036190",
+   "day": "2026-01-02",
+   "node_hours": "24.731556",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.831913",
+   "day": "2026-01-03",
+   "node_hours": "17.352409",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.351914",
+   "day": "2026-01-04",
+   "node_hours": "14.411235",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.245561",
+   "day": "2026-01-05",
+   "node_hours": "26.014464",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.977571",
+   "day": "2026-01-06",
+   "node_hours": "24.372371",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.733356",
+   "day": "2026-01-07",
+   "node_hours": "29.003407",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.563780",
+   "day": "2026-01-08",
+   "node_hours": "27.964336",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.222069",
+   "day": "2026-01-09",
+   "node_hours": "25.870523",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.062321",
+   "day": "2026-01-10",
+   "node_hours": "18.764219",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.436426",
+   "day": "2026-01-11",
+   "node_hours": "14.929081",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.886495",
+   "day": "2026-01-12",
+   "node_hours": "23.814305",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.662309",
+   "day": "2026-01-13",
+   "node_hours": "28.568072",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.049468",
+   "day": "2026-01-14",
+   "node_hours": "24.812916",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.393679",
+   "day": "2026-01-15",
+   "node_hours": "26.922050",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.771486",
+   "day": "2026-01-16",
+   "node_hours": "23.109594",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.990595",
+   "day": "2026-01-17",
+   "node_hours": "18.324726",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.676571",
+   "day": "2026-01-18",
+   "node_hours": "16.400558",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.202160",
+   "day": "2026-01-19",
+   "node_hours": "25.748532",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.484673",
+   "day": "2026-01-20",
+   "node_hours": "27.479613",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.869632",
+   "day": "2026-01-21",
+   "node_hours": "29.838434",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.552636",
+   "day": "2026-01-22",
+   "node_hours": "27.896053",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.679730",
+   "day": "2026-01-23",
+   "node_hours": "28.674814",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.072193",
+   "day": "2026-01-24",
+   "node_hours": "18.824714",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.963030",
+   "day": "2026-01-25",
+   "node_hours": "18.155822",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.954657",
+   "day": "2026-01-26",
+   "node_hours": "30.359415",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "5.138999",
+   "day": "2026-01-27",
+   "node_hours": "31.488965",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.968004",
+   "day": "2026-01-28",
+   "node_hours": "30.441201",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.169271",
+   "day": "2026-01-29",
+   "node_hours": "25.547002",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.284845",
+   "day": "2026-01-30",
+   "node_hours": "26.255177",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.266484",
+   "day": "2026-01-31",
+   "node_hours": "20.015219",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.708692",
+   "day": "2026-02-01",
+   "node_hours": "16.597379",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.917954",
+   "day": "2026-02-02",
+   "node_hours": "30.134519",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.702044",
+   "day": "2026-02-03",
+   "node_hours": "28.811547",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.663227",
+   "day": "2026-02-04",
+   "node_hours": "28.573692",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.907943",
+   "day": "2026-02-05",
+   "node_hours": "30.073180",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.217320",
+   "day": "2026-02-06",
+   "node_hours": "25.841422",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "3.385205",
+   "day": "2026-02-07",
+   "node_hours": "20.742677",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "2.974157",
+   "day": "2026-02-08",
+   "node_hours": "18.224001",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "4.612432",
+   "day": "2026-02-09",
+   "node_hours": "28.262449",
+   "unit_price": "0.163200"
+  },
+  {
+   "billed_cost": "5.322871",
+   "day": "2026-02-10",
+   "node_hours": "32.615632",
+   "unit_price": "0.163200"
+  }
+ ],
+ "expected": {
+  "allocation_formula": "cluster_day_cost x (0.6 x cpu_request_share + 0.4 x memory_request_share)",
+  "allocation_formula_source": "CloudPilot providers/gcp.py:722 (read-only); to be re-checked per cloud by the contract test",
+  "by_namespace": {
+   "analytics": {
+    "cost_share": "0.061207",
+    "cost_usd_last_day": "0.3258",
+    "cpu_request_m": 150,
+    "cpu_usage_m": 170,
+    "memory_request_mi": 320,
+    "memory_usage_mi": 268,
+    "pods": 2
+   },
+   "batch": {
+    "cost_share": "0.033339",
+    "cost_usd_last_day": "0.1775",
+    "cpu_request_m": 100,
+    "cpu_usage_m": 21,
+    "memory_request_mi": 128,
+    "memory_usage_mi": 39,
+    "pods": 1
+   },
+   "catalog": {
+    "cost_share": "0.055608",
+    "cost_usd_last_day": "0.2960",
+    "cpu_request_m": 150,
+    "cpu_usage_m": 31,
+    "memory_request_mi": 256,
+    "memory_usage_mi": 78,
+    "pods": 1
+   },
+   "checkout": {
+    "cost_share": "0.127884",
+    "cost_usd_last_day": "0.6807",
+    "cpu_request_m": 350,
+    "cpu_usage_m": 323,
+    "memory_request_mi": 576,
+    "memory_usage_mi": 449,
+    "pods": 3
+   },
+   "data-services": {
+    "cost_share": "0.089075",
+    "cost_usd_last_day": "0.4741",
+    "cpu_request_m": 200,
+    "cpu_usage_m": 151,
+    "memory_request_mi": 512,
+    "memory_usage_mi": 360,
+    "pods": 1
+   },
+   "identity": {
+    "cost_share": "0.066678",
+    "cost_usd_last_day": "0.3549",
+    "cpu_request_m": 200,
+    "cpu_usage_m": 152,
+    "memory_request_mi": 256,
+    "memory_usage_mi": 181,
+    "pods": 2
+   },
+   "kube-system": {
+    "cost_share": "0.223580",
+    "cost_usd_last_day": "1.1901",
+    "cpu_request_m": 670,
+    "cpu_usage_m": 399,
+    "memory_request_mi": 860,
+    "memory_usage_mi": 530,
+    "pods": 10
+   },
+   "ml-serving": {
+    "cost_share": "0.100145",
+    "cost_usd_last_day": "0.5331",
+    "cpu_request_m": 250,
+    "cpu_usage_m": 55,
+    "memory_request_mi": 512,
+    "memory_usage_mi": 159,
+    "pods": 1
+   },
+   "notifications": {
+    "cost_share": "0.016669",
+    "cost_usd_last_day": "0.0887",
+    "cpu_request_m": 50,
+    "cpu_usage_m": 11,
+    "memory_request_mi": 64,
+    "memory_usage_mi": 20,
+    "pods": 1
+   },
+   "observability-apps": {
+    "cost_share": "0.014455",
+    "cost_usd_last_day": "0.0769",
+    "cpu_request_m": 40,
+    "cpu_usage_m": 31,
+    "memory_request_mi": 64,
+    "memory_usage_mi": 45,
+    "pods": 2
+   },
+   "payments": {
+    "cost_share": "0.150153",
+    "cost_usd_last_day": "0.7992",
+    "cpu_request_m": 400,
+    "cpu_usage_m": 143,
+    "memory_request_mi": 704,
+    "memory_usage_mi": 295,
+    "pods": 3
+   },
+   "platform-tools": {
+    "cost_share": "0.016669",
+    "cost_usd_last_day": "0.0887",
+    "cpu_request_m": 50,
+    "cpu_usage_m": 32,
+    "memory_request_mi": 64,
+    "memory_usage_mi": 39,
+    "pods": 1
+   },
+   "search": {
+    "cost_share": "0.044537",
+    "cost_usd_last_day": "0.2371",
+    "cpu_request_m": 100,
+    "cpu_usage_m": 75,
+    "memory_request_mi": 256,
+    "memory_usage_mi": 180,
+    "pods": 1
+   }
+  },
+  "last_billed_day": "2026-02-10",
+  "last_billed_day_cost_usd": "5.322871",
+  "node_names": [
+   "ip-10-77-100-79.ec2.internal",
+   "ip-10-77-235-233.ec2.internal"
+  ],
+  "workloads_by_namespace": {
+   "analytics": [
+    "nightly-aggregate",
+    "report-builder"
+   ],
+   "batch": [
+    "ingest-worker"
+   ],
+   "catalog": [
+    "catalog-api"
+   ],
+   "checkout": [
+    "cart-service",
+    "checkout-web"
+   ],
+   "data-services": [
+    "orders-db"
+   ],
+   "identity": [
+    "auth-service"
+   ],
+   "kube-system": [
+    "aws-node",
+    "coredns",
+    "eks-pod-identity-agent",
+    "kube-proxy",
+    "metrics-server"
+   ],
+   "ml-serving": [
+    "model-server"
+   ],
+   "notifications": [
+    "notifier"
+   ],
+   "observability-apps": [
+    "metrics-agent"
+   ],
+   "payments": [
+    "payments-api",
+    "payments-worker"
+   ],
+   "platform-tools": [
+    "internal-portal"
+   ],
+   "search": [
+    "search-api"
+   ]
+  }
+ },
+ "namespaces": [
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "default"
+   },
+   "name": "default"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "kube-node-lease"
+   },
+   "name": "kube-node-lease"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "kube-public"
+   },
+   "name": "kube-public"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "kube-system"
+   },
+   "name": "kube-system"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "analytics"
+   },
+   "name": "analytics"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "batch"
+   },
+   "name": "batch"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "catalog"
+   },
+   "name": "catalog"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "checkout"
+   },
+   "name": "checkout"
+  },
+  {
+   "labels": {
+    "department": "analytics",
+    "environment": "production",
+    "kubernetes.io/metadata.name": "data-services",
+    "product": "data-services",
+    "team": "data"
+   },
+   "name": "data-services"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "identity"
+   },
+   "name": "identity"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "ml-serving"
+   },
+   "name": "ml-serving"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "notifications"
+   },
+   "name": "notifications"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "observability-apps"
+   },
+   "name": "observability-apps"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "payments"
+   },
+   "name": "payments"
+  },
+  {
+   "labels": {
+    "department": "engineering",
+    "environment": "production",
+    "kubernetes.io/metadata.name": "platform-tools",
+    "product": "platform-tools",
+    "team": "platform"
+   },
+   "name": "platform-tools"
+  },
+  {
+   "labels": {
+    "kubernetes.io/metadata.name": "search"
+   },
+   "name": "search"
+  }
+ ],
+ "nodes": [
+  {
+   "allocatable": {
+    "cpu": "1930m",
+    "ephemeral-storage": "18181869946",
+    "memory": "3372852Ki",
+    "pods": "17"
+   },
+   "instance_type": "t3.medium",
+   "name": "ip-10-77-235-233.ec2.internal",
+   "origin": "managed-pool",
+   "pool": "eks-cluster-0171-ng",
+   "zone": "us-east-1a"
+  },
+  {
+   "allocatable": {
+    "cpu": "1930m",
+    "ephemeral-storage": "18181869946",
+    "memory": "3372852Ki",
+    "pods": "17"
+   },
+   "instance_type": "t3.medium",
+   "name": "ip-10-77-100-79.ec2.internal",
+   "origin": "karpenter",
+   "pool": "default",
+   "zone": "us-east-1b"
+  }
+ ],
+ "pods": [
+  {
+   "name": "nightly-aggregate-29511480-j7l68",
+   "namespace": "analytics",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "5b66ef2b-5383-5b86-9419-b87ef42eeb3f",
+   "workload": "nightly-aggregate"
+  },
+  {
+   "name": "report-builder-g69lpnkttz-rmgvf",
+   "namespace": "analytics",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "00705913-3477-5f74-a86f-c33bcda0a055",
+   "workload": "report-builder"
+  },
+  {
+   "name": "ingest-worker-lkd867fp2s-wb5vp",
+   "namespace": "batch",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "d1041cc9-f684-5ac1-acb0-cb17f8b0b2df",
+   "workload": "ingest-worker"
+  },
+  {
+   "name": "catalog-api-98gszj6vr2-kr9mx",
+   "namespace": "catalog",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "02fbfb04-2e4c-5ea6-b15a-de78711f7728",
+   "workload": "catalog-api"
+  },
+  {
+   "name": "cart-service-t42lx5hjwn-rbb9l",
+   "namespace": "checkout",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "91f45766-e039-56bc-acde-a0827e7aac71",
+   "workload": "cart-service"
+  },
+  {
+   "name": "checkout-web-4kkr5qwvjp-2g2qg",
+   "namespace": "checkout",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "c48f399e-6fd6-52b1-9629-3b3758571dd7",
+   "workload": "checkout-web"
+  },
+  {
+   "name": "checkout-web-4kkr5qwvjp-v25vr",
+   "namespace": "checkout",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "a5253a23-9bdb-5231-92b7-72ada4f537fa",
+   "workload": "checkout-web"
+  },
+  {
+   "name": "orders-db-0",
+   "namespace": "data-services",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "6a2583a9-86dc-5b93-aca0-b0ac18ff8d0f",
+   "workload": "orders-db"
+  },
+  {
+   "name": "auth-service-kb58zwntnl-zwqph",
+   "namespace": "identity",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "e2b87dcc-0c92-5223-8ca3-21443371904d",
+   "workload": "auth-service"
+  },
+  {
+   "name": "auth-service-kb58zwntnl-xndsf",
+   "namespace": "identity",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "3f423ad3-8f7f-56b5-b876-442cf8a2128f",
+   "workload": "auth-service"
+  },
+  {
+   "name": "aws-node-j46xb",
+   "namespace": "kube-system",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "d6f006e9-ff67-5933-b729-3fe457953683",
+   "workload": "aws-node"
+  },
+  {
+   "name": "aws-node-wfnvn",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "00465659-724b-5e56-bce9-e61f75eabb99",
+   "workload": "aws-node"
+  },
+  {
+   "name": "coredns-cmql9ct5pr-fcf2w",
+   "namespace": "kube-system",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "ccb9faa2-7979-5bdc-b8b0-888b7b60857f",
+   "workload": "coredns"
+  },
+  {
+   "name": "coredns-cmql9ct5pr-qzdhp",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "8cf14648-3fd2-562c-a98e-836ae89ff2c3",
+   "workload": "coredns"
+  },
+  {
+   "name": "eks-pod-identity-agent-lb2fr",
+   "namespace": "kube-system",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "68deebc2-4c13-5af0-b659-18522c0041b3",
+   "workload": "eks-pod-identity-agent"
+  },
+  {
+   "name": "eks-pod-identity-agent-65kt2",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "bc210689-4e9d-530d-b82e-166db83c6330",
+   "workload": "eks-pod-identity-agent"
+  },
+  {
+   "name": "kube-proxy-sp8vp",
+   "namespace": "kube-system",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "9f983e06-42a1-54df-b3ec-5a227e81d9b7",
+   "workload": "kube-proxy"
+  },
+  {
+   "name": "kube-proxy-v85v4",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "1dc493b0-1eea-59e0-883f-664f6f14aec4",
+   "workload": "kube-proxy"
+  },
+  {
+   "name": "metrics-server-566f48gxvf-s97x2",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "b660a332-dc04-5cc8-b399-c4880d990861",
+   "workload": "metrics-server"
+  },
+  {
+   "name": "metrics-server-566f48gxvf-r6dhf",
+   "namespace": "kube-system",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "dd68ccaf-815c-57ca-a107-bb0c80cb6fb5",
+   "workload": "metrics-server"
+  },
+  {
+   "name": "model-server-lvtsdjtszs-vk67k",
+   "namespace": "ml-serving",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "7c0db1bd-1c0e-5e62-bdc1-3574462a6073",
+   "workload": "model-server"
+  },
+  {
+   "name": "notifier-dlkrr2dnb9-tjhk8",
+   "namespace": "notifications",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "7aa4e809-c71b-5031-bc15-e6951101388e",
+   "workload": "notifier"
+  },
+  {
+   "name": "metrics-agent-2pxgq",
+   "namespace": "observability-apps",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "781b88fa-8cb9-5aa0-9a27-31c5d1127e16",
+   "workload": "metrics-agent"
+  },
+  {
+   "name": "metrics-agent-qzxmv",
+   "namespace": "observability-apps",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "1cc56de9-c09a-5586-8b94-5ad747dc8819",
+   "workload": "metrics-agent"
+  },
+  {
+   "name": "payments-api-rxmcnfgm9d-qnhxs",
+   "namespace": "payments",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "d0dfa6d5-5154-5b09-ae7f-b90b4fd6a1bc",
+   "workload": "payments-api"
+  },
+  {
+   "name": "payments-api-rxmcnfgm9d-7t6qd",
+   "namespace": "payments",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "b27a5e16-7c8b-52e4-aa64-f009559a7355",
+   "workload": "payments-api"
+  },
+  {
+   "name": "payments-worker-74vgqkmjlq-bhhwk",
+   "namespace": "payments",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "eb88e1d1-48d9-57cb-8af3-11e7e5341249",
+   "workload": "payments-worker"
+  },
+  {
+   "name": "internal-portal-2qd5mz9trz-gl8cn",
+   "namespace": "platform-tools",
+   "node": "ip-10-77-100-79.ec2.internal",
+   "uid": "79f4d3c4-3c99-5802-a652-38eef5402289",
+   "workload": "internal-portal"
+  },
+  {
+   "name": "search-api-r945p2p2lk-lzbwv",
+   "namespace": "search",
+   "node": "ip-10-77-235-233.ec2.internal",
+   "uid": "de962034-023b-562e-9515-e10c03c0c81f",
+   "workload": "search-api"
+  }
+ ],
+ "schema_version": 1,
+ "source_bundle_schema_version": 1,
+ "unit_price_usd_per_node_hour": "0.163200",
+ "workloads": [
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 100,
+     "cpu_request_m": 50,
+     "mem_limit_mi": 128,
+     "mem_request_mi": 64,
+     "name": "job"
+    }
+   ],
+   "kind": "CronJob",
+   "labels": {
+    "environment": "production",
+    "team": "data"
+   },
+   "name": "nightly-aggregate",
+   "namespace": "analytics",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "0104cc29-cf36-5218-a7f8-b89e5211d97b"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 384,
+     "mem_request_mi": 256,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "environment": "production",
+    "team": "data"
+   },
+   "name": "report-builder",
+   "namespace": "analytics",
+   "profile": {
+    "category": "undersized",
+    "cpu_ratio": 0.8,
+    "mem_ratio": 0.85,
+    "peak_factor": 1.45
+   },
+   "replicas": 1,
+   "uid": "c2e988c7-48ae-5b61-afb2-5ba114177dc9"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 256,
+     "mem_request_mi": 128,
+     "name": "worker"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {},
+   "name": "ingest-worker",
+   "namespace": "batch",
+   "profile": {
+    "category": "oversized",
+    "cpu_ratio": 0.18,
+    "mem_ratio": 0.3,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "7e0f1cf9-8d86-53e9-8621-5692bdfaae94"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 300,
+     "cpu_request_m": 150,
+     "mem_limit_mi": 512,
+     "mem_request_mi": 256,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "commerce",
+    "environment": "production",
+    "product": "catalog",
+    "team": "storefront"
+   },
+   "name": "catalog-api",
+   "namespace": "catalog",
+   "profile": {
+    "category": "oversized",
+    "cpu_ratio": 0.18,
+    "mem_ratio": 0.3,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "75a1cc8a-c60e-5793-9052-f73c96f3516c"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 384,
+     "mem_request_mi": 256,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "commerce",
+    "environment": "production",
+    "product": "checkout",
+    "team": "storefront"
+   },
+   "name": "cart-service",
+   "namespace": "checkout",
+   "profile": {
+    "category": "undersized",
+    "cpu_ratio": 0.8,
+    "mem_ratio": 0.85,
+    "peak_factor": 1.45
+   },
+   "replicas": 1,
+   "uid": "ea73d792-3234-5d84-9b4a-a1a0400380b7"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 250,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 256,
+     "mem_request_mi": 128,
+     "name": "web"
+    },
+    {
+     "cpu_limit_m": 50,
+     "cpu_request_m": 25,
+     "mem_limit_mi": 64,
+     "mem_request_mi": 32,
+     "name": "proxy"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "commerce",
+    "environment": "production",
+    "product": "checkout",
+    "team": "storefront"
+   },
+   "name": "checkout-web",
+   "namespace": "checkout",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 2,
+   "uid": "45d26c51-d1fe-58ca-81d9-e39b220f46d3"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 400,
+     "cpu_request_m": 200,
+     "mem_limit_mi": 768,
+     "mem_request_mi": 512,
+     "name": "db"
+    }
+   ],
+   "kind": "StatefulSet",
+   "labels": {},
+   "name": "orders-db",
+   "namespace": "data-services",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "4a561174-f215-55da-ab82-11688da636de"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 256,
+     "mem_request_mi": 128,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "engineering",
+    "environment": "production",
+    "product": "identity",
+    "team": "platform"
+   },
+   "name": "auth-service",
+   "namespace": "identity",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 2,
+   "uid": "57d3eb42-281c-5b3c-915f-585661c4cd78"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": null,
+     "cpu_request_m": 25,
+     "mem_limit_mi": null,
+     "mem_request_mi": 64,
+     "name": "aws-node"
+    }
+   ],
+   "kind": "DaemonSet",
+   "labels": {},
+   "name": "aws-node",
+   "namespace": "kube-system",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.5,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "343678d7-ee67-58ea-8455-c7bb4944cd5e"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": null,
+     "cpu_request_m": 100,
+     "mem_limit_mi": null,
+     "mem_request_mi": 70,
+     "name": "coredns"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {},
+   "name": "coredns",
+   "namespace": "kube-system",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.5,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 2,
+   "uid": "e1202963-0c51-5787-a018-023caba17aec"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": null,
+     "cpu_request_m": 10,
+     "mem_limit_mi": null,
+     "mem_request_mi": 32,
+     "name": "eks-pod-identity-agent"
+    }
+   ],
+   "kind": "DaemonSet",
+   "labels": {},
+   "name": "eks-pod-identity-agent",
+   "namespace": "kube-system",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.5,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "5750666d-5cc9-5244-996a-67bababb092c"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": null,
+     "cpu_request_m": 100,
+     "mem_limit_mi": null,
+     "mem_request_mi": 64,
+     "name": "kube-proxy"
+    }
+   ],
+   "kind": "DaemonSet",
+   "labels": {},
+   "name": "kube-proxy",
+   "namespace": "kube-system",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.5,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "66381044-a4ae-577c-9db4-c428760918f1"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": null,
+     "cpu_request_m": 100,
+     "mem_limit_mi": null,
+     "mem_request_mi": 200,
+     "name": "metrics-server"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {},
+   "name": "metrics-server",
+   "namespace": "kube-system",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.5,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 2,
+   "uid": "c91e5247-2bb3-5c1e-b3b5-205adf616e62"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 500,
+     "cpu_request_m": 250,
+     "mem_limit_mi": 768,
+     "mem_request_mi": 512,
+     "name": "server"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {},
+   "name": "model-server",
+   "namespace": "ml-serving",
+   "profile": {
+    "category": "oversized",
+    "cpu_ratio": 0.18,
+    "mem_ratio": 0.3,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "1fd72f87-9067-54d1-9c08-3652f50bb5f6"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 100,
+     "cpu_request_m": 50,
+     "mem_limit_mi": 128,
+     "mem_request_mi": 64,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "environment": "production",
+    "team": "platform"
+   },
+   "name": "notifier",
+   "namespace": "notifications",
+   "profile": {
+    "category": "oversized",
+    "cpu_ratio": 0.18,
+    "mem_ratio": 0.3,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "32ed0eac-c198-5e24-a1ff-65af5ba3f483"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 40,
+     "cpu_request_m": 20,
+     "mem_limit_mi": 64,
+     "mem_request_mi": 32,
+     "name": "agent"
+    }
+   ],
+   "kind": "DaemonSet",
+   "labels": {
+    "environment": "production",
+    "team": "platform"
+   },
+   "name": "metrics-agent",
+   "namespace": "observability-apps",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "a0bb73be-919c-52a4-833f-5dd14dc9c44c"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 300,
+     "cpu_request_m": 150,
+     "mem_limit_mi": 512,
+     "mem_request_mi": 256,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "finance",
+    "environment": "production",
+    "product": "payments",
+    "team": "fintech"
+   },
+   "name": "payments-api",
+   "namespace": "payments",
+   "profile": {
+    "category": "oversized",
+    "cpu_ratio": 0.18,
+    "mem_ratio": 0.3,
+    "peak_factor": 1.0
+   },
+   "replicas": 2,
+   "uid": "d3eb0118-2353-5b08-bf34-e54e5ae75368"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 384,
+     "mem_request_mi": 192,
+     "name": "worker"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "department": "finance",
+    "environment": "production",
+    "product": "payments",
+    "team": "fintech"
+   },
+   "name": "payments-worker",
+   "namespace": "payments",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "f0ac8c12-a431-56da-b54a-c63481cc72b4"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 100,
+     "cpu_request_m": 50,
+     "mem_limit_mi": 128,
+     "mem_request_mi": 64,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {},
+   "name": "internal-portal",
+   "namespace": "platform-tools",
+   "profile": {
+    "category": "new",
+    "cpu_ratio": 0.55,
+    "mem_ratio": 0.6,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "248a9c8b-4b31-5697-8b08-783c19678de8"
+  },
+  {
+   "containers": [
+    {
+     "cpu_limit_m": 200,
+     "cpu_request_m": 100,
+     "mem_limit_mi": 384,
+     "mem_request_mi": 256,
+     "name": "app"
+    }
+   ],
+   "kind": "Deployment",
+   "labels": {
+    "environment": "production",
+    "team": "storefront"
+   },
+   "name": "search-api",
+   "namespace": "search",
+   "profile": {
+    "category": "rightsized",
+    "cpu_ratio": 0.62,
+    "mem_ratio": 0.68,
+    "peak_factor": 1.0
+   },
+   "replicas": 1,
+   "uid": "20a3f8bc-e55b-58f3-b19d-8fffc0d4858e"
+  }
+ ]
+}

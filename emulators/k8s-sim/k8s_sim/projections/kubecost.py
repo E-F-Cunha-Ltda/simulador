@@ -78,7 +78,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from k8s_sim.projections import allocation
+from k8s_sim.projections import allocation, cluster_content
 
 #: The route this plane serves -- the one path of the Kubecost Model API the consumer
 #: reads (F15).
@@ -243,6 +243,19 @@ def allocation_sets(
     **no set at all**: an empty list. The answer does not invent a cluster.
     """
     alloc_filter = alloc_filter or allocation.AllocationFilter()
+
+    seeded = cluster_content.resolve(alloc_filter.cluster)
+    if seeded is not None:
+        return cluster_content.allocation_sets(
+            seeded,
+            start,
+            end,
+            accumulate_all=accumulate == allocation.ACCUMULATE_ALL,
+            aggregate=aggregate,
+            namespace=alloc_filter.namespace,
+            controller=alloc_filter.controller,
+            kubecost=True,
+        )
 
     cluster = allocation.resolve_cluster(alloc_filter)
     if cluster is None or not alloc_filter.matches_workload():
