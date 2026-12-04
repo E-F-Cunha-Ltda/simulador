@@ -1,0 +1,573 @@
+{
+ "cloud": "gcp",
+ "csidrivers": [
+  {
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "CSIDriver",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "filestore.csi.storage.gke.io"
+   },
+   "spec": {
+    "attachRequired": false,
+    "fsGroupPolicy": "File",
+    "podInfoOnMount": true,
+    "requiresRepublish": false,
+    "seLinuxMount": false,
+    "storageCapacity": false,
+    "volumeLifecycleModes": [
+     "Persistent"
+    ]
+   }
+  },
+  {
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "CSIDriver",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "pdcsi",
+     "components.gke.io/component-version": "1.36.33",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "k8s-app": "gcp-compute-persistent-disk-csi-driver"
+    },
+    "name": "pd.csi.storage.gke.io"
+   },
+   "spec": {
+    "attachRequired": true,
+    "fsGroupPolicy": "ReadWriteOnceWithFSType",
+    "podInfoOnMount": false,
+    "requiresRepublish": false,
+    "seLinuxMount": false,
+    "storageCapacity": false,
+    "volumeLifecycleModes": [
+     "Persistent"
+    ]
+   }
+  }
+ ],
+ "priorityclasses": [
+  {
+   "apiVersion": "scheduling.k8s.io/v1",
+   "description": "Used for GMP collector pods.",
+   "kind": "PriorityClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "managed-prometheus",
+     "components.gke.io/component-version": "0.18.2-gke.0",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile"
+    },
+    "name": "gmp-critical"
+   },
+   "preemptionPolicy": "PreemptLowerPriority",
+   "value": 1000000000
+  }
+ ],
+ "services": [
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "managed-prometheus",
+     "components.gke.io/component-version": "0.18.2-gke.0",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile"
+    },
+    "name": "alertmanager",
+    "namespace": "gmp-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "name": "alertmanager",
+      "port": 9093,
+      "protocol": "TCP",
+      "targetPort": 9093
+     }
+    ],
+    "selector": {
+     "app": "managed-prometheus-alertmanager",
+     "app.kubernetes.io/name": "alertmanager"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "managed-prometheus",
+     "components.gke.io/component-version": "0.18.2-gke.0",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile"
+    },
+    "name": "gmp-operator",
+    "namespace": "gmp-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "name": "legacy",
+      "port": 8443,
+      "protocol": "TCP",
+      "targetPort": "webhook"
+     },
+     {
+      "name": "webhook",
+      "port": 443,
+      "protocol": "TCP",
+      "targetPort": "web"
+     }
+    ],
+    "selector": {
+     "app.kubernetes.io/component": "operator",
+     "app.kubernetes.io/name": "gmp-operator",
+     "app.kubernetes.io/part-of": "gmp"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "managed-prometheus",
+     "components.gke.io/component-version": "0.18.2-gke.0",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile"
+    },
+    "name": "rule-evaluator",
+    "namespace": "gmp-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "name": "rule-evaluator",
+      "port": 19092,
+      "protocol": "TCP",
+      "targetPort": 19092
+     }
+    ],
+    "selector": {
+     "app.kubernetes.io/name": "rule-evaluator"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "l7-lb-controller-combined",
+     "components.gke.io/component-version": "1.41.4-gke.0",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "k8s-app": "glbc",
+     "kubernetes.io/cluster-service": "true",
+     "kubernetes.io/name": "GLBCDefaultBackend"
+    },
+    "name": "default-http-backend",
+    "namespace": "kube-system"
+   },
+   "spec": {
+    "externalTrafficPolicy": "Cluster",
+    "ports": [
+     {
+      "name": "http",
+      "nodePort": 31854,
+      "port": 80,
+      "protocol": "TCP",
+      "targetPort": 8080
+     }
+    ],
+    "selector": {
+     "k8s-app": "glbc"
+    },
+    "sessionAffinity": "None",
+    "type": "NodePort"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "kubedns"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "k8s-app": "kube-dns",
+     "kubernetes.io/cluster-service": "true",
+     "kubernetes.io/name": "KubeDNS"
+    },
+    "name": "kube-dns",
+    "namespace": "kube-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "name": "dns",
+      "port": 53,
+      "protocol": "UDP",
+      "targetPort": 53
+     },
+     {
+      "name": "dns-tcp",
+      "port": 53,
+      "protocol": "TCP",
+      "targetPort": 53
+     }
+    ],
+    "selector": {
+     "k8s-app": "kube-dns"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "nodelocaldns",
+     "components.gke.io/component-version": "36.1.5"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "k8s-app": "kube-dns",
+     "kubernetes.io/cluster-service": "true",
+     "kubernetes.io/name": "KubeDNSUpstream"
+    },
+    "name": "kube-dns-upstream",
+    "namespace": "kube-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "name": "dns",
+      "port": 53,
+      "protocol": "UDP",
+      "targetPort": 53
+     },
+     {
+      "name": "dns-tcp",
+      "port": 53,
+      "protocol": "TCP",
+      "targetPort": 53
+     }
+    ],
+    "selector": {
+     "k8s-app": "kube-dns"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Service",
+   "metadata": {
+    "annotations": {
+     "cloud.google.com/neg": "{\"ingress\":true}",
+     "components.gke.io/component-name": "metrics-server",
+     "components.gke.io/component-version": "1.36.0-gke.8",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "Reconcile",
+     "kubernetes.io/cluster-service": "true",
+     "kubernetes.io/name": "Metrics-server"
+    },
+    "name": "metrics-server",
+    "namespace": "kube-system"
+   },
+   "spec": {
+    "ports": [
+     {
+      "port": 443,
+      "protocol": "TCP",
+      "targetPort": "https"
+     }
+    ],
+    "selector": {
+     "k8s-app": "metrics-server"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+   }
+  }
+ ],
+ "source": "real cluster capture 2026-12-03 (sanitized)",
+ "storageclasses": [
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "pdcsi",
+     "components.gke.io/component-version": "1.36.33",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-compute-persistent-disk-csi-driver"
+    },
+    "name": "dynamic-rwo"
+   },
+   "parameters": {
+    "hyperdisk-type": "hyperdisk-balanced",
+    "pd-type": "pd-balanced",
+    "type": "dynamic",
+    "use-allowed-disk-topology": "true"
+   },
+   "provisioner": "pd.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "enterprise-multishare-rwx"
+   },
+   "parameters": {
+    "instance-storageclass-label": "enterprise-multishare-rwx",
+    "multishare": "true",
+    "tier": "enterprise"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "enterprise-rwx"
+   },
+   "parameters": {
+    "tier": "enterprise"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "pdcsi",
+     "components.gke.io/component-version": "1.36.33",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-compute-persistent-disk-csi-driver"
+    },
+    "name": "premium-rwo"
+   },
+   "parameters": {
+    "type": "pd-ssd"
+   },
+   "provisioner": "pd.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "premium-rwx"
+   },
+   "parameters": {
+    "tier": "premium"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "regional-rwx"
+   },
+   "parameters": {
+    "tier": "regional"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "pdcsi",
+     "components.gke.io/component-version": "1.36.33",
+     "components.gke.io/layer": "addon",
+     "storageclass.kubernetes.io/is-default-class": "false"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists"
+    },
+    "name": "standard"
+   },
+   "parameters": {
+    "type": "pd-standard"
+   },
+   "provisioner": "kubernetes.io/gce-pd",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "Immediate"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "pdcsi",
+     "components.gke.io/component-version": "1.36.33",
+     "components.gke.io/layer": "addon",
+     "storageclass.kubernetes.io/is-default-class": "true"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-compute-persistent-disk-csi-driver"
+    },
+    "name": "standard-rwo"
+   },
+   "parameters": {
+    "type": "pd-balanced"
+   },
+   "provisioner": "pd.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "standard-rwx"
+   },
+   "parameters": {
+    "tier": "standard"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  },
+  {
+   "allowVolumeExpansion": true,
+   "apiVersion": "storage.k8s.io/v1",
+   "kind": "StorageClass",
+   "metadata": {
+    "annotations": {
+     "components.gke.io/component-name": "filestorecsi",
+     "components.gke.io/component-version": "1.36.26",
+     "components.gke.io/layer": "addon"
+    },
+    "labels": {
+     "addonmanager.kubernetes.io/mode": "EnsureExists",
+     "k8s-app": "gcp-filestore-csi-driver"
+    },
+    "name": "zonal-rwx"
+   },
+   "parameters": {
+    "tier": "zonal"
+   },
+   "provisioner": "filestore.csi.storage.gke.io",
+   "reclaimPolicy": "Delete",
+   "volumeBindingMode": "WaitForFirstConsumer"
+  }
+ ]
+}

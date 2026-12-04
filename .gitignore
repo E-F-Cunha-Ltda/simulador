@@ -56,3 +56,6 @@ py-q.xml
 
 # Git worktrees locais (criados por workflows; fora do controle de versao)
 .worktrees/
+
+# kwokctl local harness: bearer tokens, kubeconfigs and generated configs (never versioned).
+deploy/k8s-kwok/.state/
