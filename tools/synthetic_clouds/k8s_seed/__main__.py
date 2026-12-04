@@ -36,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--karpenter", action="store_true", help="also seed the Karpenter objects (FEAT-003)")
     p.add_argument("--no-lab", action="store_true", help="skip the kwok-lab NodePool (K8S_SEED_KARPENTER_LAB=0)")
     p.add_argument("--karpenter-pod-ip", metavar="IP", help="point the karpenter add-on pod at IP (metrics shim)")
+    p.add_argument("--harness", action="store_true",
+                   help="only apply what kwokctl registers locally (metrics API) and the CloudPilot RBAC (vps-02)")
+    p.add_argument("--wait-statefulsets", type=float, metavar="SECONDS",
+                   help="wait for the StatefulSet revisions kube-controller-manager computes (exit 1 if some stay pending)")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--tick", metavar="ISO")
     mode.add_argument("--verify", nargs="?", const="", metavar="ISO")
@@ -51,6 +55,15 @@ def main(argv: list[str] | None = None) -> int:
         result = verify(client, bundle, _instant(args.verify) if args.verify else None, karpenter=args.karpenter)
         print(json.dumps(result, indent=1, sort_keys=True))
         return 0 if result["ok"] else 1
+    if args.wait_statefulsets is not None:
+        from tools.synthetic_clouds.k8s_seed.harness import wait_statefulset_revisions
+        pending = wait_statefulset_revisions(client, args.wait_statefulsets)
+        print(json.dumps({"mode": "wait-statefulsets", "pending": pending}))
+        return 1 if pending else 0
+    if args.harness:
+        from tools.synthetic_clouds.k8s_seed.harness import apply_harness
+        print(json.dumps({"mode": "harness", "applied": apply_harness(client)}))
+        return 0
     if args.karpenter_pod_ip:
         from tools.synthetic_clouds.k8s_seed.karpenter import set_karpenter_pod_ip
 
