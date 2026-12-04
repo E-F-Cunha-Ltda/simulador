@@ -350,8 +350,13 @@ def vpa_status(vpa: dict[str, Any], as_of: str) -> dict[str, Any]:
     return _obj("VerticalPodAutoscaler", _meta(vpa["name"], vpa["namespace"]), status=status)
 
 
+def event_name(ev: dict[str, Any]) -> str:
+    """The object name of a seeded event (stable: the involved object's name + the event uid)."""
+    return f"{ev['involved_name']}.{ev['uid'].replace('-', '')[:16]}"
+
+
 def event_object(ev: dict[str, Any], involved_api_version: str, involved_uid: str, involved_namespace: str | None) -> dict[str, Any]:
-    name = f"{ev['involved_name']}.{ev['uid'].replace('-', '')[:16]}"
+    name = event_name(ev)
     involved: dict[str, Any] = {"apiVersion": involved_api_version, "kind": ev["involved_kind"],
                                 "name": ev["involved_name"], "uid": involved_uid}
     if involved_namespace:

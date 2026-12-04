@@ -280,3 +280,15 @@ def test_crd_files_exist_for_every_cloud() -> None:
         names = {Path(p).name for p in crd_files(cloud)}
         assert "nodepools.karpenter.sh.json" in names and "verticalpodautoscalers.autoscaling.k8s.io.json" in names
         assert any(n.startswith(kind) for n in names)
+
+
+def test_tick_moves_the_event_timeline_to_the_tick_keeping_every_age() -> None:
+    """FEAT-006 decision B: the event stamp is ``at - (as_of - created_at)``, a pure function of the tick instant."""
+    from tools.synthetic_clouds.k8s_seed.seed import event_stamp
+
+    as_of = "2026-02-10T12:00:00Z"
+    at = datetime(2026, 12, 4, 18, 30, tzinfo=UTC)
+    assert event_stamp({"created_at": as_of}, as_of, at) == "2026-12-04T18:30:00Z"
+    assert event_stamp({"created_at": "2026-02-10T11:15:00Z"}, as_of, at) == "2026-12-04T17:45:00Z"
+    assert event_stamp({"created_at": "2025-07-25T12:00:00Z"}, as_of, at) == "2026-05-18T18:30:00Z"
+    assert event_stamp({"created_at": as_of}, as_of, at) == event_stamp({"created_at": as_of}, as_of, at)

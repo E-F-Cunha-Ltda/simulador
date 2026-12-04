@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -40,38 +40,45 @@ def test_nodes_pods_and_deployments(contract: Contract, cloud: str) -> None:
     assert {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in deployments} == expected_deployments
 
 
+def _tick(cloud: str, at: str) -> None:
+    import subprocess
+
+    script = _stack.REPO / "deploy" / "k8s-kwok" / "cluster.ps1"
+    subprocess.run(  # noqa: S603, S607
+        ["pwsh", "-NoProfile", "-File", str(script), "-Action", "tick", "-Cloud", _stack.CLUSTER_DIR[cloud], "-At", at],
+        check=True, capture_output=True,
+    )
+
+
 @pytest.mark.parametrize("cloud", CLOUDS)
-def test_events_dedupe_and_window(contract: Contract, cloud: str) -> None:
-    """The product dedupes by reason + object (cluster_api.dedupe_cluster_events) and keeps only the last hour of
-    the WALL clock (EVENT_WINDOW_SECONDS = 3600). The seeded events carry the estate's clock (the bundle's
-    ``created_at``), so through the product's own window they are not shown: asserted as a documented limit. The
-    dedupe itself is proven over the same raw events with the window opened to the bundle's oldest event."""
-    from kubernetes import client
+def test_events_on_the_tick_clock_dedupe_and_window(contract: Contract, cloud: str) -> None:
+    """User decision B (2026-12-04): the tick moves the seeded events to its own clock keeping every age
+    (k8s_seed.seed.event_stamp). The product's window (the last hour of the wall clock, dedupe by reason + object)
+    then shows exactly the events the estate recorded in the hour before as_of, with the bundle's counts. The tick
+    goes back to as_of afterwards (the usage expectations of the other tests are computed at that instant)."""
+    from app.services.k8s_finops.cluster_api import read_cluster_events
 
-    from app.services.k8s_finops.cluster_api import _raw_items, dedupe_cluster_events, read_cluster_events
-
-    async def read(api: Any) -> tuple[Any, Any]:
-        import asyncio
-
-        raw = await asyncio.to_thread(client.CoreV1Api(api).list_event_for_all_namespaces, _preload_content=False)
-        return await read_cluster_events(api), _raw_items(raw)
-
-    windowed, raw = contract.read(cloud, read)
     events = contract.bundles[cloud]["content"]["events"]
-    seeded_keys = Counter((e["reason"], e["involved_kind"], e["namespace"] or "", e["involved_name"]) for e in events)
-    now = datetime.now(UTC)
-    seeded_stamps = {datetime.fromisoformat(e["created_at"].replace("Z", "+00:00")) for e in events}
-    newest_seeded = max(seeded_stamps)
-    # Everything the product shows is from the last wall-clock hour (the controllers' own events); no seeded
-    # event (estate clock, at most as_of) passes the window.
-    assert all(datetime.fromisoformat(e.last_seen) > newest_seeded for e in windowed)
-    assert all((now - datetime.fromisoformat(e.last_seen)).total_seconds() <= 3600 + 60 for e in windowed)
-    oldest = min(seeded_stamps)
-    opened = dedupe_cluster_events(raw, window_seconds=int((now - oldest).total_seconds()) + 60, limit=10_000, now=now)
-    got = {(e.reason, e.kind, e.namespace, e.name): e.count for e in opened}
-    for key, count in seeded_keys.items():
-        assert got.get(key, 0) >= count, key  # controllers may add events of the same key after a write
-
+    as_of = datetime.fromisoformat(_stack.AS_OF.replace("Z", "+00:00"))
+    now = datetime.now(UTC).replace(microsecond=0)
+    _tick(cloud, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    try:
+        windowed = contract.read(cloud, read_cluster_events)
+    finally:
+        _tick(cloud, _stack.AS_OF)
+    recent = Counter(
+        (e["reason"], e["involved_kind"], e["namespace"] or "", e["involved_name"])
+        for e in events
+        if (as_of - datetime.fromisoformat(e["created_at"].replace("Z", "+00:00"))).total_seconds() < 3600 - 120
+    )
+    old = {(e["reason"], e["involved_kind"], e["namespace"] or "", e["involved_name"]) for e in events} - set(recent)
+    got = {(e.reason, e.kind, e.namespace, e.name): e for e in windowed}
+    assert recent, "the bundle has no event in the hour before as_of"
+    for key, count in recent.items():
+        assert key in got and got[key].count >= count, key  # a controller may add an event of the same key
+    for key in old:
+        # An event older than the window stays out unless a controller recorded the same key just now.
+        assert key not in got or datetime.fromisoformat(got[key].last_seen) > now - timedelta(minutes=70), key
 
 def test_eks_private_path_ssm_returns_the_same_karpenter_objects(contract: Contract) -> None:
     """``ssm_collector.collect_karpenter_crds``: SendCommand of the CloudPilot script to a node of the cluster

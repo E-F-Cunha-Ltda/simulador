@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -426,4 +426,37 @@ def tick(client: KubeClient, bundle: dict[str, Any], at: datetime, *, workers: i
                 report.deleted["Pod(missing)"] += 1
             else:
                 getattr(report, outcome)["Pod"] += 1
+        for outcome in pool.map(lambda ev: _restamp_event(client, ev, bundle, at), bundle["content"]["events"]):
+            if outcome != "missing":  # an event not seeded yet (Karpenter phase) is not the tick's to report
+                getattr(report, outcome)["Event"] += 1
     return report
+
+
+def event_stamp(event: dict[str, Any], as_of: str, at: datetime) -> str:
+    """The event's timestamp on the clock of the tick: ``at - (as_of - created_at)``, deterministic from ``at``.
+
+    FEAT-006 (user decision B, 2026-12-04): CloudPilot shows the events of the last hour of the WALL clock
+    (cluster_api.EVENT_WINDOW_SECONDS), and the seeded events carry the estate's clock (<= as_of), so none showed. The
+    tick moves the estate timeline to the tick instant, keeping every event's age: what the estate recorded in the
+    hour before ``as_of`` is what the panel shows in the hour before the tick, with the bundle's reason, object and
+    count (the dedupe of the product is unchanged).
+    """
+    age = _instant(as_of) - _instant(event["created_at"])
+    return (at.astimezone(UTC) - age).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _instant(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _restamp_event(client: KubeClient, event: dict[str, Any], bundle: dict[str, Any], at: datetime) -> str:
+    name = m.event_name(event)
+    namespace = event["namespace"] or "default"
+    before = client.get(m.R["Event"], namespace, name)
+    if before is None:
+        return "missing"  # e.g. a NodeClaim event before the Karpenter phase seeded it
+    stamp = event_stamp(event, bundle["content"]["as_of"], at)
+    obj = {"apiVersion": "v1", "kind": "Event", "metadata": {"name": name, "namespace": namespace},
+           "firstTimestamp": stamp, "lastTimestamp": stamp}
+    after = client.apply(m.R["Event"], obj, field_manager=TICK_FIELD_MANAGER)
+    return "unchanged" if _own_entries(before, TICK_FIELD_MANAGER) == _own_entries(after, TICK_FIELD_MANAGER) else "changed"
