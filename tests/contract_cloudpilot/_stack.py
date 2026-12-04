@@ -151,6 +151,8 @@ class Stack:
                     "GCP_SIM_FIXTURES_DIR": fixtures,
                     "GCP_SIM_K8S_BUNDLE": bundle["gcp"],
                     "GCP_SIM_K8S_FRONT_CA_FILE": str(TLS / "ca.crt"),
+                    # The BigQuery proxy (a workaround of the emulator's UNNEST alias collision), as in HML.
+                    "GCP_SIM_BIGQUERY_UPSTREAM": f"http://127.0.0.1:{PORTS['bq']}",
                 },
             )
         deadline = time.monotonic() + 900  # aws-sim builds the medium estate at start (minutes)
@@ -330,11 +332,18 @@ def mint_leaf(name: str, dns_names: list[str]) -> tuple[str, str]:
     return str(cert_path), str(key_path)
 
 
-def load_bigquery(statements: list[str]) -> None:
-    """Run the renderer's DDL and INSERTs in the emulator (what gcp_sim.provision does in HML)."""
+def load_bigquery(statements: list[str], table: str) -> None:
+    """Run the renderer's DDL and INSERTs in the emulator (what gcp_sim.provision does in HML).
+
+    The table's rows are deleted between the DDL and the INSERTs: with ``K8S_CONTRACT_KEEP=1`` the emulator outlives
+    the session, and ``INSERT`` appends (measured 2026-12-04: 47 copies of each day after a kept container, so the
+    GKE day cost read 45x the export). DELETE, not DROP: the delivery deletes the same way against this emulator.
+    """
     import json
 
-    for statement in statements:
+    ddl = [s for s in statements if not s.lstrip().upper().startswith("INSERT")]
+    inserts = [s for s in statements if s.lstrip().upper().startswith("INSERT")]
+    for statement in [*ddl, f"DELETE FROM `{table}` WHERE TRUE", *inserts]:
         body = json.dumps({"query": statement, "useLegacySql": False}).encode()
         request = urllib.request.Request(  # noqa: S310 - loopback
             f"http://127.0.0.1:{PORTS['bq']}/bigquery/v2/projects/synthetic/queries", data=body,

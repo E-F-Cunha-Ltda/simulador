@@ -151,21 +151,20 @@ def contract() -> Iterator[Contract]:
         stack.ensure_bq()
         billing = _stack.WORK / "billing"
         gcp = json.loads((billing / "gcp.json").read_text(encoding="utf-8"))
-        _stack.load_bigquery(gcp["statements"])
+        _stack.load_bigquery(gcp["statements"], gcp["table"])
         _stack.deliver_cur()
 
         aws_names = ["eks.us-east-1.amazonaws.com", "sts.amazonaws.com", "sts.us-east-1.amazonaws.com"]
         aws_leaf = _stack.mint_leaf("aws-front", aws_names)
-        bq_leaf = (str(_stack.TLS / "server-clouds.crt"), str(_stack.TLS / "server-clouds.key"))
         front = _stack.PORTS["front"]
         _net.add_route(r"[0-9a-f]+\.gr7\.[a-z0-9-]+\.eks\.amazonaws\.com", 443, front)
         _net.add_route(r"[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io", 443, front)
         _net.add_route(r"[0-9a-f-]{36}\.container\.googleapis\.com", 443, front)
         for host in ("management.azure.com", "login.microsoftonline.com"):
             _net.add_route(host.replace(".", r"\."), 443, _stack.PORTS["azure_tls"])
-        for host in ("container.googleapis.com", "oauth2.googleapis.com"):
+        # bigquery.googleapis.com goes through the gcp-sim BigQuery proxy, which forwards to the emulator.
+        for host in ("container.googleapis.com", "oauth2.googleapis.com", "bigquery.googleapis.com"):
             _net.add_route(host.replace(".", r"\."), 443, _stack.PORTS["gcp"])
-        _net.add_route(r"bigquery\.googleapis\.com", 443, _stack.PORTS["bq"], tls=bq_leaf)
         for host in aws_names:
             _net.add_route(host.replace(".", r"\."), 443, _stack.PORTS["aws"], tls=aws_leaf)
 

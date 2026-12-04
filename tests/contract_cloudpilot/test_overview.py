@@ -67,16 +67,6 @@ def cluster_costs(contract: Contract, cloud: str) -> list[Any]:
     return contract.run(go)
 
 
-def _gke_blocked(costs: dict[str, list[Any]]) -> None:
-    """Simulator limit (2026-12-04, pending a decision): the BigQuery emulator (bqemulator) does not bind the
-    query providers/gcp.py sends (`UNNEST(labels) AS labels`, the alias equal to the column, the form the GKE cost
-    allocation page publishes): the GKE native cost read raises."""
-    from app.services.k8s_finops.exceptions import ProviderUnavailableError
-
-    with pytest.raises(ProviderUnavailableError, match="Ambiguous reference"):
-        costs["gcp"]
-
-
 class _Costs(dict):  # type: ignore[type-arg]
     """Per-cloud cache, so one cloud's failure does not fail the others."""
 
@@ -111,8 +101,6 @@ def test_cluster_is_registered_with_its_account(contract: Contract) -> None:
 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_day_cost_equals_the_bundle_and_is_split_by_requests(contract: Contract, costs: dict[str, list[Any]], cloud: str) -> None:
-    if cloud == "gcp":
-        return _gke_blocked(costs)
     rows = costs[cloud]
     total = product_day_total(contract, cloud)
     usage = _expected.namespaces(cloud)
@@ -131,8 +119,6 @@ def test_day_cost_equals_the_bundle_and_is_split_by_requests(contract: Contract,
 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_usage_comes_from_metrics_api(contract: Contract, costs: dict[str, list[Any]], cloud: str) -> None:
-    if cloud == "gcp":
-        return _gke_blocked(costs)
     usage = _expected.usage_by_namespace(cloud)
     pods = _expected.namespaces(cloud)
     for row in costs[cloud]:
@@ -160,7 +146,5 @@ def test_eks_cost_is_attributed_by_the_cluster_tag(contract: Contract) -> None:
 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_documented_limit_storage_and_network_are_zero_in_native_mode(costs: dict[str, list[Any]], cloud: str) -> None:
-    if cloud == "gcp":
-        return _gke_blocked(costs)
     """Limit (aws.py ``_build_cluster_cost_rows``, azure.py:~1174, gcp.py): the native split prices compute only."""
     assert all(r.storage_cost_usd == 0 and r.network_cost_usd == 0 for r in costs[cloud])

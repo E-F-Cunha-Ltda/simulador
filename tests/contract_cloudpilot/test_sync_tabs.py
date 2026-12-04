@@ -14,7 +14,7 @@ from .conftest import CLOUDS, SYNC_DAYS, Contract, Synced
 from .test_overview import product_day_total
 
 DAY = date.fromisoformat(_expected.AS_OF_DAY)
-NATIVE_OK = ("aws", "azure")
+NATIVE_OK = CLOUDS  # GKE included: bigquery.googleapis.com goes through the gcp-sim BigQuery proxy
 REQUIRED = ("environment", "team", "product")
 
 
@@ -49,13 +49,6 @@ def test_sync_persists_seven_consecutive_metrics_days(synced: Synced, cloud: str
     days = {s.date.isoformat() for s in synced.snapshots[cloud]}
     assert days == set(SYNC_DAYS)
     assert {s.collection_method for s in synced.snapshots[cloud]} == {"k8s_metrics_api"}
-
-
-def test_gke_sync_is_blocked_by_the_bigquery_emulator(synced: Synced) -> None:
-    """Simulator limit (2026-12-04, pending a decision): the BigQuery emulator HML runs (bqemulator, DuckDB) does
-    not bind ``FROM t, UNNEST(labels) AS labels WHERE labels.key ...`` (alias equal to the column), the query the
-    GKE cost allocation page itself publishes and providers/gcp.py sends. The GKE sync raises and persists no row."""
-    assert "Ambiguous reference" in synced.errors.get("gcp", ""), synced.errors
 
 
 @pytest.mark.parametrize("cloud", NATIVE_OK)

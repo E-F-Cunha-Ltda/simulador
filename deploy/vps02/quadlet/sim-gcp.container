@@ -14,6 +14,8 @@ Volume=sim-k8s-state.volume:/k8s:ro
 Volume=%h/.config/cloudpilot-hml/tls/ca.crt:/k8s-secrets/front-ca.crt:ro
 Environment=GCP_SIM_K8S_BUNDLE=/k8s/gke/bundle/bundle.json
 Environment=GCP_SIM_K8S_FRONT_CA_FILE=/k8s-secrets/front-ca.crt
+# BigQuery proxy in front of sim-bq: a workaround of the third-party emulator's UNNEST alias collision (AGENTS.md).
+Environment=GCP_SIM_BIGQUERY_UPSTREAM=http://bigquery-emulator:9050
 Exec=uvicorn gcp_sim.app:app --host 0.0.0.0 --port 8085
 DropCapability=ALL
 NoNewPrivileges=true
