@@ -43,6 +43,9 @@ def prepare_process() -> Path:
         "CUR_RESOURCE_LEVEL_ENABLED",
     ):
         os.environ[flag] = "true"
+    # The shared SSM document of the private-cluster path (addons/ops/ssm_document.py), served by aws-sim.
+    os.environ["K8S_OPS_SSM_DOCUMENT_NAME"] = "cloudpilot-k8s-read"
+    os.environ["K8S_OPS_SSM_DOCUMENT_OWNER_ACCOUNT"] = AWS_ACCOUNT_ID
     bundle = _ca_bundle()
     # Every HTTP stack the product uses: requests/azure-core/google-auth (REQUESTS_CA_BUNDLE), httpx and the ssl
     # default context (SSL_CERT_FILE), httplib2 under googleapiclient (HTTPLIB2_CA_CERTS).

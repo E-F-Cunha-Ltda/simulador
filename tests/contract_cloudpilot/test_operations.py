@@ -101,3 +101,75 @@ def test_eks_private_path_ssm_returns_the_same_karpenter_objects(contract: Contr
     assert names == {contract.bundles["aws"]["content"]["nodepools"][0]["name"], "kwok-lab"}
     claims = {item["metadata"]["name"] for item in (payload.get("nodeclaims") or {}).get("items", [])}
     assert contract.bundles["aws"]["content"]["nodeclaims"][0]["name"] in claims
+
+
+def _ssm_collect(contract: Contract, collector_name: str, **extra: Any) -> Any:
+    """One CloudPilot SSM collector of the private-cluster path (addons/ops), through aws-sim's managed node."""
+    import importlib
+
+    from sqlalchemy import select
+
+    from app.models.cloud_account import CloudAccount
+    from app.services.providers.aws.credential_bridge import get_aws_client_for_account
+
+    module, function = collector_name.rsplit(".", 1)
+    collect = getattr(importlib.import_module(f"app.services.k8s_finops.addons.ops.{module}"), function)
+    hosts = json.loads((_stack.STATE / "front" / "hosts.json").read_text(encoding="utf-8"))
+
+    async def go(db: Any) -> Any:
+        account = (await db.execute(select(CloudAccount).where(CloudAccount.id == contract.seed.accounts["aws"]))).scalar_one()
+        return await collect(
+            aws_client=await get_aws_client_for_account(account, db), cluster_name=contract.seed.names["aws"],
+            endpoint=f"https://{hosts['aws']}", ca_pem=(_stack.TLS / "ca.crt").read_text(encoding="utf-8"),
+            credential="k8s-aws-v1.contract", region="us-east-1", timeout_seconds=90, poll_interval_seconds=0.2, **extra,
+        )
+
+    return contract.run(go)
+
+
+def test_eks_private_path_ssm_ops_nodes_metrics_consolidation(contract: Contract) -> None:
+    """Decision 6 (2026-12-04): the four other read sets of the CloudPilot document, answered by aws-sim's managed node
+    running the document's OWN program (aws_sim.ssm_node), read back by CloudPilot's own collectors. Each payload is
+    checked against the estate and against the product's direct read of the same apiserver."""
+    from app.services.k8s_finops.addons.karpenter.reader import KarpenterReader
+    from app.services.k8s_finops.addons.nodes.inventory import aggregate_pod_requests, normalize_node
+    from app.services.k8s_finops.cluster_api import read_cluster_nodes, read_cluster_pods
+
+    content = contract.bundles["aws"]["content"]
+    live = _expected.live("aws")
+
+    async def direct(api: Any) -> tuple[Any, Any, Any]:
+        return await read_cluster_nodes(api), await read_cluster_pods(api), await KarpenterReader(api, namespace="kube-system").list_nodepools()
+
+    nodes, pods, pools = contract.read("aws", direct)
+
+    ops = _ssm_collect(contract, "ssm_ops_collector.collect_ops_snapshot")
+    assert ops.status == "ok", ops.reason
+    assert ops.payload["nodes"] == {"total": len(nodes), "ready": len(nodes), "not_ready": 0}
+    assert ops.payload["pods"]["total"] == len(pods) and ops.payload["pods"]["running"] == sum(1 for p in live["pods"] if p["usage"] is not None)
+    assert ops.payload["workloads"]["total"] == sum(1 for w in live["workloads"] if w["kind"] == "Deployment")
+
+    inventory = _ssm_collect(contract, "ssm_nodes_collector.collect_nodes_snapshot")
+    assert inventory.status == "ok", inventory.reason
+    requests = aggregate_pod_requests(pods)
+    expected_rows = {n["metadata"]["name"]: normalize_node(n, requested=requests.get(n["metadata"]["name"])) for n in nodes}
+    for row in inventory.payload["nodes"]:
+        want = expected_rows[row["name"]]
+        assert (row["pool"], row["instance_type"], row["zone"], row["provider_id"]) == (want.node_pool, want.instance_type, want.zone, want.provider_id)
+        assert (row["cpu_req"], row["mem_req"]) == (want.cpu_requested_millicores, want.memory_requested_bytes)
+    assert {r["name"] for r in inventory.payload["nodes"]} == {n["name"] for n in content["nodes"]}
+
+    metrics = _ssm_collect(contract, "ssm_metrics_collector.collect_metrics_snapshot", service_ref="kube-system/karpenter")
+    assert metrics.status == "ok", metrics.reason
+    pool = content["nodepools"][0]
+    limit = {(s["labels"].get("nodepool"), s["labels"].get("resource_type")): s["value"] for s in metrics.payload["series"] if s["name"] == "karpenter_nodepools_limit"}
+    assert limit[(pool["name"], "cpu")] == float(dict(pool["limits"])["cpu"])
+
+    consolidation = _ssm_collect(contract, "ssm_consolidation_collector.collect_consolidation_snapshot")
+    assert consolidation.status == "ok", consolidation.reason
+    got = {p["name"]: p for p in consolidation.payload["node_pools"]}
+    assert set(got) == {p.name for p in pools}
+    for view in pools:
+        assert got[view.name]["nodeclass_kind"] == view.node_class_kind
+        assert got[view.name]["policy"] == view.disruption.consolidation_policy
+    assert got[pool["name"]]["nodes_total"] == pool["nodes"]

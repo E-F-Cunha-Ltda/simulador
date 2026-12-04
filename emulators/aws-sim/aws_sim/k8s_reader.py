@@ -24,7 +24,7 @@ class ReadError(Exception):
     """The apiserver could not be read (not configured, unreachable, or a non-JSON answer)."""
 
 
-def _context(cluster: k8s_bundle.SeededCluster) -> ssl.SSLContext:
+def ssl_context(cluster: k8s_bundle.SeededCluster) -> ssl.SSLContext:
     if not cluster.apiserver_url or not cluster.token_file:
         raise ReadError("the apiserver is not configured")
     return ssl.create_default_context(cafile=cluster.apiserver_ca_file or None)
@@ -35,7 +35,7 @@ def get_list(path: str, cluster: k8s_bundle.SeededCluster | None = None) -> dict
     cluster = cluster or k8s_bundle.active()
     if cluster is None:
         raise ReadError("no cluster is seeded")
-    context = _context(cluster)
+    context = ssl_context(cluster)
     token = Path(cluster.token_file).read_text(encoding="utf-8").strip()
     document: dict[str, Any] | None = None
     items: list[Any] = []

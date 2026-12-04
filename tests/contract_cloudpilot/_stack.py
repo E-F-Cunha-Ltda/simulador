@@ -46,6 +46,7 @@ PG = "contract-pg"
 #: The HML bucket and export (deploy/vps02/bin/seed_hml_accounts.py AWS_BUCKET / AWS_EXPORT_NAME).
 AWS_BUCKET = "synthetic-focus12-daily-full"
 AWS_CUR_EXPORT = "synthetic-cur-legacy-daily"
+SSM_DOCUMENT = Path(os.environ.get("K8S_CONTRACT_SSM_DOCUMENT", r"D:\Projetos\cloudpilot-deploy\infra\ssm\cloudpilot-k8s-read.yaml"))
 GENERATOR_PYTHON = Path(os.environ.get("K8S_CONTRACT_GENERATOR_PYTHON", r"D:\Projetos\Simulador\.venv\Scripts\python.exe"))
 PG_URL = f"postgresql+asyncpg://contract:contract@127.0.0.1:{PORTS['pg']}/contract"
 
@@ -113,6 +114,8 @@ class Stack:
                     "AWS_SIM_BUCKET": AWS_BUCKET,
                     "AWS_SIM_S3_STORE_DIR": str(_s3_store()),
                     "AWS_SIM_S3_WRITABLE": "1",
+                    # The managed node runs the document CloudPilot publishes (read from its repository, read-only).
+                    "AWS_SIM_K8S_SSM_DOCUMENT": str(SSM_DOCUMENT),
                 },
             )
         if not _ok(f"http://127.0.0.1:{PORTS['azure_http']}/healthz"):

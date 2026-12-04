@@ -51,6 +51,8 @@ class Settings:
     k8s_apiserver_url: str = ""
     k8s_apiserver_ca_file: str = ""
     k8s_token_file: str = ""
+    # FEAT-006: the cloudpilot-k8s-read document the account holds; its program runs on the simulated node (ssm_node).
+    k8s_ssm_document: str = ""
 
 
 def _require_int(env: Mapping[str, str], key: str, default: str) -> int:
@@ -122,4 +124,5 @@ def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> 
         k8s_apiserver_url=base.get("AWS_SIM_K8S_APISERVER_URL", "").strip(),
         k8s_apiserver_ca_file=_existing_file(base, "AWS_SIM_K8S_APISERVER_CA_FILE"),
         k8s_token_file=_existing_file(base, "AWS_SIM_K8S_TOKEN_FILE"),
+        k8s_ssm_document=_existing_file(base, "AWS_SIM_K8S_SSM_DOCUMENT"),
     )

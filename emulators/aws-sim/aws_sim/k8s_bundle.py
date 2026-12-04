@@ -38,6 +38,13 @@ _INSTANCE_ID = re.compile(r"/(i-[0-9a-f]+)$")
 TAG_EKS_CLUSTER = "eks:cluster-name"
 TAG_AWS_EKS_CLUSTER = "aws:eks:cluster-name"  # documented: docs.aws.amazon.com/eks/latest/userguide/eks-using-tags.html
 TAG_EKS_NODEGROUP = "eks:nodegroup-name"
+#: `amiType` of the seeded cluster's managed node group (FEAT-006). The estate does not model the AMI family
+#: (specs/aws/eks-describe-nodegroup.schema.json `unverified`), and for the estate's clusters it stays out. The seeded
+#: cluster mirrors the captured reference EKS (capture 2026-12-03, eks-describe-nodegroup.json: AL2023_x86_64_STANDARD,
+#: the same source as its instance type and providerID format); the value is in the documented AmiType enum
+#: (https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html, read 2026-12-04). CloudPilot's private-
+#: cluster SSM path (addons/ops/target_node.py) needs it to accept a node as an AL2/AL2023 SSM target.
+SEEDED_NODEGROUP_AMI_TYPE = "AL2023_x86_64_STANDARD"
 TAG_CLUSTER_OWNED_PREFIX = "kubernetes.io/cluster/"
 TAG_KARPENTER_NODEPOOL = "karpenter.sh/nodepool"
 
@@ -84,6 +91,11 @@ class SeededCluster:
         if not self.front_ca_pem:
             return None
         return base64.b64encode(self.front_ca_pem.encode("utf-8")).decode("ascii")
+
+    def nodegroups(self) -> tuple[str, ...]:
+        """The managed node groups of the cluster: the pools of its managed nodes (the name on their
+        `eks:nodegroup-name` tag and `eks.amazonaws.com/nodegroup` label), as `ListNodegroups` lists them."""
+        return tuple(sorted({node.nodegroup for node in self.nodes if node.nodegroup}))
 
     def instance_ids(self) -> tuple[str, ...]:
         return tuple(node.instance_id for node in self.nodes)

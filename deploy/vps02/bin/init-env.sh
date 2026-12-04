@@ -143,4 +143,7 @@ ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ENABLED true
 ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS '["arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171"]'
 ensure_var hml-app.env K8S_POWER_SCHEDULES_ENABLED true
 ensure_var hml-app.env CUR_RESOURCE_LEVEL_ENABLED true
+# FEAT-006: the private-cluster SSM path reads through the shared document aws-sim serves (owner = the HML AWS account).
+ensure_var hml-app.env K8S_OPS_SSM_DOCUMENT_NAME cloudpilot-k8s-read
+ensure_var hml-app.env K8S_OPS_SSM_DOCUMENT_OWNER_ACCOUNT 911368690069
 echo "done: values were generated on this host and not printed"

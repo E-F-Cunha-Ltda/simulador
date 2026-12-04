@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
-from aws_sim import scope
+from aws_sim import k8s_bundle, scope
 from aws_sim.projections import eks, sts
 
 router = APIRouter()
@@ -99,6 +99,9 @@ async def list_nodegroups(request: Request, name: str) -> Any:
     account = _account(request)
     if eks.find_cluster(estate, name, account) is None:
         return _not_found(name)
+    seeded = k8s_bundle.is_seeded(name, account)
+    if seeded is not None and seeded.nodegroups():
+        return {"nodegroups": list(seeded.nodegroups())}
     return {"nodegroups": list(eks.node_groups(estate, name, account))}
 
 
@@ -119,15 +122,19 @@ async def describe_nodegroup(request: Request, name: str, nodegroup_name: str) -
     cluster = eks.find_cluster(estate, name, _account(request))
     if cluster is None:
         return _not_found(name)
-    if nodegroup_name not in eks.node_groups(estate, name, _account(request)):
+    seeded = k8s_bundle.is_seeded(name, _account(request))
+    served = seeded.nodegroups() if seeded is not None and seeded.nodegroups() else eks.node_groups(estate, name, _account(request))
+    if nodegroup_name not in served:
         return _child_not_found("node group", nodegroup_name)
-    return {
-        "nodegroup": read_api.nodegroup_record(
-            cluster,
-            scope.segment_by_resource(estate).get(cluster.identity.uuid),
-            read_api.nodegroup_profiles(estate).get(cluster.identity.uuid),
-        )
-    }
+    record = read_api.nodegroup_record(
+        cluster,
+        scope.segment_by_resource(estate).get(cluster.identity.uuid),
+        read_api.nodegroup_profiles(estate).get(cluster.identity.uuid),
+    )
+    if seeded is not None and nodegroup_name in seeded.nodegroups():
+        # The seeded cluster's node group: its own name and the captured AMI family (k8s_bundle, FEAT-006).
+        record = {**record, "nodegroupName": nodegroup_name, "amiType": k8s_bundle.SEEDED_NODEGROUP_AMI_TYPE}
+    return {"nodegroup": record}
 
 
 @router.get("/clusters/{name}/addons/{addon_name}")

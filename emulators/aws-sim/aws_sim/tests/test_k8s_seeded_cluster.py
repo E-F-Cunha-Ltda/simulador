@@ -327,3 +327,54 @@ def test_the_service_is_inert_without_a_bundle() -> None:
     assert client.get("/clusters").status_code == 200
     refused = _json_call(client, "AmazonSSM.SendCommand", {"InstanceIds": [INSTANCE_IDS[0]], "DocumentName": "AWS-RunShellScript"})
     assert refused.status_code == 400
+
+
+# ── FEAT-006: the managed node runs the configured document's own program ────────────────────────────────────────
+
+_PROGRAM_DOCUMENT = """mainSteps:
+  - action: aws:runShellScript
+    inputs:
+      runCommand:
+        - |
+          CLOUDPILOT_READ_SET='{{ readSet }}'
+          python3 - "$WORK_DIR" "$CLOUDPILOT_READ_SET" <<'CLOUDPILOT_PROGRAM'
+          import json, os, sys, urllib.request
+          work, read_set = sys.argv[1], sys.argv[2]
+          credential = open(os.path.join(work, "credential"), encoding="utf-8").read().strip()
+          request = urllib.request.Request(os.environ["CLOUDPILOT_API_ENDPOINT"] + "/apis/karpenter.sh/v1/nodepools")
+          request.add_header("Authorization", "Bearer " + credential)
+          items = json.loads(urllib.request.urlopen(request).read())["items"]
+          print("--- cloudpilot part 1/1 ---")
+          print(json.dumps({"read_set": read_set, "status": "ok", "count": len(items)}))
+          CLOUDPILOT_PROGRAM
+"""
+
+
+def test_ssm_node_runs_the_configured_program_through_the_relay(seeded, tmp_path: Path) -> None:
+    from aws_sim import ssm_node
+
+    client, _, _ = seeded
+    document = tmp_path / "cloudpilot-k8s-read.yaml"
+    document.write_text(_PROGRAM_DOCUMENT, encoding="utf-8")
+    ssm_node.configure(str(document))
+    try:
+        for read_set in ("ops", "nodes", "metrics", "consolidation"):
+            invocation = _run(client, "cloudpilot-k8s-read", {"readSet": [read_set], "credential": ["k8s-aws-v1.xxxx"]})
+            assert invocation["Status"] == "Success", invocation["StandardErrorContent"]
+            payload = json.loads(invocation["StandardOutputContent"].split("---\n", 1)[1])
+            # The relay replaced the caller's token: the fake apiserver only answers its own static token.
+            assert payload == {"read_set": read_set, "status": "ok", "count": len(PATHS["/apis/karpenter.sh/v1/nodepools"]["items"])}
+        program = ssm_node.extract_program(_PROGRAM_DOCUMENT)
+        assert program is not None and ssm_node.is_document_program(_PROGRAM_DOCUMENT.replace("{{ readSet }}", "ops"))
+        assert not ssm_node.is_document_program(_PROGRAM_DOCUMENT.replace("len(items)", "0"))
+    finally:
+        ssm_node.configure("")
+
+
+def test_seeded_cluster_lists_its_own_node_group_with_the_captured_ami_type(seeded) -> None:
+    client, cluster, account = seeded
+    headers = _auth(account)
+    listed = client.get(f"/clusters/{cluster.resource_name}/node-groups", headers=headers)
+    assert listed.status_code == 200 and listed.json()["nodegroups"] == ["ng-main"]  # the managed pool of the bundle
+    described = client.get(f"/clusters/{cluster.resource_name}/node-groups/ng-main", headers=headers).json()["nodegroup"]
+    assert described["nodegroupName"] == "ng-main" and described["amiType"] == k8s_bundle.SEEDED_NODEGROUP_AMI_TYPE

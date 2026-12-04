@@ -36,7 +36,7 @@ from typing import Any
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 
-from aws_sim import json_wire, k8s_bundle, k8s_reader, paging
+from aws_sim import json_wire, k8s_bundle, k8s_reader, paging, ssm_node
 from aws_sim.json_wire import JsonApiError
 
 WIRE = json_wire.JsonWire("ssm")
@@ -236,6 +236,28 @@ def _document_karpenter(max_part_bytes: int) -> str:
     return "\n".join(rendered) + "\n"
 
 
+def _first(parameters: dict[str, Any], key: str) -> str:
+    return str((parameters.get(key) or [""])[0])
+
+
+#: The values the CloudPilot fallback renders into its copy of the document's shell wrapper.
+_RENDERED = {
+    "read_set": re.compile(r"CLOUDPILOT_READ_SET='(?P<v>[a-z]+)'"),
+    "metrics_target": re.compile(r"CLOUDPILOT_METRICS_TARGET='(?P<v>[0-9.:]*)'"),
+    "service_ref": re.compile(r"CLOUDPILOT_KARPENTER_SERVICE_REF='(?P<v>[a-z0-9/-]*)'"),
+    "credential": re.compile(r"printf '%s' '(?P<v>k8s-aws-v1\.[A-Za-z0-9_-]+)' > \"\$WORK_DIR/credential\""),
+}
+
+
+def _run_fallback_program(script: str) -> tuple[str, str, int]:
+    """CloudPilot's AWS-RunShellScript fallback: its rendered copy of the document, run like the document."""
+    values = {key: (m.group("v") if (m := pattern.search(script)) else "") for key, pattern in _RENDERED.items()}
+    return ssm_node.run(
+        values["read_set"], credential=values["credential"], max_part_bytes=DEFAULT_PART_BYTES,
+        metrics_target=values["metrics_target"], service_ref=values["service_ref"],
+    )
+
+
 def _run(document_name: str, parameters: dict[str, Any]) -> tuple[str, str, int]:
     """Produce ``(stdout, stderr, response_code)`` for one program. Never executes the caller's text."""
     name = document_name.rsplit("/", 1)[-1]
@@ -243,14 +265,26 @@ def _run(document_name: str, parameters: dict[str, Any]) -> tuple[str, str, int]
         if name == RUN_SHELL_SCRIPT:
             commands = parameters.get("commands") or [""]
             script = str(commands[0])
+            if ssm_node.is_document_program(script):
+                return _run_fallback_program(script)
             if "/apis/karpenter.sh/" in script and "nodeclaims" in script:
                 return _legacy_karpenter_script(script), "", 0
             return "", "this script is not served by the simulator\n", 2
         if name == CLOUDPILOT_DOCUMENT:
             read_set = str((parameters.get("readSet") or [""])[0])
-            if read_set == "karpenter":
-                part_bytes = int((parameters.get("maxPartBytes") or [DEFAULT_PART_BYTES])[0])
+            part_bytes = int((parameters.get("maxPartBytes") or [DEFAULT_PART_BYTES])[0])
+            if read_set == "karpenter" and not ssm_node.configured():
                 return _document_karpenter(part_bytes), "", 0
+            if ssm_node.configured():
+                # FEAT-006: every read set (ops, nodes, karpenter, metrics, consolidation) is answered by the
+                # document's OWN program run on the simulated node (aws_sim.ssm_node).
+                return ssm_node.run(
+                    read_set,
+                    credential=_first(parameters, "credential"),
+                    max_part_bytes=part_bytes,
+                    metrics_target=_first(parameters, "metricsTarget"),
+                    service_ref=_first(parameters, "karpenterServiceRef"),
+                )
             return "", f"read set {read_set!r} is not served by the simulator\n", 2
     except k8s_reader.ReadError as exc:
         return "", f"cluster read failed: {exc}\n", 1

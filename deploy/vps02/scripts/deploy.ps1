@@ -117,12 +117,18 @@ function Send-K8sSecrets {
             }
         }
         Copy-Item (Join-Path $K8sDir 'front') "$k8sStage\front" -Recurse
+        # FEAT-006: the SSM document CloudPilot publishes (its read program runs on aws-sim's simulated node), read from
+        # the CloudPilot repository with git show (read-only: the working tree is never touched).
+        New-Item -ItemType Directory "$k8sStage\ssm" | Out-Null
+        $document = git -C $CloudPilotRepo show 'HEAD:infra/ssm/cloudpilot-k8s-read.yaml'
+        if ($LASTEXITCODE -ne 0) { throw "infra/ssm/cloudpilot-k8s-read.yaml not found in $CloudPilotRepo" }
+        [IO.File]::WriteAllText("$k8sStage\ssm\cloudpilot-k8s-read.yaml", (($document -join "`n") + "`n"))
         if (Get-ChildItem $k8sStage -Recurse -File -Filter 'ca.key') { throw 'ca.key must never be uploaded' }
         Send-Tree $k8sStage "$($script:RemoteBase)/k8s"
     } finally { Remove-Item $k8sStage -Recurse -Force }
     # Files stay readable by the owner; the world-readable ones (public certs, kubeconfig-karpenter, cloudpilot-token) are
     # opened because their consumers run as another uid; the directory (mode 700) is what keeps other host users out.
-    Invoke-Vps02 "chmod 700 $($script:RemoteBase)/k8s && chmod 600 $($script:RemoteBase)/k8s/*/pki/admin.key $($script:RemoteBase)/k8s/*/tokens.csv $($script:RemoteBase)/k8s/*/token && chmod 644 $($script:RemoteBase)/k8s/*/pki/*.crt $($script:RemoteBase)/k8s/*/kubeconfig $($script:RemoteBase)/k8s/*/kubeconfig-karpenter $($script:RemoteBase)/k8s/*/cloudpilot-token $($script:RemoteBase)/k8s/front/*"
+    Invoke-Vps02 "chmod 700 $($script:RemoteBase)/k8s && chmod 600 $($script:RemoteBase)/k8s/*/pki/admin.key $($script:RemoteBase)/k8s/*/tokens.csv $($script:RemoteBase)/k8s/*/token && chmod 644 $($script:RemoteBase)/k8s/*/pki/*.crt $($script:RemoteBase)/k8s/*/kubeconfig $($script:RemoteBase)/k8s/*/kubeconfig-karpenter $($script:RemoteBase)/k8s/*/cloudpilot-token $($script:RemoteBase)/k8s/front/* $($script:RemoteBase)/k8s/ssm/*"
 }
 function Invoke-K8sSeed([int]$Stage) {
     # The stage is read by bin/k8s-seed.sh from a file in the (read-only mounted) secrets directory.

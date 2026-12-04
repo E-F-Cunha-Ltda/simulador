@@ -48,7 +48,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # ``lambda`` is a Python keyword, so its module carries the PEP 8 trailing underscore and
 # is imported under the name the router is registered with.
 import aws_sim.api.lambda_ as lambda_service
-from aws_sim import json_wire, k8s_bundle, query_xml, request_scope, smithy_rpc
+from aws_sim import json_wire, k8s_bundle, query_xml, request_scope, smithy_rpc, ssm_node
 from aws_sim.api import (
     ce,
     cloudformation,
@@ -122,6 +122,7 @@ def create_app(settings: Settings) -> FastAPI:
         if settings.k8s_bundle
         else None
     )
+    ssm_node.configure(settings.k8s_ssm_document)
 
     @app.exception_handler(AwsApiError)
     async def _aws_api_error(request: Request, exc: AwsApiError) -> Response:
