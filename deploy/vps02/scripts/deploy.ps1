@@ -48,6 +48,8 @@ param(
     [string]$CpTag = 'f8ac5a1c',
     # Tag of cloudpilot-backend when it differs from $CpTag (vps-02 runs f8ac5a1c-costfix-hml next to the frontend f8ac5a1c-hml).
     [string]$BackendTag = '',
+    # Tag of simulador-generator when only that image was rebuilt (defaults to $SimTag).
+    [string]$GeneratorTag = '',
     [string]$ProdTag = '',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
@@ -59,6 +61,7 @@ param(
 # Get-SimTag lives in _common.ps1, which is not loaded yet when the param defaults are evaluated.
 if (-not $SimTag) { $SimTag = Get-SimTag }
 if (-not $BackendTag) { $BackendTag = $CpTag }
+if (-not $GeneratorTag) { $GeneratorTag = $SimTag }
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) "hml-stage-$SimTag"
 
@@ -66,7 +69,7 @@ function New-Stage {
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Force "$stage\containers\systemd", "$stage\systemd-user", "$stage\cloudpilot-hml\bin", "$stage\cloudpilot-hml\nginx", "$stage\cloudpilot-hml\k8s", "$stage\cloudpilot-hml\postgres-init" | Out-Null
     Get-ChildItem (Join-Path $script:Vps02Dir 'quadlet') -File | ForEach-Object {
-        $text = [IO.File]::ReadAllText($_.FullName).Replace('cloudpilot-backend:__CP_TAG__', "cloudpilot-backend:$BackendTag").Replace('__SIM_TAG__', $SimTag).Replace('__CP_TAG__', $CpTag)
+        $text = [IO.File]::ReadAllText($_.FullName).Replace('cloudpilot-backend:__CP_TAG__', "cloudpilot-backend:$BackendTag").Replace('simulador-generator:__SIM_TAG__', "simulador-generator:$GeneratorTag").Replace('__SIM_TAG__', $SimTag).Replace('__CP_TAG__', $CpTag)
         if ($text -match '__[A-Z_]+__') { throw "unresolved placeholder in $($_.Name): $($Matches[0])" }
         [IO.File]::WriteAllText((Join-Path "$stage\containers\systemd" $_.Name), $text.Replace("`r`n", "`n"))
     }
