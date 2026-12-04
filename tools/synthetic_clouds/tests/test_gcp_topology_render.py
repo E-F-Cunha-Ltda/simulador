@@ -215,6 +215,7 @@ def test_gke_cluster_lines_carry_the_cluster_label_only_in_the_detailed_export()
         detailed = mod.detailed_values(line, standard, resource_names, clusters)
         keys = [entry["key"] for entry in detailed["labels"]]
         assert keys.count(mod.GKE_CLUSTER_LABEL) == 1
+        assert line.resource_uuid is not None
         assert {e["key"]: e["value"] for e in detailed["labels"]}[mod.GKE_CLUSTER_LABEL] == resource_names[line.resource_uuid]
     other = next(line for line in gcp_lines if line.resource_uuid and line.resource_uuid not in clusters)
     plain = mod._standard_values(other, estate, credits_by_line, resource_names, "us", sources)

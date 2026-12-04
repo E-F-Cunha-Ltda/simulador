@@ -142,6 +142,16 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     de fonte: `topology.k8s.aws/zone-id`, `karpenter.azure.com/sku-*`, `kubernetes.azure.com/scalesetpriority`,
     nome de nó do NAP.
 
+12. **Ciclo de vida de add-on do EKS** (`K8S_FINOPS_ADDON_LIFECYCLE_*`): o `aws-sim` não serve `DescribeAddonVersions`,
+    `CreateAddon` nem `UpdateAddon` (páginas oficiais não lidas nesta entrega) e nenhum teste de contrato os toca. A flag fica
+    **desligada** na HML (`init-env.sh`); a leitura de add-ons (`K8S_FINOPS_ADDONS_ENABLED`) é coberta.
+13. **Exportação de chargeback e ações de decisão** (`K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED`, `K8S_FINOPS_DECISION_ACTIONS_ENABLED`):
+    ligadas na HML, mas **não exercitadas** pela suíte de contrato (ela só lê os totais de chargeback). Não contam como cobertas.
+14. **Rateio do EKS no OpenCost**: `expected.by_namespace` e o allocation do k8s-sim usam 0,6/0,4 também no EKS, cujo produto usa
+    0,5/0,5 (ver seção 6); os números do modo OpenCost do EKS divergem do modo nativo.
+15. **A HML não conta como coberta** até as chaves de podman nunca executadas (`IP=`, `AddHost=`, `Entrypoint=` do pod, etcd rootless,
+    caminho ExternalName→localhost das métricas) e a memória dos one-shots passarem na primeira implantação (README de `deploy/vps02`).
+
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 
 Quinze achados (1–8 herdados da análise de cobertura, 9–15 novos). Lista completa no `docs/regression/k8s-cobertura-abas.md`.

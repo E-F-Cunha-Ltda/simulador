@@ -85,7 +85,8 @@ class FakeApi:
                 if sub:
                     entry["subresource"] = sub
                 current["metadata"]["managedFields"] = [*entries, entry]
-            return json.loads(json.dumps(current))
+            out: dict[str, Any] = json.loads(json.dumps(current))
+            return out
 
 
 @pytest.fixture
@@ -139,7 +140,8 @@ def api() -> Iterator[tuple[FakeApi, str]]:
 
 @pytest.fixture(scope="module")
 def bundle() -> dict[str, Any]:
-    return json.loads(json.dumps(build_bundle("aws", AS_OF)))
+    out: dict[str, Any] = json.loads(json.dumps(build_bundle("aws", AS_OF)))
+    return out
 
 
 def _seed(url: str, bundle: dict[str, Any], **kw: Any) -> Any:
@@ -149,7 +151,7 @@ def _seed(url: str, bundle: dict[str, Any], **kw: Any) -> Any:
 def test_phases_run_in_dependency_order(api: tuple[FakeApi, str], bundle: dict[str, Any]) -> None:
     fake, url = api
     _seed(url, bundle)
-    first = {}
+    first: dict[str, int] = {}
     for i, (method, plural, _, _) in enumerate(fake.log):
         if method == "PATCH":
             first.setdefault(plural, i)

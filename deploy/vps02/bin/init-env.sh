@@ -139,8 +139,11 @@ ensure_var hml-app.env K8S_FINOPS_MANAGEMENT_ACTIONS_ENABLED true
 ensure_var hml-app.env K8S_FINOPS_RIGHTSIZING_ACTIONS_ENABLED true
 ensure_var hml-app.env K8S_FINOPS_DECISION_ACTIONS_ENABLED true
 ensure_var hml-app.env K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED true
-ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ENABLED true
-ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS '["arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171"]'
+# K8S_FINOPS_ADDON_LIFECYCLE_ENABLED stays OFF (CloudPilot default): aws-sim has no DescribeAddonVersions/CreateAddon/UpdateAddon
+# (documented limit 12 in docs/k8s-kwok-clusters.md), so enabling it would only surface errors in the Nodes tab.
+# Enable it, together with the allowlist below, only after those EKS actions are implemented and covered by a contract test.
+# ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ENABLED true
+# ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS '["arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171"]'
 ensure_var hml-app.env K8S_POWER_SCHEDULES_ENABLED true
 ensure_var hml-app.env CUR_RESOURCE_LEVEL_ENABLED true
 # FEAT-006: the private-cluster SSM path reads through the shared document aws-sim serves (owner = the HML AWS account).

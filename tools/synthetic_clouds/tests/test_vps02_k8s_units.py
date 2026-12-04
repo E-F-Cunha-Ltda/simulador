@@ -159,10 +159,12 @@ def test_init_env_defines_the_flags_with_the_names_of_the_cloudpilot_config() ->
     init_env = (VPS02 / "bin" / "init-env.sh").read_text(encoding="utf-8")
     for key in (
         "K8S_FINOPS_ADDONS_ENABLED", "K8S_FINOPS_MANAGEMENT_ACTIONS_ENABLED", "K8S_FINOPS_RIGHTSIZING_ACTIONS_ENABLED",
-        "K8S_FINOPS_DECISION_ACTIONS_ENABLED", "K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED", "K8S_FINOPS_ADDON_LIFECYCLE_ENABLED",
-        "K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS", "CUR_RESOURCE_LEVEL_ENABLED",
+        "K8S_FINOPS_DECISION_ACTIONS_ENABLED", "K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED", "CUR_RESOURCE_LEVEL_ENABLED",
     ):
         assert re.search(rf"^ensure_var hml-app\.env {key} ", init_env, re.M), key
+    # aws-sim has no EKS add-on lifecycle actions (limit 12 of docs/k8s-kwok-clusters.md): the flags stay off in HML
+    for key in ("K8S_FINOPS_ADDON_LIFECYCLE_ENABLED", "K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS"):
+        assert not re.search(rf"^ensure_var hml-app\.env {key} ", init_env, re.M), key
     # names are the ones backend/app/config.py declares (read-only checkout of the product, when present)
     config = Path(os.environ.get("CLOUDPILOT_REPO", r"D:\Projetos\cloudpilot-deploy")) / "backend" / "app" / "config.py"
     if config.is_file():

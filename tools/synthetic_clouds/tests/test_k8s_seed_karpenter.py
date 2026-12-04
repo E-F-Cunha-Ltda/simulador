@@ -21,7 +21,8 @@ NODECLASS_PLURAL = {"aws": "ec2nodeclasses", "azure": "aksnodeclasses", "gcp": "
 
 @pytest.fixture(scope="module", params=CLOUDS)
 def bundle(request: pytest.FixtureRequest) -> dict[str, Any]:
-    return json.loads(json.dumps(build_bundle(request.param, AS_OF)))
+    out: dict[str, Any] = json.loads(json.dumps(build_bundle(request.param, AS_OF)))
+    return out
 
 
 def _seed(url: str, bundle: dict[str, Any], **kw: Any) -> Any:
@@ -118,6 +119,7 @@ def test_pod_ip_is_written_to_the_status_subresource_of_the_karpenter_pod(api: t
         assert k.set_karpenter_pod_ip(client, bundle, "172.19.0.9") is None
         return
     name = k.set_karpenter_pod_ip(client, bundle, "172.19.0.9")
+    assert name is not None
     pod = fake.objects[("pods", k.SERVICE_NAMESPACE[cloud], name)]
     assert pod["status"] == {"podIP": "172.19.0.9", "podIPs": [{"ip": "172.19.0.9"}]}
     patched = [b for path, b, _ in fake.bodies if path.startswith(f"/api/v1/namespaces/{k.SERVICE_NAMESPACE[cloud]}/pods/{name}/status")]

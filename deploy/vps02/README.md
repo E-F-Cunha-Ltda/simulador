@@ -106,6 +106,12 @@ the units. Run it once the fix is deployed to production (then the production ta
 drop the fix from HML. The PR and the production deploy are the user's decision.
 ## Kubernetes simulators (EKS, AKS, GKE): artifacts only, NOT deployed (FEAT-005, 2026-12-04)
 
+**Security boundary.** `sim-k8s-front` replaces whatever bearer the caller sends with the static `cloudpilot-hml` token, and the sims never
+validate the EKS token; the token file is world-readable (0644). Keep the front, the token and the real-name aliases off every network
+that holds real accounts (same rule as the AWS aliases below): `cloudpilot-hml` only. **HML is not counted as covered** until the
+first deploy proves the untested podman keys (`IP=`, `AddHost=`, pod `Entrypoint=`, rootless etcd, ExternalName to localhost metrics path)
+and the one-shot memory (bundle, seed, tick) has been measured.
+
 **Status: awaiting the user's authorization.** Nothing below was run against vps-02; `deploy.ps1 -Action K8s` exists and was
 never executed. Everything here is produced and statically tested (`tools/synthetic_clouds/tests/test_vps02_k8s_units.py`).
 
@@ -178,7 +184,7 @@ restarting `sim-k8s-bundle` restarts `sim-aws`, `sim-azure`, `sim-gcp` (and, thr
 
 **Rollback.** Everything is additive: `systemctl --user disable --now sim-k8s-tick.timer; systemctl --user stop 'k8s-*' sim-k8s-front` and remove the `k8s-*`, `sim-k8s-*`
 files from `~/.config/containers/systemd`, then restore the three sim units from the previous commit (`-Action Units` with the previous tag) so they stop requiring
-the bundle. Data (`k8s-<c>-etcd`, `sim-k8s-state`) is regenerable; remove the volumes only after confirming. The flags appended to `hml-app.env` are harmless when off:
+the bundle. Data (`k8s-<c>-etcd`, `sim-k8s-state`) is regenerable; remove the volumes only after confirming. Add-on lifecycle flags are not appended (aws-sim lacks the EKS add-on actions). The flags appended to `hml-app.env` are harmless when off:
 set them to `false` and restart the three CloudPilot units.
 
 **Deviations from the FEAT text (evidence in `.agents/tasks/k8s-kwok-coverage/features/FEAT-005.json`).** (1) Third-party images are pulled on the VPS by digest instead of copied with
