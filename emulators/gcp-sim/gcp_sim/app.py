@@ -22,6 +22,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from gcp_sim import k8s_bundle
 from gcp_sim.errors import GcpError, gcp_error_handler
 from gcp_sim.estate import load_estate
 from gcp_sim.fixtures import FixtureError, load_fixtures
@@ -64,6 +65,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         raise SystemExit(1) from exc
     # Phase 6 projections read the estate directly (no fixture carries their resources).
     app.state.estate = load_estate()
+    # FEAT-004: the cluster seeded into kwok (inert unless GCP_SIM_K8S_BUNDLE is set; a bad path is fatal).
+    try:
+        k8s_bundle.configure_from_env()
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"fatal: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
     app.state.monitoring_grpc_server = None
     try:

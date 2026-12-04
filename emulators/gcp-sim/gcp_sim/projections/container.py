@@ -68,7 +68,7 @@ from cryptography.x509.oid import NameOID
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
-from gcp_sim import scope
+from gcp_sim import k8s_bundle, scope
 
 #: The estate's resource type for a Kubernetes Engine cluster.
 CLUSTER = "gke_cluster"
@@ -159,7 +159,7 @@ def cluster(resource: Resource, project_id: str) -> dict[str, Any]:
     one a caller needs when the name alone is ambiguous (the estate reuses a name
     across projects).
     """
-    return {
+    document: dict[str, Any] = {
         "name": resource.resource_name,
         "selfLink": (
             f"projects/{project_id}/locations/{resource.region_id}/clusters/{resource.resource_name}"
@@ -168,6 +168,17 @@ def cluster(resource: Resource, project_id: str) -> dict[str, Any]:
         "location": resource.region_id,
         "masterAuth": {"clusterCaCertificate": _ca_certificate(resource)},
     }
+    seeded = k8s_bundle.is_seeded(resource.resource_name, project_id)
+    if seeded is not None:
+        # The cluster seeded into kwok: the NAP fields, the apiserver version and the full ``selfLink`` URL
+        # (``zones/`` or ``locations/``, as the API publishes it), and the CA the TLS front signs the endpoint
+        # with - a CA the front does not use would never verify. The endpoint host stays the derived one:
+        # the front answers on it.
+        document.update(seeded.members())
+        if seeded.front_ca_pem:
+            ca = base64.b64encode(seeded.front_ca_pem.encode("utf-8")).decode("ascii")
+            document["masterAuth"] = {"clusterCaCertificate": ca}
+    return document
 
 
 def clusters(estate: CanonicalEstate, project_id: str, location: str) -> tuple[dict[str, Any], ...]:
