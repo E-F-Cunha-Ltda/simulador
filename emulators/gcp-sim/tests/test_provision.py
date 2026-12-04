@@ -5,6 +5,7 @@ MOCKED httpx transport (no live emulator); row-count mismatch -> non-zero result
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -22,7 +23,7 @@ def test_split_statements_strips_comments() -> None:
 def _render_topology(tmp_path: Path) -> Path:
     import sys
 
-    repo_root = Path(__file__).resolve().parents[4]
+    repo_root = Path(__file__).resolve().parents[3]
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
     from tools.synthetic_clouds.generate.estate_builder import build_estate
@@ -31,7 +32,8 @@ def _render_topology(tmp_path: Path) -> Path:
 
     estate = apply_all(build_estate(seed=123, profile="small", currency="USD"))
     GcpBigQueryTopologyRenderer().render(estate, tmp_path)
-    return tmp_path / "gcp_bigquery_topology" / "manifest.json"
+    # The renderer writes the manifest as ``_provenance.json``; sim-gcp-provision passes that file.
+    return tmp_path / "gcp_bigquery_topology" / "_provenance.json"
 
 
 class _Recorder:
@@ -44,6 +46,8 @@ class _Recorder:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if request.method == "GET" and "/tables/" in path:
+            return httpx.Response(404, json={"error": {"code": 404}})  # a fresh, empty emulator
         if path.endswith("/datasets"):
             return httpx.Response(200, json={"datasets": []})
         if path.endswith("/insertAll"):
@@ -162,3 +166,68 @@ def test_provision_streams_bulk_rows_instead_of_insert_scripts(
         assert not [s for s in recorder.statements if s.startswith(f"INSERT INTO `{spec['table']}`")], (
             f"{key} was submitted as a query job instead of streamed"
         )
+
+
+# The fake's own reading of a statement's target, independent of the module under test.
+_TARGET = re.compile(r"^\s*(CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT\s+INTO)\s+`([^`]+)`", re.I)
+
+
+class _Store:
+    """A stateful fake emulator: tables exist once created, rows accumulate on every load."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, int] = {}  # fqtn -> row count; key present == table exists
+        self.loads: list[str] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        parts = request.url.path.split("/")
+        if "tables" in parts:
+            # /bigquery/v2/projects/<p>/datasets/<d>/tables/<t>[/insertAll]
+            fqtn = f"{parts[4]}.{parts[6]}.{parts[8]}"
+            if request.method == "GET":
+                return httpx.Response(200 if fqtn in self.rows else 404, json={})
+            self.rows[fqtn] = self.rows.get(fqtn, 0) + len(json.loads(request.content.decode())["rows"])
+            self.loads.append(fqtn)
+            return httpx.Response(200, json={})
+        if request.url.path.endswith("/datasets"):
+            return httpx.Response(200, json={"datasets": []})
+        stmt = json.loads(request.content.decode())["query"]
+        match = _TARGET.match(stmt)
+        target = (match.group(1).split()[0].upper(), match.group(2)) if match else None
+        if target is not None and target[0] == "CREATE":
+            if target[1] in self.rows:
+                return httpx.Response(400, json={"error": {"message": "already exists"}})
+            self.rows[target[1]] = 0
+        elif target is not None:
+            self.rows[target[1]] = self.rows.get(target[1], 0) + 1
+            self.loads.append(target[1])
+        elif stmt.upper().startswith("SELECT COUNT(*)"):
+            count = self.rows.get(stmt.split("`")[1], 0)
+            return httpx.Response(200, json={"rows": [{"f": [{"v": str(count)}]}]})
+        return httpx.Response(200, json={})
+
+
+def test_provisioning_twice_on_the_same_store_changes_no_row_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart re-runs the provisioner on the persistent store: nothing is loaded twice.
+
+    Measured on vps-02 (2026-12-04): the second run streamed the canonical estate again
+    (14,110 rows into the resource and standard tables) and then failed its own check.
+    """
+    manifest_path = _render_topology(tmp_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    store = _Store()
+    transport = httpx.MockTransport(store.handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(prov.httpx, "Client", lambda **_kwargs: real_client(transport=transport))
+
+    # The fake counts one row per INSERT statement, so the manifest check is off for run 1.
+    assert prov.provision(manifest_path, "http://emu:9050", manifest["project"], verify_counts=False) == 0
+    first = dict(store.rows)
+    loads_after_first = len(store.loads)
+    assert any(first.values()), "the first run must load the estate"
+
+    assert prov.provision(manifest_path, "http://emu:9050", manifest["project"]) == 0
+    assert store.rows == first, "a table row count changed on the second run"
+    assert len(store.loads) == loads_after_first, "the second run loaded rows again"
