@@ -43,6 +43,12 @@ class Settings:
     # rest of this slice gives for a service with nothing to project.
     s3_store_dir: str = ""
     s3_bucket: str = ""
+    # FEAT-004: the Kubernetes cluster seeded into kwok (see ``aws_sim.k8s_bundle``). All unset = inert.
+    k8s_bundle: str = ""
+    k8s_front_ca_file: str = ""
+    k8s_apiserver_url: str = ""
+    k8s_apiserver_ca_file: str = ""
+    k8s_token_file: str = ""
 
 
 def _require_int(env: Mapping[str, str], key: str, default: str) -> int:
@@ -57,6 +63,14 @@ def _require_enum(env: Mapping[str, str], key: str, default: str, allowed: froze
     value = env.get(key, default).strip()
     if value not in allowed:
         raise ConfigError(f"{key} must be one of {sorted(allowed)}, got {value!r}")
+    return value
+
+
+def _existing_file(env: Mapping[str, str], key: str) -> str:
+    """A path env input: empty means unset, a set path must be a readable file (fail closed)."""
+    value = env.get(key, "").strip()
+    if value and not os.path.isfile(value):
+        raise ConfigError(f"{key} must name an existing file, got {value!r}")
     return value
 
 
@@ -100,4 +114,9 @@ def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> 
         # misconfiguration. An unreadable or missing tree simply contributes no bucket.
         s3_store_dir=base.get("AWS_SIM_S3_STORE_DIR", "").strip(),
         s3_bucket=base.get("AWS_SIM_BUCKET", "").strip(),
+        k8s_bundle=_existing_file(base, "AWS_SIM_K8S_BUNDLE"),
+        k8s_front_ca_file=_existing_file(base, "AWS_SIM_K8S_FRONT_CA_FILE"),
+        k8s_apiserver_url=base.get("AWS_SIM_K8S_APISERVER_URL", "").strip(),
+        k8s_apiserver_ca_file=_existing_file(base, "AWS_SIM_K8S_APISERVER_CA_FILE"),
+        k8s_token_file=_existing_file(base, "AWS_SIM_K8S_TOKEN_FILE"),
     )
