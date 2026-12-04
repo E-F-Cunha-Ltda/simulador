@@ -236,6 +236,12 @@ def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
 
 
+def _container_name(workload: str) -> str:
+    """A container name is a DNS label (no dots): GKE's ``metrics-server-v1.36.0`` Deployment runs a container
+    named ``metrics-server`` (capture 2026-12-03); the apiserver rejects the dotted name."""
+    return re.sub(r"-v\d[\w.]*$", "", workload)
+
+
 def _round(value: float) -> int:
     return int(math.floor(value + 0.5))
 
@@ -549,7 +555,7 @@ def _workloads(cloud: str, ident: ClusterIdentity, as_of: datetime, replicas_cut
         out.append(WorkloadSpec(
             uid=_uid(key, kind, ns, name), kind=kind, namespace=ns, name=name, replicas=replicas,
             labels=(), pod_labels=(("app.kubernetes.io/name", name),),
-            containers=(ContainerSpec(name, f"registry.synthetic.invalid/system/{name}:v1", cpu_m, None, mem_mi, None),),
+            containers=(ContainerSpec(_container_name(name), f"registry.synthetic.invalid/system/{name}:v1", cpu_m, None, mem_mi, None),),
             profile=_SYSTEM_PROFILE, created_at=_iso(as_of - timedelta(days=60)), system=True,
         ))
     for ns, name, kind, replicas, cspec, category, age in _APP_CATALOG:

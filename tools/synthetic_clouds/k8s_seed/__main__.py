@@ -1,0 +1,61 @@
+"""``python -m tools.synthetic_clouds.k8s_seed --cloud <c> --bundle <bundle.json> --server <url> --token-file <path> --ca <path>``
+
+Modes (default ``seed``):
+  --prune          after seeding, delete objects the ``sim-seed`` manager applied that the bundle no longer has
+  --tick <iso>     only (re)apply the usage annotations of ``usage_at(t)`` (field manager ``sim-tick``)
+  --verify [<iso>] print the comparison with the bundle (counts, /version, VPA status, usage at <iso>)
+
+The clock is read by the CALLER (``cluster.ps1``) and passed as ``--tick``; this module never reads it.
+Prints one JSON document; exit 1 on ``--verify`` mismatch.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+from tools.synthetic_clouds.k8s_seed.client import KubeClient
+from tools.synthetic_clouds.k8s_seed.seed import Seeder, load_bundle, tick
+from tools.synthetic_clouds.k8s_seed.verify import verify
+
+
+def _instant(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m tools.synthetic_clouds.k8s_seed")
+    p.add_argument("--cloud", required=True, choices=("aws", "azure", "gcp"))
+    p.add_argument("--bundle", required=True, type=Path)
+    p.add_argument("--server", required=True)
+    p.add_argument("--token-file", required=True, type=Path)
+    p.add_argument("--ca", type=Path, default=None)
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--prune", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--tick", metavar="ISO")
+    mode.add_argument("--verify", nargs="?", const="", metavar="ISO")
+    args = p.parse_args(argv)
+
+    bundle = load_bundle(args.bundle)
+    if bundle["cloud"] != args.cloud:
+        p.error(f"bundle is for {bundle['cloud']!r}, not {args.cloud!r}")
+    token = args.token_file.read_text(encoding="utf-8").strip()
+    client = KubeClient(args.server, token, str(args.ca) if args.ca else None)
+
+    if args.verify is not None:
+        result = verify(client, bundle, _instant(args.verify) if args.verify else None)
+        print(json.dumps(result, indent=1, sort_keys=True))
+        return 0 if result["ok"] else 1
+    if args.tick:
+        report = tick(client, bundle, _instant(args.tick), workers=args.workers)
+        print(json.dumps({"mode": "tick", "at": args.tick, **report.as_dict()}, sort_keys=True))
+        return 0
+    report = Seeder(client, bundle, workers=args.workers).run(prune=args.prune)
+    print(json.dumps({"mode": "seed", **report.as_dict()}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
