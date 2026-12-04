@@ -48,11 +48,13 @@ that reads as "this account owns nothing" -- the failure this phase exists to re
 
 from __future__ import annotations
 
+import base64
 import re
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Request
 
+from azure_sim import k8s_bundle
 from azure_sim.api.common import (
     CODE_INVALID_REQUEST,
     AzureApiError,
@@ -162,6 +164,42 @@ async def managed_cluster_by_id(request: Request, scope: str, cluster_name: str)
         code="ResourceNotFound",
         message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
         f"resource group was not found.",
+    )
+
+
+#: ``_AKS_USER_CREDENTIAL_API_VERSION`` of CloudPilot (``k8s_finops/providers/azure.py:79``).
+_CREDENTIAL_VERSIONS: frozenset[str] = frozenset({"2025-04-01"})
+
+
+@router.post("/{scope:path}/providers/Microsoft.ContainerService/managedClusters/{cluster_name}/listClusterUserCredential")
+async def list_cluster_user_credential(request: Request, scope: str, cluster_name: str) -> dict[str, object]:
+    """``Managed Clusters - List Cluster User Credentials``: ``{kubeconfigs:[{name, value}]}``.
+
+    ``value`` is the base64 of a kubeconfig whose ``server`` is the cluster's AKS FQDN (the host the TLS front
+    answers on, port 443), ``certificate-authority-data`` the CA of that front and the user ``token`` the
+    static bearer token the front swaps in. Shape read off the captured response of 2026-12-03 (the
+    ``kubeconfigs[].name`` is ``clusterUser``). Served for the cluster seeded into kwok only: another cluster
+    has no apiserver behind the front, so it answers the ARM ``ResourceNotFound`` rather than a kubeconfig
+    that points nowhere.
+    """
+    require_api_version(request, _CREDENTIAL_VERSIONS)
+    rows = project_managed_clusters(
+        get_estate(request), arm.subscription_in_scope(scope), resource_group_in_scope(scope)
+    )
+    for row in rows:
+        if row["name"] != cluster_name:
+            continue
+        seeded = k8s_bundle.active()
+        if seeded is None or seeded.name != cluster_name or not seeded.front_ca_pem or not seeded.token:
+            break
+        fqdn = str(cast(dict[str, object], row["properties"])["fqdn"])
+        kubeconfig = seeded.kubeconfig(f"https://{fqdn}:443")
+        return {"kubeconfigs": [{"name": "clusterUser", "value": base64.b64encode(kubeconfig.encode()).decode()}]}
+    raise AzureApiError(
+        404,
+        code="ResourceNotFound",
+        message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
+        f"resource group was not found or has no kubeconfig served.",
     )
 
 

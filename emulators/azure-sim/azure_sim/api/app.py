@@ -51,6 +51,7 @@ from azure_sim.api.common import (
     error_envelope,
 )
 from azure_sim.api.paging import BadContinuationTokenError
+from azure_sim import k8s_bundle
 from azure_sim.config import Settings
 from azure_sim.estate import build_simulated_estate
 
@@ -96,6 +97,11 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="azure-sim", docs_url=None, redoc_url=None, openapi_url=None)
     # Build the frozen, gated estate ONCE; shared read-only by every router.
     app.state.settings = settings
+    k8s_bundle.configure(
+        k8s_bundle.load(settings.k8s_bundle, front_ca_file=settings.k8s_front_ca_file, token_file=settings.k8s_token_file)
+        if settings.k8s_bundle
+        else None
+    )
     app.state.estate = build_simulated_estate(
         seed=settings.seed,
         profile=settings.profile,
