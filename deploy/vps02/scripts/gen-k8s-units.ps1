@@ -1,0 +1,211 @@
+<#
+.SYNOPSIS
+  Generate the Quadlet units of the Kubernetes simulators (FEAT-005): one pod per cloud (EKS, AKS, GKE) holding etcd,
+  kube-apiserver, kube-controller-manager, kube-scheduler, kwok, metrics-server and Karpenter KWOK (+ the metrics shim
+  on EKS/GKE), the bundle/seed/tick one-shots, the TLS front of the three apiserver hostnames and the tick timer.
+.DESCRIPTION
+  The committed files under deploy/vps02/{quadlet,systemd,nginx} are THIS script's output: edit the parameters
+  below, run the script, commit both. `-Check` generates into a temporary directory and exits 1 when a committed
+  file differs (tools/synthetic_clouds/tests/test_vps02_k8s_units.py runs it).
+  Local only: writes nothing on any VPS.
+.PARAMETER Check
+  Compare instead of write; exit 0 when the committed units equal the generated ones.
+#>
+[CmdletBinding()]
+param([switch]$Check, [string]$OutRoot = '')
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$Vps02 = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not $OutRoot) { $OutRoot = $Vps02 }
+$Target = if ($Check) { Join-Path ([IO.Path]::GetTempPath()) ("gen-k8s-units-" + [guid]::NewGuid().ToString('N')) } else { $OutRoot }
+
+# ---- parameters -------------------------------------------------------------------------------------------------------
+# Versions and digests: deploy/k8s-kwok/VERSIONS.md (the local harness runs the same images).
+$Etcd = 'registry.k8s.io/etcd:3.6.10-0@sha256:f65c61039e7b7fd6e651f7ec2459b880589892cb13cf79c2f71c92aa08fc5144'
+$Kwok = 'registry.k8s.io/kwok/kwok:v0.8.0@sha256:6d25aa8fbdfe78845423160bf125b5513f9522e2770981f0945c2a250c2b26f0'
+$MetricsServer = 'registry.k8s.io/metrics-server/metrics-server:v0.8.1@sha256:b2d2efaf5ac3b366ed0f839d2412a2c4279d4fc2a2a733f12c52133faed36c41'
+# Decision D3 (plan.md): no horizontalpodautoscaling, nodelifecycle, podgc or garbage-collector.
+$Controllers = 'deployment,replicaset,statefulset,daemonset,job,cronjob,endpointslice,endpoint,namespace,serviceaccount,disruption'
+$AsOf = '2026-02-10T12:00:00Z'
+$Config = '%h/.config/cloudpilot-hml'
+# Pod addresses on hml.network (10.90.0.0/24, gateway .1): the top of the range, away from the sequential allocator.
+# The Karpenter add-on pod of EKS/GKE is pointed at the pod address (the shim listens there), see bin/k8s-seed.sh.
+$Clusters = [ordered]@{
+    eks = @{ cloud = 'aws'; version = 'v1.37.1'; ip = '10.90.0.201'; ns = 'kube-system'; shim = $true
+        apiserver = 'registry.k8s.io/kube-apiserver:v1.37.1@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d'
+        kcm = 'registry.k8s.io/kube-controller-manager:v1.37.1@sha256:d470c1b85aebb466e971c06239cc6a31a4ac337a78600cef80375a79a1be1641'
+        scheduler = 'registry.k8s.io/kube-scheduler:v1.37.1@sha256:b6e2474a6c20309f0df1e7337364281fda95c6a0722259ba7f032a1e177d3f29'
+        hosts = @('ip-10-77-235-233.ec2.internal', 'ip-10-77-100-79.ec2.internal')
+        server = '~^[0-9a-f]+\.gr7\.[a-z0-9-]+\.eks\.amazonaws\.com$'; alias = 'ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com' }
+    aks = @{ cloud = 'azure'; version = 'v1.36.5'; ip = '10.90.0.202'; ns = 'kube-system'; shim = $false
+        apiserver = 'registry.k8s.io/kube-apiserver:v1.36.5@sha256:4b3e69973a1d58d3c1f670d3477a9b9f14a03a271823113e8e0c9a333eb84f48'
+        kcm = 'registry.k8s.io/kube-controller-manager:v1.36.5@sha256:2d717af134451db77ea053c3426bc82edc0e55415eb36e1260313c636ebe9a4d'
+        scheduler = 'registry.k8s.io/kube-scheduler:v1.36.5@sha256:3804f66442962cefbe11fcd5330d5e7a797bfb3dc8535c322d005637b404a85f'
+        hosts = @('aks-nodepool1-64325254-vmss000000', 'default-b6cwd')
+        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-final-v2-16342b3f68.westeurope.azmk8s.io' }
+    gke = @{ cloud = 'gcp'; version = 'v1.36.4'; ip = '10.90.0.203'; ns = 'karpenter-system'; shim = $true
+        apiserver = 'registry.k8s.io/kube-apiserver:v1.36.4@sha256:cfcdb01653308b975d589b528bfafe54011dfae925d85059177d95963a622748'
+        kcm = 'registry.k8s.io/kube-controller-manager:v1.36.4@sha256:232878d552ad5395562c8a9091a6c963f897ffbcf08f39be8f57ba8776bb3821'
+        scheduler = 'registry.k8s.io/kube-scheduler:v1.36.4@sha256:7d84d58f091f16399673c87ccf579de50ac6ede39a2d6b82946c2dd5d7838ffc'
+        hosts = @('gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
+        server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com' }
+}
+# Memory per container (MiB) = peak of 5 `docker stats` samples on the local harness, 2026-12-04 (see README, "Memory
+# sizing") + 30 %, rounded up. MemoryHigh is 85 % of it, so systemd throttles before the cgroup OOM killer acts.
+$Memory = [ordered]@{ etcd = 64; apiserver = 330; kcm = 48; scheduler = 48; kwok = 48; 'metrics-server' = 40; karpenter = 80; shim = 96 }
+
+# ---- helpers ----------------------------------------------------------------------------------------------------------
+function Write-Unit([string]$RelPath, [string[]]$Lines) {
+    $path = Join-Path $Target $RelPath
+    New-Item -ItemType Directory -Force (Split-Path $path -Parent) | Out-Null
+    [IO.File]::WriteAllText($path, (($Lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+}
+function Get-High([int]$mib) { [int][math]::Floor($mib * 0.85) }
+$Generated = '# GENERATED by deploy/vps02/scripts/gen-k8s-units.ps1: edit the script, not this file.'
+
+function New-PodContainer {
+    param([string]$Cloud, [string]$Component, [string]$Description, [string]$Image, [string[]]$Container,
+          [string[]]$Requires = @(), [string[]]$Health = @(), [string]$Entrypoint = '', [string]$Exec = '')
+    $k = $Clusters[$Cloud]; $mem = $Memory[$Component]; $name = "k8s-$Cloud-$Component"
+    $after = @("k8s-$Cloud-pod.service") + $Requires
+    $lines = @($Generated, '[Unit]', "Description=$Description", "After=$($after -join ' ')")
+    if ($Requires) { $lines += "Requires=$($Requires -join ' ')" }
+    $lines += @('[Container]', "ContainerName=$name", "Pod=k8s-$Cloud.pod", "Image=$Image")
+    if ($Entrypoint) { $lines += "Entrypoint=$Entrypoint" }
+    if ($Exec) { $lines += "Exec=$Exec" }
+    $lines += $Container
+    $lines += @('DropCapability=ALL', 'NoNewPrivileges=true', "PodmanArgs=--oom-score-adj=500 --memory=${mem}m")
+    $lines += $Health
+    $lines += @('[Service]', 'OOMScoreAdjust=500', "MemoryHigh=$(Get-High $mem)M", 'Restart=always', 'RestartSec=10', 'TimeoutStartSec=300',
+        '[Install]', 'WantedBy=default.target')
+    Write-Unit "quadlet/$name.container" $lines
+}
+
+# ---- per cluster ------------------------------------------------------------------------------------------------------
+foreach ($c in $Clusters.Keys) {
+    $k = $Clusters[$c]
+    $state = "$Config/k8s/$c"
+    $pki = "$state/pki:/etc/kubernetes/pki:ro"
+    $kubeconfig = "$state/kubeconfig:/root/.kube/config:ro"
+
+    $pod = @($Generated, '[Unit]',
+        "Description=kwok $c cluster pod (etcd, kube-apiserver, kube-controller-manager, kube-scheduler, kwok, metrics-server, Karpenter KWOK$(if ($k.shim) { ', metrics shim' }))",
+        'After=hml-network.service', '[Pod]', "PodName=k8s-$c", 'Network=hml.network', "IP=$($k.ip)", "NetworkAlias=k8s-$c")
+    $pod += $k.hosts | ForEach-Object { "AddHost=${_}:127.0.0.1" }
+    $pod += @('[Service]', 'Restart=always', '[Install]', 'WantedBy=default.target')
+    Write-Unit "quadlet/k8s-$c.pod" $pod
+    Write-Unit "quadlet/k8s-$c-etcd.volume" @($Generated, "# etcd data of the kwok $c cluster. Regenerable (bin/k8s-seed.sh); removed only after explicit confirmation.", '[Volume]', "VolumeName=k8s-$c-etcd")
+
+    New-PodContainer $c 'etcd' "etcd of the kwok $c cluster" $Etcd @("Volume=k8s-$c-etcd.volume:/etcd-data") -Entrypoint 'etcd' `
+        -Exec '--name=node0 --auto-compaction-retention=1 --quota-backend-bytes=2147483648 --data-dir=/etcd-data --listen-client-urls=http://127.0.0.1:2379 --advertise-client-urls=http://127.0.0.1:2379 --listen-peer-urls=http://127.0.0.1:2380 --initial-advertise-peer-urls=http://127.0.0.1:2380 --initial-cluster=node0=http://127.0.0.1:2380'
+
+    New-PodContainer $c 'apiserver' "kube-apiserver $($k.version) of the kwok $c cluster (static token auth, TaintNodesByCondition off)" $k.apiserver `
+        @("Volume=$pki", "Volume=$state/tokens.csv:/etc/sim/tokens.csv:ro") -Requires @("k8s-$c-etcd.service") -Entrypoint 'kube-apiserver' `
+        -Exec '--etcd-prefix=/registry --allow-privileged=true --etcd-servers=http://127.0.0.1:2379 --authorization-mode=Node,RBAC --bind-address=0.0.0.0 --secure-port=6443 --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key --client-ca-file=/etc/kubernetes/pki/ca.crt --service-account-key-file=/etc/kubernetes/pki/admin.key --service-account-signing-key-file=/etc/kubernetes/pki/admin.key --service-account-issuer=https://kubernetes.default.svc.cluster.local --proxy-client-key-file=/etc/kubernetes/pki/admin.key --proxy-client-cert-file=/etc/kubernetes/pki/admin.crt --token-auth-file=/etc/sim/tokens.csv --event-ttl=8760h --disable-admission-plugins=TaintNodesByCondition'
+
+    New-PodContainer $c 'kcm' "kube-controller-manager of the kwok $c cluster (D3 controller allowlist)" $k.kcm @("Volume=$kubeconfig", "Volume=$pki") `
+        -Requires @("k8s-$c-apiserver.service") -Entrypoint 'kube-controller-manager' `
+        -Exec "--node-monitor-period=25s --node-monitor-grace-period=3m20s --kubeconfig=/root/.kube/config --authorization-always-allow-paths=/healthz,/readyz,/livez,/metrics --bind-address=127.0.0.1 --secure-port=10257 --root-ca-file=/etc/kubernetes/pki/ca.crt --service-account-private-key-file=/etc/kubernetes/pki/admin.key --controllers=$Controllers"
+
+    New-PodContainer $c 'scheduler' "kube-scheduler of the kwok $c cluster" $k.scheduler @("Volume=$kubeconfig", "Volume=$pki") `
+        -Requires @("k8s-$c-apiserver.service") -Entrypoint 'kube-scheduler' `
+        -Exec '--kubeconfig=/root/.kube/config --authorization-always-allow-paths=/healthz,/readyz,/livez,/metrics --bind-address=127.0.0.1 --secure-port=10259'
+
+    New-PodContainer $c 'kwok' "kwok controller of the kwok $c cluster (nodes, pods, usage metrics)" $Kwok `
+        @("Volume=$kubeconfig", "Volume=$pki", "Volume=$Config/k8s/kwok.yaml:/root/.kwok/kwok.yaml:ro") -Requires @("k8s-$c-apiserver.service") -Entrypoint 'kwok' `
+        -Exec "--manage-all-nodes=true --kubeconfig=/root/.kube/config --config=/root/.kwok/kwok.yaml --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key --node-ip= --node-name=k8s-$c-kwok --node-port=10247 --server-address=127.0.0.1:10247 --node-lease-duration-seconds=200"
+
+    # The node Hostname addresses resolve to 127.0.0.1 through the pod's AddHost: metrics-server scrapes the kwok controller there.
+    New-PodContainer $c 'metrics-server' "metrics-server of the kwok $c cluster (metrics.k8s.io)" $MetricsServer `
+        @('User=root', "Volume=$kubeconfig", "Volume=$pki") -Requires @("k8s-$c-kwok.service") -Entrypoint '/metrics-server' `
+        -Exec '--kubelet-preferred-address-types=Hostname --kubelet-use-node-status-port --kubelet-insecure-tls --metric-resolution=15s --bind-address=127.0.0.1 --secure-port=4443 --kubeconfig=/root/.kube/config --authentication-kubeconfig=/root/.kube/config --authorization-kubeconfig=/root/.kube/config --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key'
+
+    # Karpenter KWOK runs for every cloud (the kwok-lab pool); only EKS/GKE have the karpenter Service/Pod the shim answers for.
+    # Its metrics move to 8082 (probes 8083): 8080 belongs to the shim, the port the apiserver proxy dials on the pod address.
+    New-PodContainer $c 'karpenter' "Karpenter KWOK v1.15.1 for the kwok $c cluster (outside the cluster, kubeconfig)" 'ghcr.io/efcunha/simulador-karpenter-kwok:__SIM_TAG__' `
+        @("Volume=$state/kubeconfig-karpenter:/etc/karpenter/kubeconfig:ro", 'Volume=sim-k8s-state.volume:/k8s:ro',
+            'Environment=KUBECONFIG=/etc/karpenter/kubeconfig', "Environment=SYSTEM_NAMESPACE=$($k.ns)", 'Environment=DISABLE_LEADER_ELECTION=true',
+            "Environment=INSTANCE_TYPES_FILE_PATH=/k8s/$c/karpenter/instance_types.json", 'Environment=METRICS_PORT=8082', 'Environment=HEALTH_PROBE_PORT=8083', 'Environment=LOG_LEVEL=info') `
+        -Requires @("k8s-$c-apiserver.service")
+
+    if ($k.shim) {
+        $probe = 'HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(''http://127.0.0.1:8080/healthz'', timeout=3).status==200 else 1)"'
+        New-PodContainer $c 'shim' "Karpenter metrics shim ($($k.cloud)) of the kwok $c cluster: the apiserver Service proxy dials this pod address" 'ghcr.io/efcunha/simulador-k8s-sim:__SIM_TAG__' `
+            @("Environment=K8S_SIM_KARPENTER_CLOUD=$($k.cloud)", 'Environment=KARPENTER_SCRAPE_URL=http://127.0.0.1:8082/metrics') `
+            -Health @($probe, 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=20s') `
+            -Exec 'python -m uvicorn k8s_sim.app:create_app --factory --host 0.0.0.0 --port 8080'
+    }
+}
+
+# ---- state volume, bundle, seed, tick ----------------------------------------------------------------------------------
+Write-Unit 'quadlet/sim-k8s-state.volume' @($Generated, '# Bundles + Karpenter instance types of the three clusters (sim-k8s-bundle writes, everything else reads). Regenerable.', '[Volume]', 'VolumeName=sim-k8s-state')
+
+function New-Oneshot {
+    param([string]$Name, [string]$Description, [string[]]$After, [string[]]$Container, [int]$MemoryMiB, [string]$Script, [switch]$Remain)
+    $lines = @($Generated, '[Unit]', "Description=$Description", "After=$($After -join ' ')")
+    $lines += @('[Container]', "ContainerName=$Name", 'Network=hml.network', 'Image=ghcr.io/efcunha/simulador-generator:__SIM_TAG__')
+    $lines += $Container
+    $lines += @("Environment=K8S_AS_OF=$AsOf", "Exec=sh /opt/hml-bin/$Script", 'DropCapability=ALL', 'NoNewPrivileges=true',
+        "PodmanArgs=--oom-score-adj=500 --memory=${MemoryMiB}m", '[Service]', 'OOMScoreAdjust=500', "MemoryHigh=$(Get-High $MemoryMiB)M", 'Type=oneshot')
+    if ($Remain) { $lines += 'RemainAfterExit=yes' }
+    $lines += @('Restart=no', 'TimeoutStartSec=1800')
+    if ($Remain) { $lines += @('[Install]', 'WantedBy=default.target') }
+    Write-Unit "quadlet/$Name.container" $lines
+}
+New-Oneshot 'sim-k8s-bundle' 'One-shot: write the cluster bundles and the Karpenter instance types of the three clouds into sim-k8s-state' @('hml-network.service') `
+    @('Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U', 'Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro', 'Environment=SEED=123') 1536 'k8s-bundle.sh' -Remain
+
+$seedEnv = @('Volume=sim-k8s-state.volume:/k8s:ro', "Volume=$Config/k8s:/k8s-secrets:ro", "Volume=$Config/bin:/opt/hml-bin:ro", 'UserNS=keep-id:uid=10001,gid=10001')
+# Only EKS/GKE have a karpenter Service/Pod to point at the pod address; AKS (managed NAP) has none.
+foreach ($c in $Clusters.Keys) { if ($Clusters[$c].shim) { $seedEnv += "Environment=K8S_POD_IP_$($c.ToUpper())=$($Clusters[$c].ip)" } }
+New-Oneshot 'sim-k8s-seed' 'One-shot: seed the kwok clusters from the bundles (stage 1 before kube-controller-manager starts, stage 2 after); the stage is the content of k8s/seed-stage' `
+    @('hml-network.service', 'sim-k8s-bundle.service') $seedEnv 512 'k8s-seed.sh'
+New-Oneshot 'sim-k8s-tick' 'Hourly: re-apply the usage annotations of usage_at(now) to the three kwok clusters (the clock is read by the script, never by the generator)' `
+    @('hml-network.service', 'sim-k8s-bundle.service') $seedEnv 256 'k8s-tick.sh'
+
+Write-Unit 'systemd/sim-k8s-tick.timer' @($Generated, '[Unit]', 'Description=Hourly usage tick of the kwok clusters (metrics.k8s.io follows usage_at(now))',
+    '[Timer]', 'OnCalendar=hourly', 'Persistent=true', 'Unit=sim-k8s-tick.service', '[Install]', 'WantedBy=timers.target')
+
+# ---- TLS front of the three apiserver hostnames -------------------------------------------------------------------------
+$front = @($Generated, '[Unit]', 'Description=TLS front: the three apiserver hostnames (EKS, AKS, GKE) -> kwok apiservers (static CloudPilot token)', 'After=hml-network.service',
+    '[Container]', 'ContainerName=sim-k8s-front', 'Network=hml.network', 'Image=docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10')
+foreach ($c in $Clusters.Keys) { $front += "NetworkAlias=$($Clusters[$c].alias)" }
+$front += @("Volume=$Config/tls:/certs:ro", "Volume=$Config/nginx/k8s-front.conf:/etc/nginx/conf.d/default.conf:ro", "Volume=$Config/k8s/front:/etc/nginx/k8s:ro",
+    'DropCapability=ALL', 'AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE', 'NoNewPrivileges=true', 'PodmanArgs=--oom-score-adj=500 --memory=128m',
+    'HealthCmd=wget -qO- http://127.0.0.1/healthz', 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=10s', 'Notify=healthy',
+    '[Service]', 'OOMScoreAdjust=500', 'MemoryHigh=108M', 'Restart=always', 'RestartSec=10', 'TimeoutStartSec=120', '[Install]', 'WantedBy=default.target')
+Write-Unit 'quadlet/sim-k8s-front.container' $front
+
+# conf.d of nginx:alpine is included at http level: the maps and the resolver live here. The pod alias k8s-<c> is
+# resolved by aardvark-dns on the network gateway (10.90.0.1) at request time, so a cluster that is down does not stop the front.
+$conf = @($Generated, '# Each cloud has its own hostname family; the front REPLACES the Authorization header with the least-privilege token',
+    '# of the cluster (ClusterRole cloudpilot-hml). Tokens and kwok CAs live in ~/.config/cloudpilot-hml/k8s/front (gen_k8s_pki.py).',
+    'include /etc/nginx/k8s/front-token.conf;', 'resolver 10.90.0.1 valid=10s ipv6=off;',
+    'server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}')
+foreach ($c in $Clusters.Keys) {
+    $k = $Clusters[$c]
+    $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server);",
+        '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
+        '    client_max_body_size 64m;', '    location / {', "        set `$kwok_upstream https://k8s-${c}:6443;", '        proxy_pass $kwok_upstream;',
+        '        proxy_http_version 1.1;', '        proxy_ssl_server_name on;', '        proxy_ssl_name localhost;', '        proxy_ssl_verify on;',
+        "        proxy_ssl_trusted_certificate /etc/nginx/k8s/kwok-ca-$c.crt;", "        proxy_set_header Authorization `"Bearer `$kwok_${c}_token`";",
+        '        proxy_set_header Upgrade $http_upgrade;', '        proxy_set_header Connection $http_connection;', '        proxy_read_timeout 300s;',
+        '        proxy_buffering off;', '    }', '}')
+}
+Write-Unit 'nginx/k8s-front.conf' $conf
+
+# ---- compare ----------------------------------------------------------------------------------------------------------
+if ($Check) {
+    $bad = @()
+    foreach ($f in Get-ChildItem $Target -Recurse -File) {
+        $rel = $f.FullName.Substring($Target.Length + 1)
+        $committed = Join-Path $OutRoot $rel
+        if (-not (Test-Path $committed)) { $bad += "missing: $rel"; continue }
+        if ([IO.File]::ReadAllText($committed).Replace("`r`n", "`n") -ne [IO.File]::ReadAllText($f.FullName)) { $bad += "differs: $rel" }
+    }
+    Remove-Item $Target -Recurse -Force
+    if ($bad) { $bad | ForEach-Object { Write-Host $_ }; Write-Host 'committed units differ from gen-k8s-units.ps1 output'; exit 1 }
+    Write-Host 'committed units equal the generated ones'
+    exit 0
+}
+Write-Host "generated into $Target"

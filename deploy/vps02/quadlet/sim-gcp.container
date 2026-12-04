@@ -1,7 +1,7 @@
 [Unit]
 Description=gcp-sim (GCP REST + SCC gRPC emulator)
-After=hml-network.service sim-gcp-provision.service sim-render.service
-Requires=sim-render.service sim-gcp-provision.service
+After=hml-network.service sim-gcp-provision.service sim-render.service sim-k8s-bundle.service
+Requires=sim-render.service sim-gcp-provision.service sim-k8s-bundle.service
 
 [Container]
 ContainerName=sim-gcp
@@ -10,6 +10,10 @@ Image=ghcr.io/efcunha/simulador-gcp-sim:__SIM_TAG__
 NetworkAlias=gcp-sim
 Volume=sim-render.volume:/fixtures:ro
 Environment=GCP_SIM_FIXTURES_DIR=/fixtures/gcp_rest_fixtures
+Volume=sim-k8s-state.volume:/k8s:ro
+Volume=%h/.config/cloudpilot-hml/tls/ca.crt:/k8s-secrets/front-ca.crt:ro
+Environment=GCP_SIM_K8S_BUNDLE=/k8s/gke/bundle/bundle.json
+Environment=GCP_SIM_K8S_FRONT_CA_FILE=/k8s-secrets/front-ca.crt
 Exec=uvicorn gcp_sim.app:app --host 0.0.0.0 --port 8085
 DropCapability=ALL
 NoNewPrivileges=true

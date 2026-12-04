@@ -20,8 +20,15 @@ LOOPBACK_PUBLISHED = {
     "hml-backend": "127.0.0.1:8020:8000",
     "hml-frontend": "127.0.0.1:3020:8080",
 }
-ALIAS_HOSTS = ("management.azure.com", "login.microsoftonline.com", ".googleapis.com", "opencost.synthetic-clouds.test")
-ALIAS_OWNERS = {"sim-azure", "sim-front"}
+ALIAS_HOSTS = (
+    "management.azure.com",
+    "login.microsoftonline.com",
+    ".googleapis.com",
+    "opencost.synthetic-clouds.test",
+    ".eks.amazonaws.com",
+    ".azmk8s.io",
+)
+ALIAS_OWNERS = {"sim-azure", "sim-front", "sim-k8s-front"}
 OWN_IMAGE = re.compile(r"^ghcr\.io/efcunha/")
 
 
@@ -54,6 +61,13 @@ def test_every_unit_has_a_memory_limit_and_oom_score(unit: Path) -> None:
 
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
 def test_unit_joins_only_the_dedicated_network(unit: Path) -> None:
+    pods = _values(unit, "Pod")
+    if pods:
+        # A pod member shares the pod network namespace and podman refuses --network next to --pod: the pod unit
+        # declares the network, and it must be the dedicated one.
+        assert _values(unit, "Network") == [], unit.name
+        assert _values(QUADLET / pods[0], "Network") == ["hml.network"], unit.name
+        return
     assert _values(unit, "Network") == ["hml.network"], unit.name
 
 
@@ -82,7 +96,8 @@ def test_third_party_images_are_pinned_by_digest(unit: Path) -> None:
 
 
 def test_no_secret_literals_in_units() -> None:
-    secret = re.compile(r"(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*=\S+", re.IGNORECASE)
+    # A `*_FILE=` variable holds a path to a mounted file, not the secret itself.
+    secret = re.compile(r"(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*(?<!_FILE)=\S+", re.IGNORECASE)
     for unit in QUADLET.iterdir():
         for line in _lines(unit):
             if line.startswith(("Environment=", "HealthCmd=", "Exec=")):
