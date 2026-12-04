@@ -43,12 +43,21 @@ R = {
     "PodDisruptionBudget": Resource("policy/v1", "PodDisruptionBudget", "poddisruptionbudgets", True),
     "VerticalPodAutoscaler": Resource("autoscaling.k8s.io/v1", "VerticalPodAutoscaler", "verticalpodautoscalers", True),
     "Event": Resource("v1", "Event", "events", True),
+    # Karpenter (FEAT-003): core kinds are cluster-scoped ``karpenter.sh/v1``; the NodeClass kinds are the ones
+    # the REAL clusters serve (real-clusters-report.md section 4.2), the KWOKNodeClass belongs to the lab pool.
+    "NodePool": Resource("karpenter.sh/v1", "NodePool", "nodepools", False),
+    "NodeClaim": Resource("karpenter.sh/v1", "NodeClaim", "nodeclaims", False),
+    "EC2NodeClass": Resource("karpenter.k8s.aws/v1", "EC2NodeClass", "ec2nodeclasses", False),
+    "AKSNodeClass": Resource("karpenter.azure.com/v1beta1", "AKSNodeClass", "aksnodeclasses", False),
+    "GCENodeClass": Resource("karpenter.k8s.gcp/v1alpha1", "GCENodeClass", "gcenodeclasses", False),
+    "KWOKNodeClass": Resource("karpenter.kwok.sh/v1alpha1", "KWOKNodeClass", "kwoknodeclasses", False),
 }
 
 #: The kinds ``--prune`` scans (everything the seeder writes, except CRDs and namespaces it never removes).
 PRUNABLE = ("Event", "VerticalPodAutoscaler", "PodDisruptionBudget", "HorizontalPodAutoscaler", "Pod",
             "PersistentVolumeClaim", "PersistentVolume", "Job", "ReplicaSet", "CronJob", "DaemonSet",
-            "StatefulSet", "Deployment", "Node", "Service", "PriorityClass", "CSIDriver", "StorageClass")
+            "StatefulSet", "Deployment", "Node", "NodeClaim", "NodePool", "EC2NodeClass", "AKSNodeClass",
+            "GCENodeClass", "KWOKNodeClass", "Service", "PriorityClass", "CSIDriver", "StorageClass")
 
 #: Services the harness owns (kwokctl registers ``kube-system/metrics-server`` for the APIService):
 #: re-applying the captured one would give it a selector and break ``metrics.k8s.io``.
@@ -101,7 +110,11 @@ def _resources(c: dict[str, Any]) -> dict[str, Any]:
 
 
 def containers(spec: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{"name": c["name"], "image": c["image"], "resources": _resources(c)} for c in spec]
+    out = [{"name": c["name"], "image": c["image"], "resources": _resources(c)} for c in spec]
+    for built, c in zip(out, spec, strict=True):
+        if c.get("ports"):
+            built["ports"] = c["ports"]  # add-ons only (the Karpenter metrics port the Service names)
+    return out
 
 
 def selector(workload: dict[str, Any]) -> dict[str, str]:

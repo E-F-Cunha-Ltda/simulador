@@ -40,8 +40,10 @@ def _names(client: KubeClient, kind: str) -> set[tuple[str, str]]:
     return {((o["metadata"].get("namespace") or ""), o["metadata"]["name"]) for o in client.list(m.R[kind])}
 
 
-def counts(client: KubeClient, bundle: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """For every kind: how many the bundle declares and how many of THOSE the cluster has."""
+def counts(client: KubeClient, bundle: dict[str, Any], karpenter: bool = False) -> dict[str, dict[str, int]]:
+    """For every kind: how many the bundle declares and how many of THOSE the cluster has.
+
+    ``karpenter``: the Karpenter objects were seeded (FEAT-003): their kinds and the NodeClaim events count too."""
     c = bundle["content"]
     full = with_addons(bundle)
     wanted: dict[str, set[tuple[str, str]]] = {
@@ -55,6 +57,11 @@ def counts(client: KubeClient, bundle: dict[str, Any]) -> dict[str, dict[str, in
         "PodDisruptionBudget": {(p["namespace"], p["name"]) for p in c["pdbs"]},
         "VerticalPodAutoscaler": {(v["namespace"], v["name"]) for v in c["vpas"]},
     }
+    if karpenter:
+        wanted["NodePool"] = {("", p["name"]) for p in c["nodepools"]}
+        wanted["NodeClaim"] = {("", n["name"]) for n in c["nodeclaims"]}
+        kind = {"aws": "EC2NodeClass", "azure": "AKSNodeClass", "gcp": "GCENodeClass"}[bundle["cloud"]]
+        wanted[kind] = {("", n["name"]) for n in c["nodeclasses"]}
     for kind in ("Deployment", "StatefulSet", "DaemonSet", "CronJob"):
         wanted[kind] = {(w["namespace"], w["name"]) for w in full["workloads"] if w["kind"] == kind}
     out = {}
@@ -63,7 +70,7 @@ def counts(client: KubeClient, bundle: dict[str, Any]) -> dict[str, dict[str, in
         out[kind] = {"bundle": len(names), "cluster": len(names & present)}
     events = client.list(m.R["Event"])
     seeded = [e for e in events if any(f.get("manager") == "sim-seed" for f in e["metadata"].get("managedFields") or [])]
-    out["Event"] = {"bundle": sum(1 for e in c["events"] if e["involved_kind"] not in DEFERRED_EVENT_KINDS),
+    out["Event"] = {"bundle": sum(1 for e in c["events"] if karpenter or e["involved_kind"] not in DEFERRED_EVENT_KINDS),
                     "cluster": len(seeded)}
     running = sum(1 for p in client.list(m.R["Pod"])
                   if (p["metadata"]["namespace"], p["metadata"]["name"]) in wanted["Pod"]
@@ -108,13 +115,13 @@ def usage(client: KubeClient, bundle: dict[str, Any], at: datetime, cpu_toleranc
     return {"containers": checked, "mismatches": len(bad), "first_mismatches": bad[:10]}
 
 
-def verify(client: KubeClient, bundle: dict[str, Any], at: datetime | None) -> dict[str, Any]:
+def verify(client: KubeClient, bundle: dict[str, Any], at: datetime | None, karpenter: bool = False) -> dict[str, Any]:
     _, version = client.request("GET", "/version")
     captured = bundle["content"]["identity"]["kubernetes_version"]
     result: dict[str, Any] = {
         "version": {"cluster": version["gitVersion"], "captured": captured,
                     "match": core_version(version["gitVersion"]) == core_version(captured)},
-        "counts": counts(client, bundle),
+        "counts": counts(client, bundle, karpenter),
         "vpa_status": vpa_status_ok(client, bundle),
     }
     if at is not None:

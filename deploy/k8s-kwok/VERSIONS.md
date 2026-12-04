@@ -68,3 +68,16 @@ in the kwokctl config**. Measured: `ClusterResourceUsage`/`ResourceUsage` **obje
 is listed in `enableCRDs`; kwokctl only embeds its default `usage-from-annotation` when the config carries no
 ClusterResourceUsage. The config of each cluster carries `sim-usage-from-annotation` (per-container annotation, then
 the documented pod annotation `kwok.x-k8s.io/usage-cpu|usage-memory`, then `1m`/`1Mi`).
+
+## Karpenter KWOK (FEAT-003)
+| Item | Value |
+|---|---|
+| Source | `kubernetes-sigs/karpenter` tag `v1.15.1`, commit `8fb3abde2be3111cd26e0c0f45ac0babdeb8e9c0` (checked with `git rev-parse HEAD` on the clone, 2026-12-04), entrypoint `./kwok` |
+| Build | `deploy/k8s-kwok/karpenter-kwok/Containerfile`, context = a clean clone OUTSIDE the repo (`D:\Projetos\_scratch\karpenter-src`); no upstream image exists |
+| Go toolchain | `golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551` (`go.mod` of the tag requires 1.26.10) |
+| Runtime base | `gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab` |
+| Image | `localhost/karpenter-kwok:v1.15.1`, id `sha256:76be92264b93c11dc9718b232c72d2cc3b5a396fc2b5d8462aedd03c9a1bf01b`, 14.9 MB (a second build with the digests pinned gave the identical id: the build is reproducible) |
+| Shim image | `localhost/k8s-sim:feat003` (`emulators/k8s-sim/Containerfile`), id `sha256:bf015347ce9828264029d5632c7068a01af8d0b39c9166b4deade04357cab930`, 52.8 MB |
+| Extra CRDs | `crds/karpenter-runtime/` = `nodeoverlays.karpenter.sh`, `capacitybuffers.autoscaling.x-k8s.io` (Karpenter v1.15.1 `kwok/charts/crds`; the operator indexes them at start); `crds/lab/` = `kwoknodeclasses.karpenter.kwok.sh` (`kwok/apis/crds`). Converted from YAML with `kubectl create --dry-run=client -o json` |
+| Run | one container per cluster on the cluster's docker network: `KUBECONFIG`, `SYSTEM_NAMESPACE`, `DISABLE_LEADER_ELECTION=true`, `INSTANCE_TYPES_FILE_PATH`, `METRICS_PORT=8080` |
+| apiserver | `--disable-admission-plugins=TaintNodesByCondition` (see `cluster.ps1`): without it a Karpenter node keeps `node.kubernetes.io/not-ready:NoSchedule` forever (`Initialized=Unknown KnownEphemeralTaintsExist`) because `nodelifecycle` is off (D3) |

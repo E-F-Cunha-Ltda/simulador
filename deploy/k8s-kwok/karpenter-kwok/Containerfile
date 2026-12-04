@@ -1,0 +1,25 @@
+# Karpenter KWOK provider (kubernetes-sigs/karpenter, tag v1.15.1, commit 8fb3abde2be3111cd26e0c0f45ac0babdeb8e9c0).
+#
+# No image of the KWOK provider is published upstream (kwok/README.md: "Have an image repository that you can
+# build, push, and pull images from"), so it is built here from a clean checkout of the tag. The build context is
+# that checkout, which lives OUTSIDE this repository:
+#
+#   git clone --depth 1 --branch v1.15.1 https://github.com/kubernetes-sigs/karpenter D:\Projetos\_scratch\karpenter-src
+#   docker build -f deploy/k8s-kwok/karpenter-kwok/Containerfile -t localhost/karpenter-kwok:v1.15.1 `
+#       D:\Projetos\_scratch\karpenter-src
+#
+# Go 1.26.10 is the version go.mod of the tag requires. The binary is the provider entrypoint ``./kwok``. It runs
+# OUTSIDE the cluster (operator.go uses ctrl.GetConfigOrDie, i.e. KUBECONFIG), so the image carries no kubeconfig,
+# token or certificate: they are mounted at run time (deploy/k8s-kwok/cluster.ps1 -Action karpenter).
+FROM golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/karpenter-kwok ./kwok
+
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=build /out/karpenter-kwok /karpenter-kwok
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/karpenter-kwok"]

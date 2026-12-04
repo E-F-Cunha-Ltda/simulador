@@ -13,6 +13,10 @@
                   tick), print `kubectl top pods -A` and 5 `docker stats` samples
   -Action gate    D3 stability gate: watch -Minutes (default 15) for pod uid/name/nodeName, ReplicaSet and
                   Deployment replica changes, then scale a Deployment and check the controllers + KWOK act
+  -Action karpenter  run Karpenter KWOK for the cluster (outside it, KUBECONFIG), seed the Karpenter objects and,
+                  on EKS/GKE, the metrics shim + the karpenter Service pod IP (FEAT-003). K8S_SEED_KARPENTER_LAB=0
+                  skips the kwok-lab NodePool
+  -Action karpenter-down  remove the Karpenter and shim containers of the cluster
   -Action status  list the cluster containers
   -Action down    delete the cluster and its state
 
@@ -24,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('up', 'down', 'status', 'verify', 'seed', 'tick', 'gate')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('up', 'down', 'status', 'verify', 'seed', 'tick', 'gate', 'karpenter', 'karpenter-down')][string]$Action,
     [ValidateSet('eks', 'aks', 'gke', 'all')][string]$Cloud = 'all',
     [string]$At = '',
     [string]$AsOf = '2026-02-10T12:00:00Z',
@@ -100,6 +104,10 @@ componentsPatches:
   extraArgs:
   - {key: token-auth-file, value: /etc/sim/tokens.csv}
   - {key: event-ttl, value: 8760h}
+  # Karpenter waits for the node.kubernetes.io/not-ready:NoSchedule taint to disappear (KnownEphemeralTaintsExist) and
+  # only the nodelifecycle controller (off, D3) removes it: without the admission plugin that adds it, a node Karpenter
+  # creates becomes Initialized (measured on kwok-eks, 2026-12-04).
+  - {key: disable-admission-plugins, value: TaintNodesByCondition}
   extraVolumes:
   - {hostPath: '$tokens', mountPath: /etc/sim/tokens.csv, readOnly: true, pathType: File}
 - name: kube-controller-manager
@@ -195,11 +203,98 @@ function Set-NodeAliases([string]$c) {
     if ($msNets.PSObject.Properties.Name -notcontains $net) { docker network connect $net $ms | Out-Null }
 }
 
+$KarpenterImage = 'localhost/karpenter-kwok:v1.15.1'
+$ShimImage = 'localhost/k8s-sim:feat003'
+# Namespace Karpenter keeps its leases/events in (the real one per cloud; AKS runs NAP, kube-system here).
+$KarpenterNs = @{ eks = 'kube-system'; aks = 'kube-system'; gke = 'karpenter-system' }
+
+function Get-ContainerIp([string]$name, [string]$network) {
+    $nets = docker inspect $name --format '{{json .NetworkSettings.Networks}}' | ConvertFrom-Json
+    $nets.$network.IPAddress
+}
+
+function Write-KarpenterKubeconfig([string]$c, [string]$state) {
+    # The apiserver is reached by its container name on the cluster network; the serving cert covers `localhost`.
+    $token = (Get-Content (Join-Path $state 'token') -Raw).Trim()
+    $caData = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $state 'ca.crt')))
+    $kc = @"
+apiVersion: v1
+kind: Config
+clusters:
+- name: kwok-$c
+  cluster: {server: 'https://$(Get-Container $c 'kube-apiserver'):6443', tls-server-name: localhost, certificate-authority-data: $caData}
+users:
+- name: karpenter
+  user: {token: $token}
+contexts:
+- name: kwok-$c
+  context: {cluster: kwok-$c, user: karpenter}
+current-context: kwok-$c
+"@
+    $path = Join-Path $state 'kubeconfig-karpenter'
+    Set-Content -Path $path -Value $kc -Encoding utf8
+    $path
+}
+
+function Invoke-Karpenter([string]$c) {
+    if (-not (Test-Cluster $c)) { throw "kwok-$c is not up" }
+    $state = Get-State $c
+    $net = "kwok-kwok-$c"
+    $lab = if ($env:K8S_SEED_KARPENTER_LAB -eq '0') { @('--no-lab') } else { @() }
+    $bundleFile = Join-Path $state 'bundle\bundle.json'
+    if (-not (Test-Path $bundleFile)) { throw "no bundle for ${c}: run -Action seed first" }
+    $kdir = Join-Path $state 'karpenter'
+    New-Item -ItemType Directory -Force $kdir | Out-Null
+    Push-Location $Repo
+    try {
+        & $Python -m tools.synthetic_clouds.k8s_content.karpenter_types --bundle $bundleFile --out (Join-Path $kdir 'instance_types.json')
+        if ($LASTEXITCODE -ne 0) { throw "instance types failed for $c" }
+    } finally { Pop-Location }
+    $kubeconfig = Write-KarpenterKubeconfig $c $state
+    Invoke-Seeder $c (@('--karpenter') + $lab)
+    $name = "karpenter-kwok-$c"
+    docker rm -f $name 2>$null | Out-Null
+    docker run -d --name $name --network $net --restart unless-stopped --memory 512m `
+        -v "${kubeconfig}:/etc/karpenter/kubeconfig:ro" -v "$(Join-Path $kdir 'instance_types.json'):/etc/karpenter/instance_types.json:ro" `
+        -e KUBECONFIG=/etc/karpenter/kubeconfig -e SYSTEM_NAMESPACE=$($KarpenterNs[$c]) -e DISABLE_LEADER_ELECTION=true `
+        -e INSTANCE_TYPES_FILE_PATH=/etc/karpenter/instance_types.json -e METRICS_PORT=8080 -e LOG_LEVEL=info $KarpenterImage | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "could not start $name" }
+    Write-Host "$name started on $net ($(Get-ContainerIp $name $net))"
+
+    # EKS and GKE: the metrics the CloudPilot service proxy asks for come from the k8s-sim shim, which also appends the
+    # lab pool's scrape of the real controller. AKS (managed NAP) has no Karpenter Service/Pod: nothing to point at.
+    $shimCloud = @{ eks = 'aws'; gke = 'gcp' }[$c]
+    if ($shimCloud) {
+        $shim = "karpenter-shim-$c"
+        docker rm -f $shim 2>$null | Out-Null
+        docker run -d --name $shim --network $net --restart unless-stopped --memory 128m --no-healthcheck -e K8S_SIM_KARPENTER_CLOUD=$shimCloud `
+            -e "KARPENTER_SCRAPE_URL=http://${name}:8080/metrics" $ShimImage `
+            python -m uvicorn k8s_sim.app:create_app --factory --host 0.0.0.0 --port 8080 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not start $shim" }
+        $ip = Get-ContainerIp $shim $net
+        $deadline = (Get-Date).AddSeconds(120)
+        do {
+            Start-Sleep 3
+            $phase = kubectl @(Get-Kubectl $c) get pods -n $KarpenterNs[$c] -l app.kubernetes.io/name=karpenter -o 'jsonpath={.items[0].status.phase}' 2>$null
+        } while ($phase -ne 'Running' -and (Get-Date) -lt $deadline)
+        Invoke-Seeder $c @('--karpenter-pod-ip', $ip)
+        Write-Host "$shim started on $net ($ip); karpenter pod points at it"
+    }
+}
+
+function Remove-Karpenter([string]$c) {
+    docker rm -f "karpenter-kwok-$c" "karpenter-shim-$c" 2>$null | Out-Null
+}
 function Get-UpdateRevision($sts) {
     $status = $sts.PSObject.Properties['status']
     if (-not $status -or -not $status.Value) { return $null }
     $rev = $status.Value.PSObject.Properties['updateRevision']
     if ($rev) { $rev.Value } else { $null }
+}
+
+function Get-KarpenterArgs([string]$c) {
+    # Karpenter runs for this cluster: every later seed/verify keeps writing (and counting) its objects.
+    if (docker ps --filter "name=^karpenter-kwok-$c$" --format '{{.Names}}') { @('--karpenter') } else { @() }
 }
 
 function Get-Kubectl([string]$c) { @('--kubeconfig', (Join-Path (Get-State $c) 'kubeconfig')) }
@@ -230,7 +325,7 @@ function Invoke-Seed([string]$c) {
     if (-not $settled) {
         # First seed: controllers must see a complete world, so kcm is stopped while owners and pods are written.
         docker stop $kcm | Out-Null
-        try { Invoke-Seeder $c @() } finally { docker start $kcm | Out-Null }
+        try { Invoke-Seeder $c (Get-KarpenterArgs $c) } finally { docker start $kcm | Out-Null }
         $deadline = (Get-Date).AddSeconds(120)
         do {
             Start-Sleep 3
@@ -239,7 +334,7 @@ function Invoke-Seed([string]$c) {
         } while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline)
         if ($pending.Count -gt 0) { throw "StatefulSet revision not computed for $c" }
     }
-    Invoke-Seeder $c @()          # settles the StatefulSet revision (or is the idempotent re-run)
+    Invoke-Seeder $c (Get-KarpenterArgs $c)          # settles the StatefulSet revision (or is the idempotent re-run)
     Set-NodeAliases $c
     Invoke-Tick $c
 }
@@ -254,19 +349,21 @@ function Invoke-Verify([string]$c) {
     $state = Get-State $c
     $tickFile = Join-Path $state 'tick.txt'
     $when = if (Test-Path $tickFile) { (Get-Content $tickFile -Raw).Trim() } else { '' }
+    # Karpenter seeded for this cluster: its kinds and the NodeClaim events are part of what is verified.
+    $withKarpenter = Get-KarpenterArgs $c
     Write-Host "== kwok-$c verify (usage at $when)"
     $ok = $true
     $deadline = (Get-Date).AddSeconds(150)
     # metrics-server scrapes every 15 s: retry until the usage of the last tick is served (quietly).
     while ($true) {
-        $out = try { Invoke-Seeder $c @('--verify', $when) 6>&1 *>&1 } catch { $_ }
+        $out = try { Invoke-Seeder $c (@('--verify', $when) + $withKarpenter) 6>&1 *>&1 } catch { $_ }
         $failed = $out | Where-Object { $_ -is [Management.Automation.ErrorRecord] }
         if (-not $failed) { $out | Write-Host; break }
         if ((Get-Date) -gt $deadline) { $out | Write-Host; $ok = $false; break }
         Start-Sleep 15
     }
     Write-Host "== idempotency (seed again: expect changes=0)"
-    Invoke-Seeder $c @()
+    Invoke-Seeder $c $withKarpenter
     Write-Host "== kubectl top pods -A (kwok-$c)"
     kubectl @(Get-Kubectl $c) top pods -A --containers
     Write-Host "== docker stats (5 samples)"
@@ -334,8 +431,11 @@ foreach ($c in Get-Names) {
         'tick' { Invoke-Tick $c }
         'verify' { Invoke-Verify $c }
         'gate' { Invoke-Gate $c }
+        'karpenter' { Invoke-Karpenter $c }
+        'karpenter-down' { Remove-Karpenter $c }
         'status' { docker ps -a --filter "name=kwok-kwok-$c-" --format '{{.Names}}\t{{.Status}}\t{{.Image}}' }
         'down' {
+            Remove-Karpenter $c
             & $Kwokctl delete cluster --name "kwok-$c"
             docker network rm "kwok-kwok-$c-nodes" 2>$null | Out-Null
             Remove-Item -Recurse -Force (Join-Path $StateRoot $c) -ErrorAction SilentlyContinue

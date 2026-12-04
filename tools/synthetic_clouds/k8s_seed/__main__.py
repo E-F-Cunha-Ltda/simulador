@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ca", type=Path, default=None)
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--prune", action="store_true")
+    p.add_argument("--karpenter", action="store_true", help="also seed the Karpenter objects (FEAT-003)")
+    p.add_argument("--no-lab", action="store_true", help="skip the kwok-lab NodePool (K8S_SEED_KARPENTER_LAB=0)")
+    p.add_argument("--karpenter-pod-ip", metavar="IP", help="point the karpenter add-on pod at IP (metrics shim)")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--tick", metavar="ISO")
     mode.add_argument("--verify", nargs="?", const="", metavar="ISO")
@@ -45,14 +48,19 @@ def main(argv: list[str] | None = None) -> int:
     client = KubeClient(args.server, token, str(args.ca) if args.ca else None)
 
     if args.verify is not None:
-        result = verify(client, bundle, _instant(args.verify) if args.verify else None)
+        result = verify(client, bundle, _instant(args.verify) if args.verify else None, karpenter=args.karpenter)
         print(json.dumps(result, indent=1, sort_keys=True))
         return 0 if result["ok"] else 1
+    if args.karpenter_pod_ip:
+        from tools.synthetic_clouds.k8s_seed.karpenter import set_karpenter_pod_ip
+
+        print(json.dumps({"mode": "karpenter-pod-ip", "pod": set_karpenter_pod_ip(client, bundle, args.karpenter_pod_ip)}))
+        return 0
     if args.tick:
         report = tick(client, bundle, _instant(args.tick), workers=args.workers)
         print(json.dumps({"mode": "tick", "at": args.tick, **report.as_dict()}, sort_keys=True))
         return 0
-    report = Seeder(client, bundle, workers=args.workers).run(prune=args.prune)
+    report = Seeder(client, bundle, workers=args.workers, karpenter=args.karpenter, lab=not args.no_lab).run(prune=args.prune)
     print(json.dumps({"mode": "seed", **report.as_dict()}, sort_keys=True))
     return 0
 

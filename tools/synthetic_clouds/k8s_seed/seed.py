@@ -80,8 +80,15 @@ def load_bundle(path: Path) -> dict[str, Any]:
     return bundle
 
 
-def crd_files(cloud: str, crd_dir: Path = CRDS) -> list[Path]:
-    return sorted((crd_dir / "common").glob("*.json")) + sorted((crd_dir / cloud).glob("*.json"))
+def crd_files(cloud: str, crd_dir: Path = CRDS, *, karpenter: bool = False, lab: bool = False) -> list[Path]:
+    """``common`` + the cloud's served CRDs; ``karpenter-runtime`` (NodeOverlay, CapacityBuffer: the controller
+    fails without them) when Karpenter runs; ``lab`` (KWOKNodeClass) for the ``kwok-lab`` pool."""
+    files = sorted((crd_dir / "common").glob("*.json")) + sorted((crd_dir / cloud).glob("*.json"))
+    if karpenter:
+        files += sorted((crd_dir / "karpenter-runtime").glob("*.json"))
+    if lab:
+        files += sorted((crd_dir / "lab").glob("*.json"))
+    return files
 
 
 def with_addons(bundle: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -95,7 +102,8 @@ def with_addons(bundle: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
 class Seeder:
     def __init__(self, client: KubeClient, bundle: dict[str, Any], *, workers: int = 16, crd_dir: Path = CRDS,
-                 fixtures_dir: Path = FIXTURES, crd_timeout: float = 60.0) -> None:
+                 fixtures_dir: Path = FIXTURES, crd_timeout: float = 60.0, karpenter: bool = False,
+                 lab: bool = True) -> None:
         self.client = client
         self.bundle = bundle
         self.cloud = bundle["cloud"]
@@ -104,6 +112,8 @@ class Seeder:
         self.crd_dir = crd_dir
         self.fixtures_dir = fixtures_dir
         self.crd_timeout = crd_timeout
+        self.karpenter = karpenter
+        self.lab = lab and karpenter
         self.report = Report()
         self.uids: dict[str, str] = {}  # bundle uid -> real uid
         self.desired: set[tuple[str, str, str]] = set()
@@ -148,7 +158,7 @@ class Seeder:
 
     # -- phases ----------------------------------------------------------------------------------
     def crds(self) -> None:
-        items = [Item("CustomResourceDefinition", json.loads(p.read_text(encoding="utf-8"))) for p in crd_files(self.cloud, self.crd_dir)]
+        items = [Item("CustomResourceDefinition", json.loads(p.read_text(encoding="utf-8"))) for p in crd_files(self.cloud, self.crd_dir, karpenter=self.karpenter, lab=self.lab)]
         self.apply(items)
         deadline = time.monotonic() + self.crd_timeout
         pending = {i.obj["metadata"]["name"] for i in items}
@@ -305,6 +315,30 @@ class Seeder:
                 out[n["name"]] = got["metadata"]["uid"]
         return out
 
+    def karpenter_phase(self) -> None:
+        """Fidelity NodeClass/NodePool/NodeClaim with status (+ ``kwok-lab``), the Service ``karpenter`` and the
+        Karpenter events. Runs after the pods: NodeClaims point at seeded Nodes, events at real uids."""
+        from tools.synthetic_clouds.k8s_seed import karpenter as k
+
+        c = self.content
+        cluster = c["identity"]["name"]
+        self.apply(k.nodeclass_item(self.cloud, nc, cluster) for nc in c["nodeclasses"])
+        pools = {np["name"]: np for np in c["nodepools"]}
+        for item, after in self.apply(k.nodepool_item(np) for np in c["nodepools"]):
+            self.uids[pools[item.key[2]]["uid"]] = after["metadata"]["uid"]
+        if self.lab:
+            self.apply(k.lab_items())
+        claims = {cl["name"]: cl for cl in c["nodeclaims"]}
+        built = (k.nodeclaim_item(self.bundle, cl, pools[cl["nodepool"]], self.uids[pools[cl["nodepool"]]["uid"]])
+                 for cl in claims.values())
+        for item, after in self.apply(built):
+            self.uids[claims[item.key[2]]["uid"]] = after["metadata"]["uid"]
+        service = k.service_object(self.cloud)
+        if service is not None:
+            self.apply([Item("Service", service)])
+        self.apply([Item("Event", m.event_object(ev, "karpenter.sh/v1", self.uids[ev["involved_uid"]], None))
+                    for ev in c["events"] if ev["involved_kind"] in DEFERRED_EVENT_KINDS and ev["involved_uid"] in self.uids])
+
     def prune(self) -> None:
         for kind in m.PRUNABLE:
             res = m.R[kind]
@@ -332,19 +366,27 @@ class Seeder:
         self.pods_phase(revisions)
         self.roll_statefulsets(revisions)
         self.policies()
+        if self.karpenter:
+            self.karpenter_phase()
         if prune:
             self.prune()
         return self.report
 
 
 # --- usage tick -------------------------------------------------------------------------------------
+def _container_spec(c: dict[str, Any]) -> Any:
+    from tools.synthetic_clouds.model.kubernetes import ContainerSpec
+
+    return ContainerSpec(**{k: v for k, v in c.items() if k != "ports"})  # ``ports``: add-on pod port only
+
+
 def _workload_spec(w: dict[str, Any]) -> Any:
-    from tools.synthetic_clouds.model.kubernetes import ContainerSpec, UtilizationProfile, WorkloadSpec
+    from tools.synthetic_clouds.model.kubernetes import UtilizationProfile, WorkloadSpec
 
     data = {k: v for k, v in w.items() if k != "addon"}
     data["labels"] = tuple(tuple(x) for x in w["labels"])
     data["pod_labels"] = tuple(tuple(x) for x in w["pod_labels"])
-    data["containers"] = tuple(ContainerSpec(**c) for c in w["containers"])
+    data["containers"] = tuple(_container_spec(c) for c in w["containers"])
     data["profile"] = UtilizationProfile(**w["profile"])
     return WorkloadSpec(**data)
 
@@ -352,7 +394,6 @@ def _workload_spec(w: dict[str, Any]) -> Any:
 def expected_usage(bundle: dict[str, Any], at: datetime) -> dict[tuple[str, str], dict[str, tuple[int, int]]]:
     """``usage_at`` for every pod and container of the bundle (and the add-ons) at ``at``."""
     from tools.synthetic_clouds.generate.k8s_content import usage_at
-    from tools.synthetic_clouds.model.kubernetes import ContainerSpec
 
     full = with_addons(bundle)
     specs = {w["uid"]: _workload_spec(w) for w in full["workloads"]}
@@ -360,7 +401,7 @@ def expected_usage(bundle: dict[str, Any], at: datetime) -> dict[tuple[str, str]
     for pod in full["pods"]:
         w = specs[pod["workload_uid"]]
         out[(pod["namespace"], pod["name"])] = {
-            c["name"]: usage_at(w, ContainerSpec(**c), at, pod["uid"]) for c in pod["containers"]}
+            c["name"]: usage_at(w, _container_spec(c), at, pod["uid"]) for c in pod["containers"]}
     return out
 
 

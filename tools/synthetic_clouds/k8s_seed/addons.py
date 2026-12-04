@@ -75,6 +75,9 @@ def addon_objects(bundle: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         w_uid = _uid(cid, "addon", namespace, name)
         container = {"name": container_name, "image": image,
                      "cpu_request_m": cpu_r, "cpu_limit_m": cpu_l, "mem_request_mi": mem_r, "mem_limit_mi": mem_l}
+        if name == "karpenter":
+            # The Service `karpenter` names its target port `http-metrics` (captured, 8080): endpoints need the pod port.
+            container["ports"] = [{"name": "http-metrics", "containerPort": 8080, "protocol": "TCP"}]
         pod_labels = sorted([k, v] for k, v in labels.items() if k != "app.kubernetes.io/version")
         workloads.append({"uid": w_uid, "kind": "Deployment", "namespace": namespace, "name": name, "replicas": 1,
                           "labels": sorted([k, v] for k, v in labels.items()), "pod_labels": pod_labels,
