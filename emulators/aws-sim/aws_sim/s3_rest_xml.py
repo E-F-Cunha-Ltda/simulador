@@ -253,6 +253,11 @@ class S3Error:
         return f'<?xml version="1.0" encoding="UTF-8"?>\n<Error>{members}</Error>'
 
 
+def access_denied(message: str) -> S3Error:
+    """A request the store refuses (the read-only store answering a write)."""
+    return S3Error("AccessDenied", message, 403)
+
+
 def no_such_bucket(bucket: str) -> S3Error:
     """The bucket the estate does not have."""
     return S3Error("NoSuchBucket", f"The specified bucket does not exist: {bucket}", 404, bucket=bucket)

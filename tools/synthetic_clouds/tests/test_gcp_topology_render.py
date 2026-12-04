@@ -196,6 +196,31 @@ def test_topology_k8s_cluster_label_injected() -> None:
         assert label_map["goog-k8s-cluster-name"] == resource_names[line.resource_uuid]
 
 
+def test_gke_cluster_lines_carry_the_cluster_label_only_in_the_detailed_export() -> None:
+    """GKE cost allocation (docs.cloud.google.com/kubernetes-engine/docs/how-to/cost-allocations, read 2026-12-04):
+    the cluster name is in ``labels`` of the DETAILED export only. FEAT-006: CloudPilot's GKE cost path filters the
+    resource table on this label; without it the cost fell to the equal split of the account."""
+    estate = _estate()
+    names = GcpBigQueryTopologyRenderer().build_scripts(estate)[0]
+    gcp_lines = mod._gcp_lines(estate)
+    credits_by_line = mod._allocate_credits(estate, gcp_lines, names)
+    resource_names = mod._resource_name_by_uuid(estate)
+    clusters = mod.gke_cluster_uuids(estate)
+    sources = mod._value_sources(estate)
+    cluster_lines = [line for line in gcp_lines if line.resource_uuid in clusters and line.k8s_namespace is None]
+    assert cluster_lines, "no billing line of a gke_cluster resource"
+    for line in cluster_lines:
+        standard = mod._standard_values(line, estate, credits_by_line, resource_names, "us", sources)
+        assert mod.GKE_CLUSTER_LABEL not in {entry["key"] for entry in standard["labels"]}
+        detailed = mod.detailed_values(line, standard, resource_names, clusters)
+        keys = [entry["key"] for entry in detailed["labels"]]
+        assert keys.count(mod.GKE_CLUSTER_LABEL) == 1
+        assert {e["key"]: e["value"] for e in detailed["labels"]}[mod.GKE_CLUSTER_LABEL] == resource_names[line.resource_uuid]
+    other = next(line for line in gcp_lines if line.resource_uuid and line.resource_uuid not in clusters)
+    plain = mod._standard_values(other, estate, credits_by_line, resource_names, "us", sources)
+    assert mod.detailed_values(other, plain, resource_names, clusters)["labels"] == plain["labels"]
+
+
 def test_topology_c17_adjustment_later_export_time() -> None:
     """AC-P3-5: C17 adjustment row has cost_type=adjustment and a later export_time."""
     estate = _estate()

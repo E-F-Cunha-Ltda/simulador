@@ -33,10 +33,12 @@ and the spec says so.
 **The endpoint is derived, and the derivation is the point.** The reference describes
 ``endpoint`` as "The IP address of this cluster's master endpoint"; the estate models no
 IP address, and a fabricated one would be a number the estate never asserted. So the
-simulator publishes the HTTPS URL the reference itself shows the endpoint being used
-at (``https://username:password@endpoint/``), with the host name derived from the
+simulator publishes a HOST name in the place of the address (no scheme: the reference
+shows the endpoint being used at ``https://username:password@endpoint/``, so the client
+adds the scheme, and CloudPilot dials ``f"https://{endpoint}"``), derived from the
 resource's own uuid: the value is then stable across calls, unique per cluster, and
-names the cluster it belongs to. The divergence from the published "IP address"
+names the cluster it belongs to. Until 2026-12-04 the value carried ``https://`` and
+every GKE read of the consumer failed (measured by the FEAT-006 contract). The divergence from the published "IP address"
 wording is declared in the spec (``container-clusters.md`` sec. 5).
 
 **The CA certificate is a real certificate, and it is deterministic.** Ed25519 is used
@@ -90,13 +92,13 @@ CA_ORGANIZATION = "synthetic-clouds"
 
 
 def _endpoint(resource: Resource) -> str:
-    """The cluster's master endpoint: an HTTPS URL derived from the resource's uuid.
+    """The cluster's master endpoint: a host name (no scheme) derived from the resource's uuid.
 
     Derived, not read: the estate carries no address for the cluster. The uuid makes
     the value unique per cluster and stable across calls, and the host is the one the
     Kubernetes Engine API is served under.
     """
-    return f"https://{resource.identity.uuid}.{ENDPOINT_HOST}"
+    return f"{resource.identity.uuid}.{ENDPOINT_HOST}"
 
 
 @lru_cache(maxsize=512)

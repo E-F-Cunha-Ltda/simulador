@@ -57,6 +57,8 @@ from pathlib import Path
 #: documented default, and the FOCUS reader — the one caller that paginates — sends no
 #: ``MaxKeys`` at all, so it must get S3's page size rather than the emulator's.
 DEFAULT_MAX_KEYS = 1000
+#: Suffix of an object being written by `write` (renamed over the key when complete; never listed).
+_PARTIAL_SUFFIX = ".partial-put"
 MAX_KEYS_CEILING = 1000
 
 #: A FOCUS execution directory, e.g. ``20260201T000000Z-80f388ff``. Both halves are
@@ -254,6 +256,21 @@ class S3Store:
         body = path.read_bytes()
         return ObjectBody(summary=self._summarise(key, path), body=body)
 
+    def write(self, key: str, body: bytes) -> ObjectSummary | None:
+        """Store ``body`` under ``key`` (``PutObject``); ``None`` when the key is not a valid object key.
+
+        The same key rules as :meth:`read` (no traversal, no absolute key). The file is written next to its final
+        name and renamed over it, so a reader never sees half an object.
+        """
+        path = self._path_for(key)
+        if path is None:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(path.name + _PARTIAL_SUFFIX)
+        partial.write_bytes(body)
+        partial.replace(path)
+        return self._summarise(key, path)
+
     # ── internals ────────────────────────────────────────────────────────────
 
     def _entries(self) -> tuple[tuple[str, Path], ...]:
@@ -267,7 +284,7 @@ class S3Store:
             return ()
         entries: list[tuple[str, Path]] = []
         for path in self._root.rglob("*"):
-            if not path.is_file():
+            if not path.is_file() or path.name.endswith(_PARTIAL_SUFFIX):
                 continue
             # A symlink out of the tree is not an object of this bucket, and following one
             # would serve a file the volume was never given.

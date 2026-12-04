@@ -273,7 +273,7 @@ def pv_object(cloud: str, pvc: dict[str, Any], identity: dict[str, Any], zone: s
         handle = f"{identity['node_resource_group']}/disks/{name}"
     else:
         handle = f"projects/{identity['scope_id']}/zones/{zone}/disks/{name}"
-    return _obj("PersistentVolume", _meta(name), spec={
+    return _obj("PersistentVolume", _meta(name, annotations=BOUND_BY_CONTROLLER), spec={
         "capacity": {"storage": f"{pvc['request_gi']}Gi"}, "accessModes": ["ReadWriteOnce"],
         "persistentVolumeReclaimPolicy": "Delete", "storageClassName": pvc["storage_class"],
         "claimRef": {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "namespace": pvc["namespace"], "name": pvc["name"]},
@@ -281,12 +281,20 @@ def pv_object(cloud: str, pvc: dict[str, Any], identity: dict[str, Any], zone: s
     })
 
 
+#: What the PV binder writes on a bound claim and volume (kubernetes.io/docs/reference/labels-annotations-taints/,
+#: `pv.kubernetes.io/bind-completed` and `pv.kubernetes.io/bound-by-controller`, read 2026-12-04). The binder is
+#: outside the D3 controller allowlist, so the seeder writes them: without `bind-completed` the scheduler treats the
+#: claim as unbound, and a StatefulSet pod RECREATED by a rollout never schedules (measured by the FEAT-006 contract).
+BOUND_BY_CONTROLLER = {"pv.kubernetes.io/bound-by-controller": "yes"}
+PVC_BOUND_ANNOTATIONS = {"pv.kubernetes.io/bind-completed": "yes", **BOUND_BY_CONTROLLER}
+
+
 def pv_status(pvc: dict[str, Any]) -> dict[str, Any]:
     return _obj("PersistentVolume", _meta(pvc["volume_name"]), status={"phase": "Bound"})
 
 
 def pvc_object(pvc: dict[str, Any], labels: dict[str, str]) -> dict[str, Any]:
-    return _obj("PersistentVolumeClaim", _meta(pvc["name"], pvc["namespace"], labels or None), spec={
+    return _obj("PersistentVolumeClaim", _meta(pvc["name"], pvc["namespace"], labels or None, PVC_BOUND_ANNOTATIONS), spec={
         "accessModes": ["ReadWriteOnce"], "storageClassName": pvc["storage_class"], "volumeName": pvc["volume_name"],
         "resources": {"requests": {"storage": f"{pvc['request_gi']}Gi"}},
     })

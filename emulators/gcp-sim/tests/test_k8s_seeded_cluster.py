@@ -95,7 +95,7 @@ def test_ca_is_the_front_ca_and_the_endpoint_stays_the_derived_host(seeded) -> N
     client, resource, project = seeded
     document = _get(client, resource, project)
     assert base64.b64decode(document["masterAuth"]["clusterCaCertificate"]).decode() == CA_PEM
-    assert document["endpoint"] == f"https://{resource.identity.uuid}.container.googleapis.com"
+    assert document["endpoint"] == f"{resource.identity.uuid}.container.googleapis.com"
 
 
 def test_list_serves_the_same_seeded_row(seeded) -> None:

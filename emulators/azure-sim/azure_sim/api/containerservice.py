@@ -65,6 +65,7 @@ from azure_sim.api.common import (
 from azure_sim.projections import arm
 from azure_sim.projections.containerservice import project_managed_clusters
 from azure_sim.projections.scope import resource_group_in_scope
+from azure_sim.projections.scope import resources as scope_resources
 
 router = APIRouter()
 
@@ -201,6 +202,52 @@ async def list_cluster_user_credential(request: Request, scope: str, cluster_nam
         message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
         f"resource group was not found or has no kubeconfig served.",
     )
+
+
+RESOURCE_GROUP_TYPE = "Microsoft.Resources/resourceGroups"
+
+
+@router.get("/subscriptions/{subscription_id}/resourcegroups")
+@router.get("/subscriptions/{subscription_id}/resourceGroups")
+async def subscription_resource_groups(request: Request, subscription_id: str) -> dict[str, Any]:
+    """Resource Groups - List (``GET /subscriptions/{subscriptionId}/resourcegroups``).
+
+    Page consulted 2026-12-04: https://learn.microsoft.com/en-us/rest/api/resources/resource-groups/list
+    (``ResourceGroupListResult`` ``{value:[ResourceGroup]}``; ``ResourceGroup`` id/name/type/location/properties
+    with ``properties.provisioningState``). The SDK spells the segment lower-case (``resourcegroups``).
+
+    CloudPilot's AKS provider ``test_connection`` (``providers/azure.py``) reads the first group of this list to
+    prove the credential and the subscription; without the route it failed with ``(NotFound) Not Found``
+    (measured by the FEAT-006 contract, 2026-12-04).
+
+    The groups are the estate's own: a resource's group is its ``parent_scope_id`` (``arm.provider_path``), and
+    a group belongs to the subscription the same scope mints. ``location`` is the region of the group's first
+    resource by name: the estate models no location of its own for a resource group, and ARM requires the
+    member; the value is a projection of where the group's resources are, not a new fact. ``managedBy`` and
+    ``tags`` are not published (not modelled).
+    """
+    require_api_version(request, _RESOURCES_VERSIONS)
+    estate = get_estate(request)
+    groups: dict[str, tuple[str, str]] = {}  # group -> (subscription guid, location)
+    for resource in sorted(scope_resources(estate), key=lambda r: r.resource_name):
+        group = resource.parent_scope_id
+        if not group or group in groups:
+            continue
+        guid = arm.subscription_id(estate, group)
+        if subscription_id.casefold() not in (guid.casefold(), group.casefold()):
+            continue
+        groups[group] = (guid, resource.region_id)
+    rows = [
+        {
+            "id": f"/subscriptions/{guid}/resourceGroups/{group}",
+            "name": group,
+            "type": RESOURCE_GROUP_TYPE,
+            "location": location,
+            "properties": {"provisioningState": arm.PROVISIONING_SUCCEEDED},
+        }
+        for group, (guid, location) in sorted(groups.items())
+    ]
+    return value_page(request, rows)
 
 
 @router.get("/subscriptions/{subscription_id}/resources")

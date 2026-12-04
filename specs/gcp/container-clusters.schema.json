@@ -57,7 +57,7 @@
     "Esta superficie DEIXOU de ser uma resposta sem artefato. A documentacao sustenta a forma E o TIPO de cada membro servido, e o renderer produz a resposta que a rota devolve, com um teste golden que confronta o artefato com esta spec arquivo a arquivo. O que a doc NAO publica -- e o que fica em 'unverified' -- sao os membros que o estate nao modela.",
     "O envelope e da API: ListClustersResponse publica exatamente dois membros, 'clusters' e 'missingZones'. O simulador publica esses dois e nenhum terceiro.",
     "A API publica 87 membros em Cluster; a rota serve cinco deles (name, selfLink, endpoint, location, masterAuth.clusterCaCertificate). Cada um dos cinco esta declarado como coluna, com o tipo que a pagina publica; os 82 restantes estao declarados, um a um, como nao comprovados -- seja por nome de membro (quando o estate nao o modela) seja dentro do topico que enumera os demais.",
-    "'endpoint' DIVERGE da redacao publicada de proposito e a divergencia esta declarada: a referencia diz 'Output only. The IP address of this cluster's master endpoint', e o estate nao carrega endereco de cluster. O simulador publica a URL HTTPS que a propria referencia mostra o endpoint sendo usado ('https://username:password@endpoint/'), com o host derivado do uuid do recurso, para que o valor seja estavel entre chamadas e unico por cluster.",
+    "'endpoint' DIVERGE da redacao publicada de proposito e a divergencia esta declarada: a referencia diz 'Output only. The IP address of this cluster's master endpoint', e o estate nao carrega endereco de cluster. O simulador publica um HOST (sem esquema; o cliente disca https://<endpoint>/, como a propria referencia mostra o endpoint sendo usado ('https://username:password@endpoint/'), com o host derivado do uuid do recurso, para que o valor seja estavel entre chamadas e unico por cluster.",
     "'selfLink' DIVERGE da redacao publicada tambem de proposito, e a divergencia esta declarada: a referencia diz 'Output only. Server-defined URL for the resource', e o simulador publica o NOME canonico do recurso ('projects/<projeto>/locations/<localizacao>/clusters/<nome>'), que e a forma que o path template do proprio metodo publica. O estate carrega cada segmento desse nome (o projeto que possui o cluster, a regiao em que ele esta e o proprio nome), entao o nome e PUBLISHED -- mas ele nao e uma URL, e a divergencia fica escrita.",
     "O metodo e servido na forma REGIONAL (projects.locations.clusters.list). As variantes zonal (projects.zones.clusters.list) e agregada (projects.aggregated.clusters.list) da mesma listagem existem na mesma versao da API e NAO sao servidas.",
     "O emulador serve o plano de controle da API, nao o do cluster: o endpoint publicado nomeia o endpoint master do cluster e nao ha API server do Kubernetes atras dele."
@@ -117,7 +117,7 @@
           "unit": null,
           "source_url": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters",
           "status": "verified",
-          "description": "Output only. The IP address of this cluster's master endpoint. The endpoint can be accessed from the internet at https://username:password@endpoint/. O simulador publica a URL HTTPS dessa forma (host derivado do uuid do recurso), nao um endereco IP: o estate nao carrega endereco de cluster. Divergencia declarada."
+          "description": "Output only. The IP address of this cluster's master endpoint. The endpoint can be accessed from the internet at https://username:password@endpoint/. O simulador publica um host sem esquema (derivado do uuid do recurso; o cliente acrescenta https://, pagina consultada em 2026-12-04), nao um endereco IP: o estate nao carrega endereco de cluster. Divergencia declarada."
         },
         {
           "name": "location",
@@ -258,7 +258,7 @@
     },
     {
       "item": "the endpoint as an IP address (the published wording of the member)",
-      "reason": "The field table publishes the endpoint as 'Output only. The IP address of this cluster's master endpoint', and the estate carries no address for a cluster. The simulator publishes an HTTPS URL derived from the resource's uuid instead -- the form the same paragraph shows the endpoint being used at ('https://username:password@endpoint/'). The divergence is declared, not silent: it is in the column's own description, in the notes and in the .md spec. A consumer that needs an IP must know the simulator does not publish one.",
+      "reason": "The field table publishes the endpoint as 'Output only. The IP address of this cluster's master endpoint', and the estate carries no address for a cluster. The simulator publishes a host name (no scheme) derived from the resource's uuid instead (page consulted 2026-12-04; the client dials https://<endpoint>/, the form the page shows) -- the form the same paragraph shows the endpoint being used at ('https://username:password@endpoint/'). The divergence is declared, not silent: it is in the column's own description, in the notes and in the .md spec. A consumer that needs an IP must know the simulator does not publish one.",
       "status": "unverified"
     },
     {

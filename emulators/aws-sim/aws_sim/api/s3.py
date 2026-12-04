@@ -153,6 +153,28 @@ async def bucket_request(request: Request, bucket: str) -> Response:
     )
 
 
+@router.put("/{bucket}/{key:path}")
+async def put_object(request: Request, bucket: str, key: str) -> Response:
+    """``PutObject`` into the store's bucket, ONLY when ``AWS_SIM_S3_WRITABLE=1`` (FEAT-006).
+
+    Why: in HML the CloudPilot AWS account points ``cur_config.endpoint_url`` at aws-sim, and ``AWSClient`` applies
+    it to every service, so the CUR the ingestion reads must be in THIS store; the daily delivery
+    (``tools.synthetic_clouds.deliver``, unsigned path-style PUT) publishes it here. Unset, the store stays the
+    read-only view of the rendered tree the module docstring describes (the route answers ``AccessDenied``).
+    Only the configured bucket is writable; any other bucket is ``NoSuchBucket``.
+    """
+    settings = request.app.state.settings
+    store = _store(request)
+    if not settings.s3_writable:
+        return _error(wire.access_denied("This simulator's S3 store is read-only (AWS_SIM_S3_WRITABLE unset)."))
+    if not store.lists(bucket):
+        return _error(wire.no_such_bucket(bucket))
+    summary = store.write(key, await request.body())
+    if summary is None:
+        return _error(wire.invalid_request(f"Invalid object key: {key!r}"))
+    return Response(status_code=200, headers={"ETag": wire.etag_of(summary.etag)})
+
+
 @router.get("/{bucket}/{key:path}")
 async def get_object(request: Request, bucket: str, key: str) -> Response:
     """``GetObject`` — the artefact's bytes, or ``NoSuchKey``.

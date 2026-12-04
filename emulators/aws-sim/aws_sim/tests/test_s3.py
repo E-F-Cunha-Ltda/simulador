@@ -486,3 +486,40 @@ class TestDeterminism:
         estate = _app(None).state.estate
         assert projection.names(estate) == projection.names(_app(None).state.estate)
         assert scope.PROVIDER == "aws"
+
+
+# ── PutObject (FEAT-006: the daily delivery publishes the CUR into this store in HML) ──────────────────────────
+
+
+def _writable_app(store_root: Path, writable: bool) -> Any:
+    from aws_sim.api.app import create_app
+    from aws_sim.config import load_settings
+
+    env = {"AWS_SIM_BUCKET": _BUCKET, "AWS_SIM_S3_STORE_DIR": str(store_root)}
+    if writable:
+        env["AWS_SIM_S3_WRITABLE"] = "1"
+    return create_app(load_settings(env={}, SEED="42", PROFILE="small", CURRENCY="USD", **env))
+
+
+def test_put_object_is_refused_unless_the_store_is_writable(tmp_path: Path) -> None:
+    with TestClient(_writable_app(tmp_path, writable=False)) as client:
+        answer = client.put(f"/{_BUCKET}/cur-legacy/x.csv.gz", content=b"abc")
+    assert answer.status_code == 403 and b"AccessDenied" in answer.content
+    assert not any(tmp_path.rglob("*.gz"))
+
+
+def test_put_object_writes_the_key_and_get_reads_it_back(tmp_path: Path) -> None:
+    key = "cur-legacy/synthetic-cur-legacy-daily/20260201-20260301/abc/synthetic-cur-legacy-daily-00001.csv.gz"
+    with TestClient(_writable_app(tmp_path, writable=True)) as client:
+        put = client.put(f"/{_BUCKET}/{key}", content=b"cur-bytes", headers={"Content-Type": "application/gzip"})
+        got = client.get(f"/{_BUCKET}/{key}")
+        listed = client.get(f"/{_BUCKET}", params={"list-type": "2", "prefix": "cur-legacy/"})
+        other = client.put("/another-bucket/k", content=b"x")
+        traversal = client.put(f"/{_BUCKET}/a/../../escape", content=b"x")
+    assert put.status_code == 200 and put.headers["ETag"]
+    assert got.status_code == 200 and got.content == b"cur-bytes"
+    assert key in listed.text and ".partial-put" not in listed.text
+    assert other.status_code == 404
+    assert traversal.status_code != 200  # the client normalises `..` away (405) or the store refuses it (400)
+    assert (tmp_path / key).read_bytes() == b"cur-bytes"
+    assert not (tmp_path.parent / "escape").exists()

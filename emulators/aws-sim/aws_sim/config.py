@@ -43,6 +43,8 @@ class Settings:
     # rest of this slice gives for a service with nothing to project.
     s3_store_dir: str = ""
     s3_bucket: str = ""
+    # FEAT-006: PutObject into the store (the daily delivery publishes the CUR here in HML). Unset = read-only.
+    s3_writable: bool = False
     # FEAT-004: the Kubernetes cluster seeded into kwok (see ``aws_sim.k8s_bundle``). All unset = inert.
     k8s_bundle: str = ""
     k8s_front_ca_file: str = ""
@@ -114,6 +116,7 @@ def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> 
         # misconfiguration. An unreadable or missing tree simply contributes no bucket.
         s3_store_dir=base.get("AWS_SIM_S3_STORE_DIR", "").strip(),
         s3_bucket=base.get("AWS_SIM_BUCKET", "").strip(),
+        s3_writable=base.get("AWS_SIM_S3_WRITABLE", "").strip() == "1",
         k8s_bundle=_existing_file(base, "AWS_SIM_K8S_BUNDLE"),
         k8s_front_ca_file=_existing_file(base, "AWS_SIM_K8S_FRONT_CA_FILE"),
         k8s_apiserver_url=base.get("AWS_SIM_K8S_APISERVER_URL", "").strip(),
