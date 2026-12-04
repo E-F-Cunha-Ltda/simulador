@@ -133,7 +133,10 @@ def run(read_set: str, *, credential: str, max_part_bytes: int, metrics_target: 
             input=program.encode("utf-8"), capture_output=True, env=env, timeout=PROGRAM_TIMEOUT_SECONDS, check=False,
         )
         # Bytes both ways: the program is UTF-8 (the document has non-ASCII comments) whatever the host code page is.
-        return done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace"), done.returncode
+        # The real node is Linux: a Windows host's child Python writes CRLF, which the node never reports.
+        stdout = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+        stderr = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+        return stdout, stderr, done.returncode
     except subprocess.TimeoutExpired:
         return "", "the read program timed out\n", 124
     finally:
