@@ -636,6 +636,62 @@ encontrados no deploy, corrigidos e versionados:
 diária soma ≈1 MB no s3mock e ≈18 MB no BigQuery. Ingestão de um dia no banco de HML: AWS cur-legacy 2 970 linhas
 (3 dias), GCP 1 110, Azure 475. Os aliases de hostname real resolvem para `10.90.0.x` só na rede `cloudpilot-hml`;
 os containers da rede `cloudpilot` da vps-02 e o backend da produção na vps-01 resolvem os endereços públicos reais.
+## Cobertura Kubernetes dos três clusters (EKS, AKS, GKE) — kwokctl + KWOK + Karpenter KWOK (2026-12-04)
+
+Um cluster Kubernetes **real** (kube-apiserver, etcd, kube-controller-manager, kube-scheduler, KWOK, metrics-server) por
+nuvem, semeado a partir do estate, para o código real do CloudPilot (`k8s_finops`) ler. Documento completo (arquitetura,
+D1/D2/D3, limites, deploy da vps-02, **não executado**): `docs/k8s-kwok-clusters.md`. Matriz aba × nuvem medida e os 15
+achados A13 do CloudPilot: `docs/regression/k8s-cobertura-abas.md`. Métricas do Karpenter: `docs/k8s-sim-karpenter-metrics.md`.
+
+```powershell
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action up|seed|karpenter|verify|tick|gate|status|karpenter-down|down -Cloud eks|aks|gke|all
+# sempre -At 2026-02-10T12:00:00Z no seed/tick (sem -At o tick usa o relógio de parede e o tick.txt muda)
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.k8s_content --cloud aws|azure|gcp --as-of 2026-02-10T12:00:00Z --out <dir>
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.k8s_seed ...        # idempotente: segunda execução, changes=0
+# contrato contra o CloudPilot real (somente leitura; interpretador do CloudPilot; clusters up/seed/karpenter antes):
+$env:K8S_CONTRACT='1'; $env:PYTHONDONTWRITEBYTECODE='1'
+D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\contract_cloudpilot -p no:cacheprovider -q   # 71 passed, 170 s
+```
+
+Fatos medidos que valem para quem mexer aqui:
+
+* **A medição de partida mudou.** `--ready` e `--matrix` reportam **60** superfícies (a lista de 49 acima é anterior),
+  `--destinations` 60 (11 publicadas, 5 sob demanda, 44 rotas ao vivo, 0 lacunas), `--scores` 100,00 % (415/415 contadas),
+  ruff 4 erros nomeados, mypy 9. `baseline.json` do task guarda os números. O contrato novo mora em
+  `specs/k8s-cluster/*.contract.json`, **fora** do glob `specs/*/*.schema.json`, para não virar superfície de export.
+* **Suíte do gerador medida em 2026-12-04** (fim do trabalho, branch `feat/k8s-kwok-coverage`): **1875 passed, 4 failed,
+  20 skipped** (1899 coletados), 818 s; no início do trabalho, 1568 passed com as mesmas 4 falhas.
+  **As 4 falhas** (`test_cloudpilot_contract_cost_aws.py` 2, `test_cloudpilot_reads.py` 2) são deriva do pino do
+  repositório CloudPilot, que avançou: não vêm deste trabalho.
+* **`mypy -p tools.synthetic_clouds` rodado de um worktree checa o checkout pai** (caminhos absolutos do venv): em módulo
+  novo use `mypy -m <módulo> --config-file tools\synthetic_clouds\pyproject.toml`; a forma `-p` oficial vale no checkout principal.
+* **Estado e chaves.** `deploy/k8s-kwok/.state/` (tokens, kubeconfigs, bundles) é git-ignorado e está em todo
+  `.dockerignore`; testes reprovam se chegar a uma imagem. A PKI de HML dos clusters é gerada por
+  `deploy/vps02/scripts/gen_k8s_pki.py` (via `gen-tls.ps1`) em `%LOCALAPPDATA%\simulador-vps02\k8s`; `ca.key` nunca sobe.
+* **O front troca o bearer por um token estático.** Local: `sim-seed` (`system:masters`); vps-02: `cloudpilot` com o
+  ClusterRole `cloudpilot-hml` (leitura `*/*`, patch/update só em deployments, statefulsets, `/scale`, cronjobs e grupos Karpenter).
+  Um `403` numa ação governada em HML é um verbo que falta nesse ClusterRole.
+* **kcm com allowlist (D3) e apiserver sem `TaintNodesByCondition`.** Sem a allowlist o HPA muda réplicas e o `podgc`/GC
+  apagam pods semeados; sem a flag nenhum nó novo (nem os do Karpenter) tira o taint `not-ready`. Gate de 15 min passou nas três nuvens.
+* **StatefulSet:** o seeder escreve `OnDelete` até os pods terem `updateRevision` e só então `RollingUpdate`
+  (o controller apagava o pod semeado). O CronJob cria um Job real por dia (0 2 * * * UTC): as contagens de Job/Pod derivam após 3 dias.
+* **`metrics.k8s.io`:** o KWOK serve `/metrics/nodes/<n>/metrics/resource` com a regra `sim-usage-from-annotation`; o
+  metrics-server usa `Hostname` e cada nó é alias (docker) ou `AddHost` (podman) do controller KWOK. Bate com `usage_at(t)` do bundle.
+* **Karpenter:** EKS e GKE têm Service/Pod `karpenter` cujo `podIP` é o do shim (`k8s-sim`, `/karpenter/<aws|gcp>/metrics`);
+  AKS **nunca** tem (NAP gerenciado). NodePool/NodeClaim/NodeClass fiéis ficam intactos (o KWOK só trata `KWOKNodeClass`);
+  `kwok-lab` é o pool vivo. Séries `price_estimate`/`interruption_*` do EKS são sintéticas e marcadas `(synthetic: simulador)`.
+* **Testes novos** (medido 2026-12-04): contrato `tests/contract_cloudpilot` 71; vps02 (units, K8s, chaves, apiserver) 280;
+  `k8s-sim` 201 passed/1 skipped (venv próprio, fora do repositório); aws-sim, azure-sim e gcp-sim têm testes novos e a mesma
+  lista de falhas de ambiente que o HEAD anterior (47, 3 e 12-13). Rode cada emulador no próprio venv.
+* **GCP/BigQuery:** o `gcp-sim` serve `/bigquery/**` na frente do `bqemulator` quando `GCP_SIM_BIGQUERY_UPSTREAM` está
+  definido, só para o alias de `UNNEST(labels) AS labels` (acima, em "Onde o simulador roda"). **HML:** a lista de fatos
+  implantados continua sendo a de 2026-12-03; as units Kubernetes (`k8s-*`, `sim-k8s-*`) estão **prontas e não implantadas**
+  (`deploy/vps02/README.md`, seção "Kubernetes simulators"): o deploy exige autorização do usuário.
+* **Escopo que fecha e o que não fecha.** Cada aba tem célula OK/LIMITE/ACHADO nas três nuvens. Não fecham, e estão
+  asseridos: `providerID kwok://` e capacidade aproximada dos nós do `kwok-lab`; nomes sintéticos de série; NAP do AKS
+  inobservável; preço do nó só no EKS (e sem `capacitystatus`, sem página oficial); storage/network 0 no modo nativo;
+  escritas só no EKS; modo Prometheus recusado pelo anti-SSRF do produto na HML; sem logs/exec.
+
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo
