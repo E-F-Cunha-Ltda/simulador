@@ -132,3 +132,51 @@ caminho de *actuals* de orçamento que não lê `focus_cost_records` de GCP/Azur
 
 `hml-backend`, `hml-worker`, `hml-beat`, `hml-frontend`, `sim-*` e `k8s-*`: **healthy/active**;
 MemAvailable **12 088 MiB** (piso 6 GiB respeitado); nenhum `oom_kill`.
+
+## 10. CloudPilot: PR, deploy de produção e o merge que NÃO foi feito
+
+- **PR** `efcunha/cloudpilot#517`, branch `fix/cost-window-half-open` rebaseada sobre `origin/main`
+  `2c2e4258` (`b1ca7d6e` janela + `524bdcfe` Azure). Testes afetados depois do rebase:
+  `tests/unit/test_cost_window_last_day.py` + `tests/services/test_azure_focus_ingestion.py` = **65 passed**.
+- **Deploy de produção** (`deploy-vps.ps1 -Action all -SkipCip`, tag `524bdcfe`): `DEPLOY_OK`, `smoke OK`,
+  `/health` **200** (`database`/`redis`/`infisical_kms` ok), `stackctl healthcheck` = **HEALTHY**
+  (ok=27 warn=0 fail=0). Backend e frontend na tag `524bdcfe`; dentro do backend em produção,
+  `end_excl` aparece 10x e o ramo `properties.nextLink` esta presente; `import app.main` ok.
+  O `-SkipCip` foi necessario porque o repositorio CIP tem `.audit/audit.jsonl` modificado (nao e desta
+  tarefa; o script recusaria a build do CIP por arvore suja). A primeira tentativa falhou antes do push
+  porque `packages/ui/node_modules`/`dist` nao existiam no worktree; foram construidos (`npm ci && npm run build`)
+  e a segunda tentativa foi adiante.
+- **Gate de producao: FAIL — e o merge NAO foi feito.** `api-data` 27/38, `nav-hml` 5/8. **A causa nao e o
+  deploy:** a producao nao tem dado de custo nenhum. O workspace `CloudPilot` (o default do login, que e o
+  que o gate usa) tem **0 contas**; o `[SYNTH] Synthetic Workspace synthetic-local` tem 3 contas
+  (aws/gcp/azure) e o `__multicloud_test__` tem 6, mas **nenhuma das duas responde custo** para a janela
+  (`no_cur_data` em aws, gcp e azure), e o proprio gate reporta
+  `active_source=unavailable ... 'CUR habilitado mas nenhum dado ingerido ainda'`. As 11 falhas do
+  api-data sao todas de estado vazio (0 orcamentos, 0 regras, 0 linhas de custo, 0 drift) e as 3 do nav
+  sao as telas `/dashboard`, `/costs` e `/finops` em empty-state.
+- **Decisao do usuario (2026-12-05):** manter a producao em `524bdcfe` (saudavel, com as duas correcoes) e
+  **nao fazer o merge agora**; repetir o gate quando houver ingestao em producao. Sem rollback.
+
+## 11. Simulador: PRs e limpeza
+
+- **PR #10** (`feat/hml-data-pr`, 8 commits so de HML/dados, cherry-picks sobre `origin/main` `ac807a02`):
+  **mergeado** -> `origin/main` `89d21972`. Inclui `.agents/tasks/hml-data/final-report.md`.
+- **PR #11** (`feat/k8s-kwok-coverage`, 37 commits): aberto, **nao mergeado** (decisao do usuario: PR separado;
+  o merge nao foi pedido). Construido como merge de `feat/hml-data-alignment` sobre a `main` nova + os 4
+  commits de `fix/vps02-k8s-podman-quadlet`, com os dois conflitos reais resolvidos a mao
+  (`deploy/vps02/README.md` e `deploy/vps02/scripts/deploy.ps1`, ambos aditivos; e
+  `hml-worker.container`, onde ficam **as duas** mudancas: `--memory=4g`/gRPC do PR #10 e o
+  `Entrypoint/Exec` com todas as filas do K8s). `test_vps02_units` + `test_vps02_no_private_key_in_context` +
+  `test_vps02_k8s_units` = **280 passed** na branch; `deploy.ps1` parseia com 0 erros e mantem
+  `Invoke-SyncProd`, `Get-ProdCloudPilotTag` e `Invoke-K8s*`.
+- **SyncProd** (HML de volta a tag da producao, `524bdcfe`) rodado a partir do worktree do K8s, com
+  `-SimTag 387ede3d`: e a unica forma de a HML ficar na tag da producao **sem** perder as filas Celery do
+  worker (que so existem na branch do PR #11). Resultado: backend/worker/beat em
+  `cloudpilot-backend:524bdcfe`, frontend em `cloudpilot-frontend:524bdcfe-hml`, backup
+  `~/backups/hml-db-20261205-134938.sql.gz` (15 848 736 bytes), alembic `179_v179_plane_sync_plugin (head)`,
+  as quatro units `healthy` e o PID 1 do worker com
+  `-Q default,costs,security,drift,policies,celery,k8s_costs,k8s_verify,appsec`,
+  `--memory=4g` e o CA do gRPC. Log: `.agents/tasks/hml-data/syncprod.log`.
+- **Worktrees**: `feat/hml-data-pr` removido depois do merge; `.worktrees/deploy-k8s-vps02` mantido (PR #11
+  aberto, trabalho nao integrado); `.worktrees/fix-cost-window` do CloudPilot mantido (PR #517 aberto, nao
+  mergeado — a regra e nao apagar branch com trabalho nao integrado).
