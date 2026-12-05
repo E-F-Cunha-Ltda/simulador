@@ -297,6 +297,10 @@ switch ($Action) {
         Invoke-Vps02 "chmod 700 $($script:RemoteBase)/tls && chmod 600 $($script:RemoteBase)/tls/*.key && chmod 644 $($script:RemoteBase)/tls/*.crt"
         if (Test-Path (Join-Path $K8sDir 'eks\pki\ca.crt')) { Send-K8sSecrets }
         Invoke-Vps02 "podman run --rm --user 0 --entrypoint /app/.venv/bin/python -v $($script:RemoteBase)/tls:/tls:ro -v $($script:RemoteBase)/ca:/out -v $($script:RemoteBase)/bin:/opt/hml-bin:ro $($script:Registry)/cloudpilot-backend:$CpTag /opt/hml-bin/build_ca_bundle.py"
+        # Public certificates only. hml-worker/hml-beat run as uid 100 (setpriv), so the mounted /certs must be
+        # traversable: with 0700 the worker's requests/azure clients failed "Could not find a suitable TLS CA
+        # certificate bundle" (measured on vps-02, 2026-12-04).
+        Invoke-Vps02 "chmod 755 $($script:RemoteBase)/ca && chmod 644 $($script:RemoteBase)/ca/ca-bundle.pem"
     }
     'Units' {
         New-Stage
