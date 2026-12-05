@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
-    [string]$CpTag = 'a3ea27b0',
+    [string]$CpTag = 'f8ac5a1c',
     [string]$ApiUrl = 'http://localhost:8020',
     [switch]$Push
 )

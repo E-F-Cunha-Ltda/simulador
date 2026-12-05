@@ -23,6 +23,12 @@
     Infisical bin/infisical_bootstrap.py in a backend one-shot: instance bootstrap, machine identity,
               KMS project and key, round-trip check, INFISICAL_* into hml-app.env (backup kept);
               then restarts hml-backend/worker/beat. Idempotent; prints no value.
+    SyncProd  align HML to the CloudPilot tag production runs. Reads the tag from vps-01 (read-only `podman ps`,
+              nothing there is touched), builds the frontend from a clean temporary worktree of that commit with the
+              HML VITE_API_URL (tag <prod>-hml), loads backend + frontend into vps-02 over ssh, re-renders ONLY the
+              five CloudPilot units (hml-backend/worker/beat/migrate/frontend; simulator units and their tags stay),
+              takes the pre-migration backup, runs alembic upgrade head and restarts the app units. Idempotent:
+              already-aligned images are not rebuilt or re-sent. -ProdTag overrides the detected tag.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -31,11 +37,13 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'Status')][string]$Action,
     [string]$SimTag = '',
-    [string]$CpTag = 'a3ea27b0',
+    [string]$CpTag = 'f8ac5a1c',
+    [string]$ProdTag = '',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
+    [string]$Vps01Host = '86.48.21.112',
     [int]$MinAvailableMiB = 6144
 )
 . "$PSScriptRoot\_common.ps1"
@@ -86,6 +94,92 @@ function Start-Step([string[]]$Units) {
     }
 }
 
+function Get-ProdCloudPilotTag {
+    # READ-ONLY on vps-01: one `podman ps` listing images. Nothing is restarted, pulled or written there.
+    $lines = & ssh -n -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=30 "admin@$Vps01Host" "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman ps --format '{{.Names}} {{.Image}}'"
+    if ($LASTEXITCODE -ne 0) { throw "cannot read the production containers on vps-01 (exit $LASTEXITCODE)" }
+    $found = @{}
+    foreach ($name in 'backend', 'celery-worker', 'celery-beat', 'frontend') {
+        $m = @($lines | Where-Object { $_ -match "^$name ghcr\.io/efcunha/cloudpilot-(backend|frontend):([0-9a-f]{8})$" })
+        if ($m.Count -ne 1) { throw "production unit '$name' not found with an 8-hex ghcr.io/efcunha/cloudpilot-* tag on vps-01" }
+        $found[$name] = ($m[0] -split ':')[-1]
+    }
+    $tags = @($found.Values | Select-Object -Unique)
+    if ($tags.Count -ne 1) { throw "production runs mixed tags ($($found.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })); pass -ProdTag explicitly" }
+    $tags[0]
+}
+function Invoke-Vps02Capture([string]$Command) {
+    # Same transport as Invoke-Vps02, but returns the output lines instead of printing them.
+    $remote = "cd /tmp; sudo -n -u deploy env $($script:UserEnv) sh -c '$($Command -replace "'", "'\''")'"
+    $out = & ssh -n -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ServerAliveInterval=30 "admin@$($script:Vps02Host)" $remote
+    if ($LASTEXITCODE -ne 0) { throw "remote command failed (exit $LASTEXITCODE): $Command" }
+    @($out)
+}
+function Get-Vps02HmlImages {
+    Invoke-Vps02 "podman ps --format '{{.Names}} {{.Image}}' | grep -E '^hml-(backend|worker|beat|frontend) '"
+}
+function Invoke-SyncProd {
+    $tag = if ($ProdTag) { $ProdTag } else { Get-ProdCloudPilotTag }
+    if ($tag -notmatch '^[0-9a-f]{8}$') { throw "invalid tag '$tag'" }
+    Write-Host "==> production tag on vps-01: $tag"
+    Write-Host '==> HML before:'; Get-Vps02HmlImages
+    $current = @(Invoke-Vps02Capture "podman ps --format '{{.Names}} {{.Image}}' | grep -E '^hml-(backend|worker|beat|frontend) '")
+    $wanted = @("hml-backend ghcr.io/efcunha/cloudpilot-backend:$tag", "hml-worker ghcr.io/efcunha/cloudpilot-backend:$tag", "hml-beat ghcr.io/efcunha/cloudpilot-backend:$tag", "hml-frontend ghcr.io/efcunha/cloudpilot-frontend:$tag-hml")
+    if (-not @($wanted | Where-Object { $current -notcontains $_ }).Count) { Write-Host "HML already runs $tag; nothing to do (no backup, no restart)."; return }
+    $commit = (git -C $CloudPilotRepo rev-parse --verify "$tag^{commit}").Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $commit) { throw "commit $tag not found in $CloudPilotRepo" }
+    Assert-Memory
+    $backend = "$($script:Registry)/cloudpilot-backend:$tag"
+    $frontend = "$($script:Registry)/cloudpilot-frontend:$tag-hml"
+    # Backend: the production image itself. Use the local copy or pull it (needs `docker login ghcr.io` on this machine).
+    docker image inspect $backend *> $null
+    if ($LASTEXITCODE -ne 0) { Invoke-Checked "docker pull $backend" { docker pull $backend } }
+    # Frontend: HML build from a clean temporary worktree of the commit, never from the working checkout.
+    docker image inspect $frontend *> $null
+    if ($LASTEXITCODE -ne 0) {
+        $wt = Join-Path $CloudPilotRepo ".worktrees\hml-$tag"
+        if (Test-Path $wt) { throw "$wt already exists; remove it (git worktree remove --force) or inspect it first" }
+        Invoke-Checked "git worktree add $wt $tag --detach" { git -C $CloudPilotRepo worktree add $wt $commit --detach }
+        try {
+            # packages/ui/dist and node_modules are git-ignored inputs of the frontend Dockerfile: build them in the worktree.
+            Push-Location (Join-Path $wt 'packages\ui')
+            try {
+                Invoke-Checked 'npm ci (packages/ui)' { npm ci --no-audit --no-fund }
+                Invoke-Checked 'npm run build (packages/ui)' { npm run build }
+            } finally { Pop-Location }
+            & (Join-Path $PSScriptRoot 'build-frontend-hml.ps1') -CloudPilotRepo $wt -CpTag $tag
+        } finally {
+            git -C $CloudPilotRepo worktree remove --force $wt
+            # `worktree remove` can leave empty directories behind (node_modules); drop them only when no file is left.
+            if ((Test-Path $wt) -and -not (Get-ChildItem $wt -Recurse -Force -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $wt -Recurse -Force }
+            git -C $CloudPilotRepo worktree prune
+        }
+    } else { Write-Host "    frontend image already built: $frontend" }
+    Send-Image $backend
+    Send-Image $frontend
+    # Only the five CloudPilot units are re-rendered: simulator units keep the tag they run today.
+    $cpStage = Join-Path ([IO.Path]::GetTempPath()) "hml-sync-$tag"
+    if (Test-Path $cpStage) { Remove-Item $cpStage -Recurse -Force }
+    New-Item -ItemType Directory $cpStage | Out-Null
+    try {
+        foreach ($n in 'hml-backend', 'hml-worker', 'hml-beat', 'hml-migrate', 'hml-frontend') {
+            $text = [IO.File]::ReadAllText((Join-Path $script:Vps02Dir "quadlet\$n.container")).Replace('__CP_TAG__', $tag)
+            if ($text -match '__[A-Z_]+__') { throw "unresolved placeholder in ${n}: $($Matches[0])" }
+            [IO.File]::WriteAllText((Join-Path $cpStage "$n.container"), $text.Replace("`r`n", "`n"))
+        }
+        Send-Tree $cpStage $script:QuadletDir
+    } finally { Remove-Item $cpStage -Recurse -Force }
+    Invoke-Vps02 'systemctl --user daemon-reload'
+    Backup-HmlDatabase
+    Write-Host '==> stop the app units, run alembic upgrade head, start them again'
+    Invoke-Vps02 'systemctl --user stop hml-frontend.service hml-worker.service hml-beat.service hml-backend.service'
+    Invoke-Vps02 'systemctl --user restart hml-migrate.service'
+    Assert-Memory
+    Start-Step @('hml-backend', 'hml-worker', 'hml-beat', 'hml-frontend')
+    Write-Host '==> HML after:'; Get-Vps02HmlImages
+    Invoke-Vps02 'podman exec hml-backend /app/.venv/bin/alembic current; podman exec hml-backend /app/.venv/bin/alembic heads'
+    Write-Host "HML aligned to production tag $tag. Production was only read."
+}
 if ($Action -ne 'Plan') { Assert-HostKey }
 
 switch ($Action) {
@@ -152,6 +246,7 @@ switch ($Action) {
         Write-Host '==> restart the app units so they read the INFISICAL_* values'
         Invoke-Vps02 'systemctl --user restart hml-backend.service hml-worker.service hml-beat.service'
     }
+    'SyncProd' { Invoke-SyncProd }
     'Backup' { Backup-HmlDatabase }
     'Status' {
         Invoke-Vps02 "systemctl --user list-units 'hml-*' 'sim-*' --no-legend --no-pager; podman ps --format '{{.Names}} {{.Status}}' | grep -E '^(hml|sim)-' ; free -m; df -h /"

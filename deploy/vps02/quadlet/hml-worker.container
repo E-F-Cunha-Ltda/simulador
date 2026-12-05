@@ -14,6 +14,9 @@ Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
 Environment=SSL_CERT_FILE=/certs/ca-bundle.pem
 Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
 Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
+# gRPC (google-cloud, used by the GCP security scan over the simulator's SCC endpoint) reads its own
+# root store; without this it rejects the HML CA with CERTIFICATE_VERIFY_FAILED (measured 2026-12-04).
+Environment=GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem
 Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
 DropCapability=ALL
 # The image entrypoint drops to uid 100 with setpriv (and chowns the beat schedule): it needs these three.
@@ -24,11 +27,16 @@ Tmpfs=/tmp:rw,noexec,nosuid,size=512m
 HealthCmd=grep -aq celery /proc/1/cmdline
 HealthInterval=60s
 HealthRetries=3
-PodmanArgs=--oom-score-adj=500 --memory=3g
+# The GCP FOCUS reader pulls the whole lookback window in one page (measured 2026-12-04: a 47 MB
+# response, ~1.2 GB resident while the rows are projected). Two of those at once reached 2.72 GB of
+# the 3 GB cap, and podman exec (the healthcheck above) stalled under full memory pressure: the unit
+# reported unhealthy while the worker was still consuming tasks. 4 GB leaves room for one window
+# plus the periodic queues; do not run two full-window ingestions at the same time.
+PodmanArgs=--oom-score-adj=500 --memory=4g
 
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=2600M
+MemoryHigh=3400M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

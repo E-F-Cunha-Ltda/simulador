@@ -16,6 +16,9 @@ Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
 Environment=SSL_CERT_FILE=/certs/ca-bundle.pem
 Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
 Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
+# gRPC (google-cloud, used by the GCP security scan over the simulator's SCC endpoint) reads its own
+# root store; without this it rejects the HML CA with CERTIFICATE_VERIFY_FAILED (measured 2026-12-04).
+Environment=GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem
 Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
 PublishPort=127.0.0.1:8020:8000
 Entrypoint=/app/.venv/bin/uvicorn

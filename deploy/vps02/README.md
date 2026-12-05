@@ -3,7 +3,8 @@
 Rootless Quadlet units for the user `deploy` on vps-02 (`85.208.156.93`, podman 6.1.4, no
 `stackctl`, no docker). Design and decisions: `.agents/tasks/simulador-vps02/design.md`.
 Decisions in force: browser access by SSH tunnel only (1b), production backend tag
-`a3ea27b0` with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
+(`f8ac5a1c` since 2026-12-03, kept equal to vps-01 by `deploy.ps1 -Action SyncProd`; **since 2026-12-03 17:38 BRT the
+backend runs AHEAD of production** with `f8ac5a1c-costfix-azfix-hml`, see "HML ahead of production" below) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
 versioned here (4a), daily timer 12:00 BRT (5a), memory limits on every unit (6a), empty database
 seeded by script (7a).
 
@@ -19,7 +20,7 @@ second explicit approval.
 | `bin/` | Mounted read-only into containers: `render.sh`, `generate-day.sh`, `estate_refresh.py`. Run on the host/in a one-shot: `init-env.sh`, `build_ca_bundle.py`, `seed_hml_accounts.py`. Local: `check_context_keys.py`. |
 | `postgres-init/` | First-start roles/databases of `hml-postgres` (passwords from env, never in the file). |
 | `Containerfile.generator` | Single image for render, tick and deliver. |
-| `scripts/` | `gen-tls`, `build-push`, `build-frontend-hml`, `deploy`, `seed-hml-accounts`, `rollback`. |
+| `scripts/` | `gen-tls`, `build-push`, `build-frontend-hml`, `deploy`, `seed-hml-accounts`, `seed-hml-config`, `rollback`. |
 
 ## Guarantees and how they are checked
 
@@ -72,6 +73,60 @@ azure-sim cold start there, delivery duration.
 
 Rollback: `scripts/rollback.ps1 -Action Stop|Remove|Purge`. `Purge` also deletes `~/.config/cloudpilot-hml`, which holds the Infisical KMS key (not regenerable once data is encrypted), the CA bundle, certificates and all generated secrets; `~/backups` is kept.
 Database: `deploy.ps1 -Action Up` runs `pg_dump` of `cloudpilot_hml` into `~/backups/hml-db-<ts>.sql.gz` (mode 600) before `hml-migrate`; `-Action Backup` takes one on demand. To undo a schema change: stop `hml-backend`/`hml-worker`/`hml-beat`, re-run `deploy.ps1 -Action Units` with the previous `-SimTag`/`-CpTag` (note them from `podman ps` before deploying; units do not record them), then `gunzip -c <dump> | podman exec -i hml-postgres sh -c 'psql -U "$POSTGRES_USER" -d cloudpilot_hml'` (the dump uses `--clean --if-exists`).
+
+## Aligning HML with the production version (`deploy.ps1 -Action SyncProd`)
+HML runs the same CloudPilot tag as vps-01 (decision of 2026-12-03). One command does it, and it can be repeated:
+```powershell
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action SyncProd            # tag read from vps-01
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action SyncProd -ProdTag f8ac5a1c   # force a tag
+```
+What it does, in order:
+1. Reads the tag of `backend`, `celery-worker`, `celery-beat` and `frontend` on vps-01 with one read-only `podman ps` (it aborts if they differ). Production is never restarted, pulled or reconfigured.
+2. Returns early ("nothing to do") when `hml-backend`, `hml-worker`, `hml-beat` and `hml-frontend` already run that tag.
+3. Backend: uses the local `ghcr.io/efcunha/cloudpilot-backend:<tag>` image (needs it in docker, or `docker login ghcr.io` for a pull).
+4. Frontend: creates `<CloudPilotRepo>\.worktrees\hml-<tag>` (a detached, clean checkout of the commit), runs `npm ci` and `npm run build` in `packages/ui` (git-ignored inputs of the Dockerfile), builds `cloudpilot-frontend:<tag>-hml` with `VITE_API_URL=http://localhost:8020` via `build-frontend-hml.ps1`, and removes the worktree. The dirty checkout is never built.
+5. `docker save | ssh | podman load` of both images (no GHCR token on vps-02).
+6. Re-renders and uploads only `hml-backend`, `hml-worker`, `hml-beat`, `hml-migrate` and `hml-frontend`; simulator units keep their tag.
+7. `Backup-HmlDatabase` (`~/backups/hml-db-<ts>.sql.gz`), stops the four app units, restarts `hml-migrate` (`alembic upgrade head`), starts backend, worker, beat and frontend, aborting if `MemAvailable` < 6 GiB. Prints the images and `alembic current` / `heads`.
+Rollback of a schema change: restore the dump as described under "Rollback" and re-run `-Action Units` with the previous `-CpTag`.
+## HML ahead of production: `f8ac5a1c-costfix-azfix-hml` (2026-12-04)
+`hml-backend`, `hml-worker`, `hml-beat` and `hml-migrate` run `ghcr.io/efcunha/cloudpilot-backend:f8ac5a1c-costfix-azfix-hml`;
+`hml-frontend` stays on `f8ac5a1c-hml`. The image is built locally (`docker build -f backend\Dockerfile --target production`)
+from CloudPilot commit `d2fa0612` on branch `fix/cost-window-half-open` (= production tag `f8ac5a1c` plus the two approved
+fixes: the half-open cost window `428929a1` and the Azure `properties.nextLink` chain `d2fa0612`; not pushed, no PR), and was
+copied over ssh (no GHCR). Both fixes were verified inside the running image (`end_excl` in `cost_insights.py`, the
+`properties.nextLink` branch in `azure_ingestion/reader.py`).
+
+* **Cost window:** the readers bounded `charge_period_start` with `<= midnight of end_date`, so the last day of a window kept
+  only rows stamped at 00:00 and HML's GCP rows (12:00 UTC) vanished from `/costs/analyze` (`no_cur_data`) and
+  `/costs/unified`. Root cause and measurements: `.agents/tasks/hml-data/root-cause.md`.
+* **Azure pagination:** the reader followed only a top-level `nextLink`, so the 125-day backfill read 2 000 rows (first page).
+  After the fix the same window ingested `29 626` rows (`2 475` -> `29 627` rows in `focus_cost_records`, 125 days).
+
+Tag `f8ac5a1c-costfix-hml` (2026-12-03) was the first step, window fix only. Pre-migration backup of this switch:
+`~/backups/hml-db-20261204-195523.sql.gz` (11 217 310 bytes, mode 600). Alembic stayed at `179_v179_plane_sync_plugin (head)`:
+neither fix has a migration.
+
+**HML is not equal to production while this lasts.** `deploy.ps1 -Action SyncProd` returns HML to the production tag: its
+
+"already aligned" check compares against `cloudpilot-backend:<prod tag>`, so it sees `-costfix-azfix-hml` as different and
+re-renders the units. Run it once the fixes are deployed to production (then the production tag already contains them), or
+earlier to drop them from HML. The PR and the production deploy are the user's decision.
+
+Workers and scans (measured 2026-12-04 on vps-02):
+
+* `hml-worker` runs with `--memory=4g` (was `3g`): one GCP lookback page is a 47 MB response that costs ~1.2 GB resident; two
+  concurrent copies reached 2.72 GB of the 3 GB cap, and `podman exec` (the unit's healthcheck) stalled under full memory
+  pressure while the worker kept consuming tasks - the unit read `unhealthy` with the worker alive. Do not run two full-window
+  ingestions at the same time. `memory.high` reports `max` (the cgroup memory controller is not delegated to `deploy`), so
+  `MemoryHigh` is inert here; the hard cap is what applies.
+* `hml-backend/worker/beat` also set `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem`. gRPC (google-cloud) does not read
+  `REQUESTS_CA_BUNDLE`, and the GCP security scan failed with `CERTIFICATE_VERIFY_FAILED` until it was added. With it:
+  `gcp_security_scan_complete coverage_percent=100 outcomes={'scc': 'evaluated', 'firewall': 'evaluated'}`.
+* `scripts/seed-hml-config.ps1` (idempotent) creates the cost budgets and the cost-dimension rules through the API, sized from
+  each provider's measured monthly cost (`POST /costs/analyze`, last 30 complete days, rounded up to the next 500 USD) and from
+  the tags the estate really carries. A second run creates nothing.
+
 
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:
