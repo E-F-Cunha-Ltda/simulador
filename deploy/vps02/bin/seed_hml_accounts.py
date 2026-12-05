@@ -29,7 +29,15 @@ API = os.environ.get("HML_API", "http://127.0.0.1:8000/api/v1").rstrip("/")
 # Facts of the simulator estate (seed 123); see AGENTS.md and the vps-02 design, section 8.
 AWS_ACCOUNT_ID = "911368690069"
 AWS_BUCKET = "synthetic-focus12-daily-full"
-AWS_EXPORT_NAME = "synthetic-cur-legacy-daily"
+# The BCM Data Export (FOCUS 1.2) layout, NOT the legacy one. CloudPilot reads the EKS cluster cost from
+# ``focus_cost_records.tags->>'aws:eks:cluster-name'`` (cur_cluster_cost.py, tier RESOURCE_TAG), and the
+# legacy parser only keeps ``resourceTags/user:*`` columns — it drops ``resourceTags/aws:*``, the prefix the
+# AWS-generated tag actually uses (documented ACHADO in docs/k8s-kwok-clusters.md §6). The FOCUS dialect
+# parses the ``Tags`` map instead, so it is the only dialect that carries the tag end to end. Measured on
+# vps-02, 2026-12-05: with cur-legacy the EKS sync ingested 0 records; with FOCUS, 13.
+AWS_EXPORT_NAME = "synthetic-focus12-daily-full"
+AWS_S3_PREFIX = "focus12-full"
+AWS_EXPORT_FORMAT = "focus"
 GCP_BILLING_TABLE = "synthetic.all_billing_data.gcp_billing_export_resource_v1_ba_gcp_1"
 K8S_GCP_PROJECT = "contoso-prod-01"  # project of the seeded GKE cluster (bundle identity, FEAT-001)
 AZURE_SUBSCRIPTION = "61a34ffc-2128-56dd-b7ac-46c52a64fb77"
@@ -240,9 +248,9 @@ def main() -> int:
         config = {
             "enabled": True,
             "s3_bucket": AWS_BUCKET,
-            "s3_prefix": "cur-legacy",
+            "s3_prefix": AWS_S3_PREFIX,
             "export_name": AWS_EXPORT_NAME,
-            "export_format": "cur-legacy",
+            "export_format": AWS_EXPORT_FORMAT,
             "region": "us-east-1",
             # aws-sim, not s3mock (FEAT-006): AWSClient applies endpoint_url to EVERY service of the account (EKS, EC2,
             # SSM, Pricing, STS, S3), and the daily delivery publishes the CUR into aws-sim's S3 store.
