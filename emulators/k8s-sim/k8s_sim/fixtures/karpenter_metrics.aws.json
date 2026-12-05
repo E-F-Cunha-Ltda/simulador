@@ -1,0 +1,91 @@
+{
+ "as_of": "2026-02-10T12:00:00Z",
+ "build_info": {
+  "commit": "8c91894",
+  "goversion": "go1.26.11",
+  "version": "1.15.3"
+ },
+ "cloud": "aws",
+ "cluster": "eks_cluster-0171",
+ "nodepools": [
+  {
+   "limits": {
+    "cpu": 16.0,
+    "memory": 68719476736.0
+   },
+   "name": "default",
+   "nodes": 1,
+   "usage": {
+    "cpu": 2.0,
+    "ephemeral_storage": 21395124224.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 4022128640.0,
+    "nodes": 1.0,
+    "pods": 17.0
+   }
+  }
+ ],
+ "nodes": [
+  {
+   "allocatable": {
+    "cpu": 1.93,
+    "ephemeral_storage": 18181869946.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 3453800448.0,
+    "pods": 17.0
+   },
+   "arch": "amd64",
+   "capacity_type": "",
+   "created_at": "2025-12-12T12:00:00Z",
+   "instance_type": "t3.medium",
+   "managed": false,
+   "name": "ip-10-77-235-233.ec2.internal",
+   "nodepool": "",
+   "os": "linux",
+   "provider_labels": {},
+   "region": "us-east-1",
+   "zone": "us-east-1a"
+  },
+  {
+   "allocatable": {
+    "cpu": 1.93,
+    "ephemeral_storage": 18181869946.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 3453800448.0,
+    "pods": 17.0
+   },
+   "arch": "amd64",
+   "capacity_type": "on-demand",
+   "created_at": "2026-02-10T04:00:00Z",
+   "instance_type": "t3.medium",
+   "managed": true,
+   "name": "ip-10-77-100-79.ec2.internal",
+   "nodepool": "default",
+   "os": "linux",
+   "provider_labels": {
+    "instance_category": "t",
+    "instance_family": "t3",
+    "instance_generation": "3",
+    "instance_size": "medium"
+   },
+   "region": "us-east-1",
+   "zone": "us-east-1b"
+  }
+ ],
+ "offerings": [
+  {
+   "instance_type": "t3.medium",
+   "price": 0.1632,
+   "zone": "us-east-1a"
+  },
+  {
+   "instance_type": "t3.medium",
+   "price": 0.1632,
+   "zone": "us-east-1b"
+  }
+ ],
+ "schema_version": 1
+}

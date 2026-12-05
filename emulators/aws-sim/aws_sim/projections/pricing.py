@@ -19,12 +19,13 @@ field no product carries matches nothing (an empty ``PriceList``). ``MaxResults`
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any
 
 from tools.synthetic_clouds.model import price_catalog as catalog
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 
-from aws_sim import paging
+from aws_sim import k8s_bundle, paging
 
 DEFAULT_PAGE = 100
 MAX_PAGE = 100
@@ -96,10 +97,72 @@ def _matches(product: catalog.Product, kind: str, field: str, value: str) -> boo
     return (actual in options) if kind == "ANY_OF" else (actual not in options)
 
 
+def _seeded_products(estate: CanonicalEstate) -> list[catalog.Product]:
+    """EC2 products for the instance types of the seeded cluster that the estate catalog does not price.
+
+    The price is the one the bundle carries (``unit_price_usd_per_node_hour``, the estate's contracted price of
+    the node SKU the cluster bills), so the Price List and the cost lines agree. Attributes are the documented
+    ones the catalog already emits; ``capacitystatus`` stays unverified and is NOT emitted (see ``price_catalog``).
+    """
+    cluster = k8s_bundle.active()
+    if cluster is None or not cluster.unit_price_usd_per_node_hour:
+        return []
+    region = next(
+        (r for r in estate.resources if r.identity.provider == "aws" and r.region_id == cluster.region), None
+    )
+    if region is None:
+        return []
+    ec2_products = [p for p in catalog.products(estate) if p.service_code == catalog.SERVICE_EC2]
+    existing = {(p.attribute("regionCode"), p.attribute("instanceType")) for p in ec2_products}
+    ec2_name = next((p.attribute("servicename") for p in ec2_products), None)
+    iso, version = catalog._stamp(estate.sim_now)  # noqa: SLF001 - same stamp as the estate catalog
+    price = Decimal(cluster.unit_price_usd_per_node_hour)
+    products: list[catalog.Product] = []
+    for instance_type in sorted({n.instance_type for n in cluster.nodes}):
+        if (cluster.region, instance_type) in existing:
+            continue
+        sku = catalog._code(f"price-sku:{catalog.SERVICE_EC2}:{cluster.region}:{instance_type}", 16)  # noqa: SLF001
+        term = catalog._code(f"price-term:{sku}", 10)  # noqa: SLF001
+        rate = catalog._code(f"price-rate:{sku}:{term}", 10)  # noqa: SLF001
+        attributes = [("servicecode", catalog.SERVICE_EC2)]
+        if ec2_name:
+            attributes.append(("servicename", ec2_name))
+        attributes += [
+            ("locationType", catalog.LOCATION_TYPE),
+            ("location", region.region_name),
+            ("regionCode", cluster.region),
+            ("instanceType", instance_type),
+            ("operatingSystem", "Linux"),
+            ("tenancy", "Shared"),
+            ("preInstalledSw", "NA"),
+        ]
+        products.append(
+            catalog.Product(
+                service_code=catalog.SERVICE_EC2,
+                product_family=catalog.FAMILY_EC2,
+                sku=sku,
+                attributes=tuple(attributes),
+                offer_term_code=term,
+                rate_code=f"{sku}.{term}.{rate}",
+                unit="Hrs",
+                price=price,
+                currency="USD",
+                description=f"{price} USD per Hrs for {instance_type} in {region.region_name}",
+                effective_date=iso,
+                publication_date=iso,
+                version=version,
+            )
+        )
+    return products
+
+
 def _service(estate: CanonicalEstate, code: str) -> list[catalog.Product]:
     if code not in catalog.SERVICE_CODES:
         raise NotFound(f"Service {code} was not found.")
-    return [p for p in catalog.products(estate) if p.service_code == code]
+    rows = [p for p in catalog.products(estate) if p.service_code == code]
+    if code == catalog.SERVICE_EC2:
+        rows.extend(_seeded_products(estate))
+    return rows
 
 
 def _price_list_item(product: catalog.Product) -> str:

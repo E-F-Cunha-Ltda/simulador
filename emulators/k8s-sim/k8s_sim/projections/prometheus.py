@@ -83,7 +83,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from k8s_sim.projections import allocation, kubernetes
+from k8s_sim.projections import allocation, cluster_content, kubernetes
 
 #: The CPU query the consumer sends. The shape is read literally: the estate
 #: evaluates these two queries and answers another one with an empty vector.
@@ -324,6 +324,22 @@ def _series(metric: str, cluster: str, evaluated_at: float) -> list[dict[str, An
     ]
 
 
+def _seeded_series(metric: str, content: cluster_content.Content, evaluated_at: float) -> list[dict[str, Any]]:
+    """One series per namespace of the seeded cluster: the bundle's usage at the evaluation instant.
+
+    The CPU query multiplies a rate of cores by 1000, so its value is millicores; the memory one is bytes.
+    The label set is ``namespace`` and ``cluster`` (the cluster **name**), as for the other clusters.
+    """
+    usage = cluster_content.namespace_usage(content, datetime.fromtimestamp(evaluated_at, tz=UTC))
+    return [
+        {
+            "metric": {"namespace": namespace, "cluster": content.name},
+            "value": [evaluated_at, str(cpu if metric == _CPU_METRIC else memory)],
+        }
+        for namespace, (cpu, memory) in usage.items()
+    ]
+
+
 def success(result: list[dict[str, Any]]) -> dict[str, Any]:
     """The success envelope of the Prometheus HTTP API."""
     return {"status": "success", "data": {"resultType": "vector", "result": result}}
@@ -349,6 +365,10 @@ def evaluate(query: str | None, time_param: str | None = None) -> dict[str, Any]
     parsed = parse_query(query)
     if parsed is None:
         return success([])
+
+    seeded = cluster_content.resolve(parsed.cluster)
+    if seeded is not None:
+        return success(_seeded_series(parsed.metric, seeded, evaluated_at))
 
     cluster = resolve_cluster(parsed.cluster)
     if cluster is None:

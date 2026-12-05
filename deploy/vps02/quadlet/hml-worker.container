@@ -17,6 +17,12 @@ Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
 # gRPC (google-cloud, used by the GCP security scan over the simulator's SCC endpoint) reads its own
 # root store; without this it rejects the HML CA with CERTIFICATE_VERIFY_FAILED (measured 2026-12-04).
 Environment=GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem
+# The image entrypoint hardcodes -Q default,costs,security,drift,policies,celery and has no queue knob, so the
+# k8s_costs (K8s cost materialisation, add-ons, node inventory, Karpenter, VPA), k8s_verify and appsec routes
+# had no consumer in HML (measured on vps-02, 2026-12-04: the K8s tabs never advanced). Production runs one
+# worker per queue; HML runs one worker on all of them. setpriv reproduces the image's own drop to uid 100.
+Entrypoint=/bin/sh
+Exec=-c "exec setpriv --reuid=100 --regid=101 --init-groups -- celery -A app.workers.celery_app worker --loglevel=info --concurrency=2 -Q default,costs,security,drift,policies,celery,k8s_costs,k8s_verify,appsec"
 Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
 DropCapability=ALL
 # The image entrypoint drops to uid 100 with setpriv (and chowns the beat schedule): it needs these three.

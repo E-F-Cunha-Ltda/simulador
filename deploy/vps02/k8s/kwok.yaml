@@ -1,0 +1,638 @@
+# kwok controller configuration of the HML kwok clusters (FEAT-005). Same content kwokctl v0.8.0 wrote for the local harness
+# (embedded default Stages and Metric + the sim-usage-from-annotation ClusterResourceUsage of deploy/k8s-kwok/cluster.ps1),
+# without its KwokctlConfiguration document (docker paths of the local host). Mounted read-only at /root/.kwok/kwok.yaml.
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: node-initialize
+spec:
+  immediateNextStage: false
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+      conditions:
+      {{ range NodeConditions }}
+      - lastHeartbeatTime: {{ $now | Quote }}
+        lastTransitionTime: {{ $lastTransitionTime | Quote }}
+        message: {{ .message | Quote }}
+        reason: {{ .reason | Quote }}
+        status: {{ .status | Quote }}
+        type: {{ .type  | Quote}}
+      {{ end }}
+
+      {{ $hasInternalIP := false }}
+      {{ $hasHostname := false }}
+      {{ range .status.addresses }}
+        {{ if eq .type "InternalIP" }}
+          {{ $hasInternalIP = true }}
+        {{ end }}
+        {{ if eq .type "Hostname" }}
+          {{ $hasHostname = true }}
+        {{ end }}
+      {{ end }}
+      {{ if or (not $hasInternalIP) (not $hasHostname) }}
+      addresses:
+      {{ end }}
+      {{ if not $hasInternalIP }}
+      {{ with NodeIP }}
+      - address: {{ . | Quote }}
+        type: InternalIP
+      {{ end }}
+      {{ end }}
+      {{ if not $hasHostname }}
+      {{ with NodeName }}
+      - address: {{ . | Quote }}
+        type: Hostname
+      {{ end }}
+      {{ end }}
+
+      {{ with NodePort }}
+      daemonEndpoints:
+        kubeletEndpoint:
+          Port: {{ . }}
+      {{ end }}
+
+      allocatable:
+      {{ with .status.allocatable }}
+      {{ YAML . 1 }}
+      {{ else }}
+        cpu: 1k
+        memory: 1Ti
+        pods: 1M
+      {{ end }}
+      capacity:
+      {{ with .status.capacity }}
+      {{ YAML . 1 }}
+      {{ else }}
+        cpu: 1k
+        memory: 1Ti
+        pods: 1M
+      {{ end }}
+
+      {{ $nodeInfo := .status.nodeInfo }}
+      {{ $kwokVersion := printf "kwok-%s" Version }}
+      nodeInfo:
+        architecture: {{ or $nodeInfo.architecture "amd64" }}
+        bootID: {{ or $nodeInfo.bootID `""` }}
+        containerRuntimeVersion: {{ or $nodeInfo.containerRuntimeVersion $kwokVersion }}
+        kernelVersion: {{ or $nodeInfo.kernelVersion $kwokVersion }}
+        kubeProxyVersion: {{ or $nodeInfo.kubeProxyVersion $kwokVersion }}
+        kubeletVersion: {{ or $nodeInfo.kubeletVersion $kwokVersion }}
+        machineID: {{ or $nodeInfo.machineID `""` }}
+        operatingSystem: {{ or $nodeInfo.operatingSystem "linux" }}
+        osImage: {{ or $nodeInfo.osImage `""` }}
+        systemUUID: {{ or $nodeInfo.systemUUID `""` }}
+      phase: Running
+  resourceRef:
+    apiGroup: v1
+    kind: Node
+  selector:
+    matchExpressions:
+    - jq:
+        key: .status.conditions.[] | select( .type == "Ready" ) | .status
+        operator: NotIn
+        values:
+        - "True"
+  steps:
+  - patch:
+      root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+        conditions:
+        {{ range NodeConditions }}
+        - lastHeartbeatTime: {{ $now | Quote }}
+          lastTransitionTime: {{ $lastTransitionTime | Quote }}
+          message: {{ .message | Quote }}
+          reason: {{ .reason | Quote }}
+          status: {{ .status | Quote }}
+          type: {{ .type  | Quote}}
+        {{ end }}
+
+        {{ $hasInternalIP := false }}
+        {{ $hasHostname := false }}
+        {{ range .status.addresses }}
+          {{ if eq .type "InternalIP" }}
+            {{ $hasInternalIP = true }}
+          {{ end }}
+          {{ if eq .type "Hostname" }}
+            {{ $hasHostname = true }}
+          {{ end }}
+        {{ end }}
+        {{ if or (not $hasInternalIP) (not $hasHostname) }}
+        addresses:
+        {{ end }}
+        {{ if not $hasInternalIP }}
+        {{ with NodeIP }}
+        - address: {{ . | Quote }}
+          type: InternalIP
+        {{ end }}
+        {{ end }}
+        {{ if not $hasHostname }}
+        {{ with NodeName }}
+        - address: {{ . | Quote }}
+          type: Hostname
+        {{ end }}
+        {{ end }}
+
+        {{ with NodePort }}
+        daemonEndpoints:
+          kubeletEndpoint:
+            Port: {{ . }}
+        {{ end }}
+
+        allocatable:
+        {{ with .status.allocatable }}
+        {{ YAML . 1 }}
+        {{ else }}
+          cpu: 1k
+          memory: 1Ti
+          pods: 1M
+        {{ end }}
+        capacity:
+        {{ with .status.capacity }}
+        {{ YAML . 1 }}
+        {{ else }}
+          cpu: 1k
+          memory: 1Ti
+          pods: 1M
+        {{ end }}
+
+        {{ $nodeInfo := .status.nodeInfo }}
+        {{ $kwokVersion := printf "kwok-%s" Version }}
+        nodeInfo:
+          architecture: {{ or $nodeInfo.architecture "amd64" }}
+          bootID: {{ or $nodeInfo.bootID `""` }}
+          containerRuntimeVersion: {{ or $nodeInfo.containerRuntimeVersion $kwokVersion }}
+          kernelVersion: {{ or $nodeInfo.kernelVersion $kwokVersion }}
+          kubeProxyVersion: {{ or $nodeInfo.kubeProxyVersion $kwokVersion }}
+          kubeletVersion: {{ or $nodeInfo.kubeletVersion $kwokVersion }}
+          machineID: {{ or $nodeInfo.machineID `""` }}
+          operatingSystem: {{ or $nodeInfo.operatingSystem "linux" }}
+          osImage: {{ or $nodeInfo.osImage `""` }}
+          systemUUID: {{ or $nodeInfo.systemUUID `""` }}
+        phase: Running
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: node-heartbeat-with-lease
+spec:
+  delay:
+    durationMilliseconds: 600000
+    jitterDurationMilliseconds: 610000
+  immediateNextStage: false
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+      conditions:
+      {{ range NodeConditions }}
+      - lastHeartbeatTime: {{ $now | Quote }}
+        lastTransitionTime: {{ $lastTransitionTime | Quote }}
+        message: {{ .message | Quote }}
+        reason: {{ .reason | Quote }}
+        status: {{ .status | Quote }}
+        type: {{ .type | Quote }}
+      {{ end }}
+
+      addresses:
+      {{ with .status.addresses }}
+      {{ YAML . 1 }}
+      {{ else }}
+      {{ with NodeIP }}
+      - address: {{ . | Quote }}
+        type: InternalIP
+      {{ end }}
+      {{ with NodeName }}
+      - address: {{ . | Quote }}
+        type: Hostname
+      {{ end }}
+      {{ end }}
+
+      {{ with NodePort }}
+      daemonEndpoints:
+        kubeletEndpoint:
+          Port: {{ . }}
+      {{ end }}
+  resourceRef:
+    apiGroup: v1
+    kind: Node
+  selector:
+    matchExpressions:
+    - jq:
+        key: .status.phase
+        operator: In
+        values:
+        - Running
+    - jq:
+        key: .status.conditions.[] | select( .type == "Ready" ) | .status
+        operator: In
+        values:
+        - "True"
+  steps:
+  - patch:
+      root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $lastTransitionTime := or .metadata.creationTimestamp $now }}
+        conditions:
+        {{ range NodeConditions }}
+        - lastHeartbeatTime: {{ $now | Quote }}
+          lastTransitionTime: {{ $lastTransitionTime | Quote }}
+          message: {{ .message | Quote }}
+          reason: {{ .reason | Quote }}
+          status: {{ .status | Quote }}
+          type: {{ .type | Quote }}
+        {{ end }}
+
+        addresses:
+        {{ with .status.addresses }}
+        {{ YAML . 1 }}
+        {{ else }}
+        {{ with NodeIP }}
+        - address: {{ . | Quote }}
+          type: InternalIP
+        {{ end }}
+        {{ with NodeName }}
+        - address: {{ . | Quote }}
+          type: Hostname
+        {{ end }}
+        {{ end }}
+
+        {{ with NodePort }}
+        daemonEndpoints:
+          kubeletEndpoint:
+            Port: {{ . }}
+        {{ end }}
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: pod-ready
+spec:
+  immediateNextStage: false
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+
+      conditions:
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Initialized
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: Ready
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: ContainersReady
+      {{ range .spec.readinessGates }}
+      - lastTransitionTime: {{ $now | Quote }}
+        status: "True"
+        type: {{ .conditionType | Quote }}
+      {{ end }}
+
+      containerStatuses:
+      {{ range .spec.containers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: true
+        restartCount: 0
+        state:
+          running:
+            startedAt: {{ $now | Quote }}
+      {{ end }}
+
+      initContainerStatuses:
+      {{ range .spec.initContainers }}
+      - image: {{ .image | Quote }}
+        name: {{ .name | Quote }}
+        ready: true
+        restartCount: 0
+        {{ if eq .restartPolicy "Always" }}
+        started: true
+        state:
+          running:
+            startedAt: {{ $now | Quote }}
+        {{ else }}
+        state:
+          terminated:
+            exitCode: 0
+            finishedAt: {{ $now | Quote }}
+            reason: Completed
+            startedAt: {{ $now | Quote }}
+        {{ end }}
+      {{ end }}
+      {{ $hostIPs := NodeIPsWith .spec.nodeName }}
+      {{ with $hostIPs }}
+      hostIP: {{ index . 0 | Quote }}
+      hostIPs:
+      {{ range . }}
+      - ip: {{ . | Quote }}
+      {{ end }}
+      {{ end }}
+      {{ $podIPs := PodIPsWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) }}
+      {{ with $podIPs }}
+      podIP: {{ index . 0 | Quote }}
+      podIPs:
+      {{ range . }}
+      - ip: {{ . | Quote }}
+      {{ end }}
+      {{ end }}
+      phase: Running
+      startTime: {{ $now | Quote }}
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.phase
+        operator: In
+        values:
+        - Pending
+    - jq:
+        key: .status.conditions.[] | select( .type == "Ready" ) | .status
+        operator: NotIn
+        values:
+        - "True"
+  steps:
+  - patch:
+      root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+
+        conditions:
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: Initialized
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: Ready
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: ContainersReady
+        {{ range .spec.readinessGates }}
+        - lastTransitionTime: {{ $now | Quote }}
+          status: "True"
+          type: {{ .conditionType | Quote }}
+        {{ end }}
+
+        containerStatuses:
+        {{ range .spec.containers }}
+        - image: {{ .image | Quote }}
+          name: {{ .name | Quote }}
+          ready: true
+          restartCount: 0
+          state:
+            running:
+              startedAt: {{ $now | Quote }}
+        {{ end }}
+
+        initContainerStatuses:
+        {{ range .spec.initContainers }}
+        - image: {{ .image | Quote }}
+          name: {{ .name | Quote }}
+          ready: true
+          restartCount: 0
+          {{ if eq .restartPolicy "Always" }}
+          started: true
+          state:
+            running:
+              startedAt: {{ $now | Quote }}
+          {{ else }}
+          state:
+            terminated:
+              exitCode: 0
+              finishedAt: {{ $now | Quote }}
+              reason: Completed
+              startedAt: {{ $now | Quote }}
+          {{ end }}
+        {{ end }}
+        {{ $hostIPs := NodeIPsWith .spec.nodeName }}
+        {{ with $hostIPs }}
+        hostIP: {{ index . 0 | Quote }}
+        hostIPs:
+        {{ range . }}
+        - ip: {{ . | Quote }}
+        {{ end }}
+        {{ end }}
+        {{ $podIPs := PodIPsWith .spec.nodeName ( or .spec.hostNetwork false ) ( or .metadata.uid "" ) ( or .metadata.name "" ) ( or .metadata.namespace "" ) }}
+        {{ with $podIPs }}
+        podIP: {{ index . 0 | Quote }}
+        podIPs:
+        {{ range . }}
+        - ip: {{ . | Quote }}
+        {{ end }}
+        {{ end }}
+        phase: Running
+        startTime: {{ $now | Quote }}
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: pod-complete
+spec:
+  immediateNextStage: false
+  next:
+    statusTemplate: |
+      {{ $now := Now }}
+      {{ $root := . }}
+      containerStatuses:
+      {{ range $index, $item := .spec.containers }}
+      {{ $origin := index $root.status.containerStatuses $index }}
+      - image: {{ $item.image | Quote }}
+        name: {{ $item.name | Quote }}
+        ready: false
+        restartCount: 0
+        started: false
+        state:
+          terminated:
+            exitCode: 0
+            finishedAt: {{ $now | Quote }}
+            reason: Completed
+            startedAt: {{ $now | Quote }}
+      {{ end }}
+      phase: Succeeded
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: DoesNotExist
+    - jq:
+        key: .status.phase
+        operator: In
+        values:
+        - Running
+    - jq:
+        key: .metadata.ownerReferences.[].kind
+        operator: In
+        values:
+        - Job
+  steps:
+  - patch:
+      root: status
+      subresource: status
+      template: |
+        {{ $now := Now }}
+        {{ $root := . }}
+        containerStatuses:
+        {{ range $index, $item := .spec.containers }}
+        {{ $origin := index $root.status.containerStatuses $index }}
+        - image: {{ $item.image | Quote }}
+          name: {{ $item.name | Quote }}
+          ready: false
+          restartCount: 0
+          started: false
+          state:
+            terminated:
+              exitCode: 0
+              finishedAt: {{ $now | Quote }}
+              reason: Completed
+              startedAt: {{ $now | Quote }}
+        {{ end }}
+        phase: Succeeded
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Stage
+metadata:
+  name: pod-delete
+spec:
+  immediateNextStage: false
+  next:
+    delete: true
+  resourceRef:
+    apiGroup: v1
+    kind: Pod
+  selector:
+    matchExpressions:
+    - jq:
+        key: .metadata.deletionTimestamp
+        operator: Exists
+  steps:
+  - delete: true
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: Metric
+metadata:
+  name: metrics-resource
+spec:
+  metrics:
+  - dimension: node
+    help: |
+      [ALPHA] 1 if there was an error while getting metrics from the node, 0 otherwise
+    kind: gauge
+    name: scrape_error
+    value: "0"
+  - dimension: container
+    help: |
+      [ALPHA] Start time of the container since unix epoch in seconds
+    kind: gauge
+    labels:
+    - name: container
+      value: container.name
+    - name: namespace
+      value: pod.metadata.namespace
+    - name: pod
+      value: pod.metadata.name
+    name: container_start_time_seconds
+    value: pod.SinceSecond()
+  - dimension: container
+    help: |
+      [ALPHA] Cumulative cpu time consumed by the container in core-seconds
+    kind: counter
+    labels:
+    - name: container
+      value: container.name
+    - name: namespace
+      value: pod.metadata.namespace
+    - name: pod
+      value: pod.metadata.name
+    name: container_cpu_usage_seconds_total
+    value: pod.CumulativeUsage("cpu", container.name)
+  - dimension: container
+    help: |
+      [ALPHA] Current working set of the container in bytes
+    kind: gauge
+    labels:
+    - name: container
+      value: container.name
+    - name: namespace
+      value: pod.metadata.namespace
+    - name: pod
+      value: pod.metadata.name
+    name: container_memory_working_set_bytes
+    value: pod.Usage("memory", container.name)
+  - dimension: pod
+    help: |
+      [ALPHA] Cumulative cpu time consumed by the pod in core-seconds
+    kind: counter
+    labels:
+    - name: namespace
+      value: pod.metadata.namespace
+    - name: pod
+      value: pod.metadata.name
+    name: pod_cpu_usage_seconds_total
+    value: pod.CumulativeUsage("cpu")
+  - dimension: pod
+    help: |
+      [ALPHA] Current working set of the pod in bytes
+    kind: gauge
+    labels:
+    - name: namespace
+      value: pod.metadata.namespace
+    - name: pod
+      value: pod.metadata.name
+    name: pod_memory_working_set_bytes
+    value: pod.Usage("memory")
+  - dimension: node
+    help: |
+      [ALPHA] Cumulative cpu time consumed by the node in core-seconds
+    kind: counter
+    name: node_cpu_usage_seconds_total
+    value: node.CumulativeUsage("cpu")
+  - dimension: node
+    help: |
+      [ALPHA] Current working set of the node in bytes
+    kind: gauge
+    name: node_memory_working_set_bytes
+    value: node.Usage("memory")
+  path: /metrics/nodes/{nodeName}/metrics/resource
+status: {}
+---
+apiVersion: kwok.x-k8s.io/v1alpha1
+kind: ClusterResourceUsage
+metadata:
+  name: sim-usage-from-annotation
+spec:
+  usages:
+  - usage:
+      cpu:
+        expression: |
+          ("usage.synthetic-clouds.test/cpu." + container.name) in pod.metadata.annotations
+          ? Quantity(pod.metadata.annotations["usage.synthetic-clouds.test/cpu." + container.name])
+          : ("kwok.x-k8s.io/usage-cpu" in pod.metadata.annotations
+             ? Quantity(pod.metadata.annotations["kwok.x-k8s.io/usage-cpu"]) : Quantity("1m"))
+      memory:
+        expression: |
+          ("usage.synthetic-clouds.test/memory." + container.name) in pod.metadata.annotations
+          ? Quantity(pod.metadata.annotations["usage.synthetic-clouds.test/memory." + container.name])
+          : ("kwok.x-k8s.io/usage-memory" in pod.metadata.annotations
+             ? Quantity(pod.metadata.annotations["kwok.x-k8s.io/usage-memory"]) : Quantity("1Mi"))
+status: {}

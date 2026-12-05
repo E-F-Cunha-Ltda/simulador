@@ -1,0 +1,1 @@
+"""Contract A11 (FEAT-006): the real CloudPilot Kubernetes code against the local kwok clusters."""

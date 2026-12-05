@@ -79,12 +79,14 @@ or deviates from OpenCost are documented in ``docs/k8s-sim-opencost-contract.md`
 
 from __future__ import annotations
 
+import os
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI, Header
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
-from k8s_sim.projections import allocation, kubecost, kubernetes, prometheus
+from k8s_sim.projections import allocation, karpenter_metrics, kubecost, kubernetes, prometheus
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -507,5 +509,30 @@ def create_app() -> FastAPI:
                 ),
             },
         )
+
+    def _karpenter_text(cloud: str, time: str | None) -> PlainTextResponse:
+        """The Karpenter controller metrics of ``cloud`` (Prometheus text; ``time`` pins the evaluation instant)."""
+        if cloud not in karpenter_metrics.CLOUDS:
+            # AKS runs the managed NAP: no Karpenter Service/Pod exists, the real answer is NotFound.
+            return PlainTextResponse(f'services "karpenter" not found for {cloud}\n', status_code=404)
+        try:
+            at = datetime.fromisoformat(time.replace("Z", "+00:00")).astimezone(UTC) if time else None
+        except ValueError:
+            return PlainTextResponse("invalid 'time'\n", status_code=400)
+        return PlainTextResponse(karpenter_metrics.render(cloud, at=at), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+    @app.get("/karpenter/{cloud}/metrics")
+    async def karpenter_cloud_metrics(cloud: str, time: str | None = None) -> PlainTextResponse:
+        """The Karpenter metrics behind ``.../services/karpenter:http-metrics/proxy/metrics`` of ``cloud``."""
+        return _karpenter_text(cloud, time)
+
+    @app.get("/metrics")
+    async def karpenter_metrics_default(time: str | None = None) -> PlainTextResponse:
+        """``/metrics`` of the Karpenter pod: the path the apiserver proxy asks. The cloud is the one this
+        instance serves (``K8S_SIM_KARPENTER_CLOUD``); without it there is no such route."""
+        cloud = os.environ.get("K8S_SIM_KARPENTER_CLOUD", "")
+        if not cloud:
+            return PlainTextResponse("404 page not found\n", status_code=404)
+        return _karpenter_text(cloud, time)
 
     return app

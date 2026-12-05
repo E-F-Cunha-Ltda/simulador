@@ -71,6 +71,10 @@ class Settings:
     root_directory: str
     azure_blob_endpoint: str
     api_page_size: int
+    # FEAT-004: the AKS cluster seeded into kwok (see `azure_sim.k8s_bundle`). All unset = inert.
+    k8s_bundle: str = ""
+    k8s_front_ca_file: str = ""
+    k8s_token_file: str = ""
 
 
 def _require_int(env: Mapping[str, str], key: str, default: str) -> int:
@@ -130,6 +134,14 @@ def _require_path_segment(env: Mapping[str, str], key: str, default: str) -> str
     return value
 
 
+def _existing_file(env: Mapping[str, str], key: str) -> str:
+    """A path env input: empty means unset, a set path must be a readable file (fail closed)."""
+    value = env.get(key, "").strip()
+    if value and not os.path.isfile(value):
+        raise ConfigError(f"{key} must name an existing file, got {value!r}")
+    return value
+
+
 def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> Settings:
     """Load and validate settings from ``env`` (defaults to ``os.environ``).
 
@@ -185,4 +197,7 @@ def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> 
         root_directory=root_directory,
         azure_blob_endpoint=azure_blob_endpoint,
         api_page_size=api_page_size,
+        k8s_bundle=_existing_file(base, "AZURE_SIM_K8S_BUNDLE"),
+        k8s_front_ca_file=_existing_file(base, "AZURE_SIM_K8S_FRONT_CA_FILE"),
+        k8s_token_file=_existing_file(base, "AZURE_SIM_K8S_TOKEN_FILE"),
     )

@@ -145,7 +145,7 @@ def test_the_endpoint_is_a_deterministic_https_url(client: TestClient) -> None:
     project = _project_id(estate)
     by_name = {resource.resource_name: resource for resource in _clusters_of(estate, project)}
     for row in _list(client, project)["clusters"]:
-        assert row["endpoint"].startswith("https://")
+        assert "://" not in row["endpoint"]  # a host: the client adds the scheme (FEAT-006)
         # The endpoint is derived from the resource's own identity, so it names one cluster.
         assert by_name[row["name"]].identity.uuid in row["endpoint"]
     # Two calls describe the same clusters: a value that moved between calls would make

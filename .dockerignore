@@ -31,6 +31,8 @@
 **/uvcache
 **/d3bis
 deploy
+# The kwok seeder (generator image, sim-k8s-seed) applies these CRDs; without them every VPA/NodePool PATCH is a 404.
+!deploy/k8s-kwok/crds
 docs
 tests
 scripts
@@ -50,3 +52,6 @@ services
 **/*.pfx
 **/id_rsa*
 **/id_ed25519*
+
+# kwokctl harness state: static bearer tokens and kubeconfigs (deploy/k8s-kwok/.state).
+**/.state

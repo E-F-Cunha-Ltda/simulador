@@ -29,6 +29,12 @@
               five CloudPilot units (hml-backend/worker/beat/migrate/frontend; simulator units and their tags stay),
               takes the pre-migration backup, runs alembic upgrade head and restarts the app units. Idempotent:
               already-aligned images are not rebuilt or re-sent. -ProdTag overrides the detected tag.
+    K8s       Kubernetes simulators (FEAT-005; NOT run yet, it needs the user's authorization): copies the karpenter-kwok image,
+              pulls the digest-pinned registry.k8s.io images ON vps-02, uploads the cluster secrets (allow-list: never a ca.key),
+              installs units + bin + nginx + kwok.yaml, then starts: bundle -> etcd/apiserver/kwok/metrics-server/scheduler/shim of the three
+              pods -> seed stage 1 (kube-controller-manager still down) -> kcm -> seed stage 2 -> Karpenter -> sim-k8s-front -> restarts the
+              three cloud sims (they read the bundles) -> enables sim-k8s-tick.timer. Aborts if MemAvailable < 6 GiB. Idempotent.
+    K8sStatus read-only: k8s-* and sim-k8s-* units, container memory (podman stats), free.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -37,26 +43,33 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'Status')][string]$Action,
     [string]$SimTag = '',
     [string]$CpTag = 'f8ac5a1c',
+    # Tag of cloudpilot-backend when it differs from $CpTag (vps-02 runs f8ac5a1c-costfix-hml next to the frontend f8ac5a1c-hml).
+    [string]$BackendTag = '',
+    # Tag of simulador-generator when only that image was rebuilt (defaults to $SimTag).
+    [string]$GeneratorTag = '',
     [string]$ProdTag = '',
     [string]$TlsDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\tls'),
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
     [string]$Vps01Host = '86.48.21.112',
-    [int]$MinAvailableMiB = 6144
+    [int]$MinAvailableMiB = 6144,
+    [string]$K8sDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\k8s')
 )
 . "$PSScriptRoot\_common.ps1"
 # Get-SimTag lives in _common.ps1, which is not loaded yet when the param defaults are evaluated.
 if (-not $SimTag) { $SimTag = Get-SimTag }
+if (-not $BackendTag) { $BackendTag = $CpTag }
+if (-not $GeneratorTag) { $GeneratorTag = $SimTag }
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) "hml-stage-$SimTag"
 
 function New-Stage {
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-    New-Item -ItemType Directory -Force "$stage\containers\systemd", "$stage\systemd-user", "$stage\cloudpilot-hml\bin", "$stage\cloudpilot-hml\nginx", "$stage\cloudpilot-hml\postgres-init" | Out-Null
+    New-Item -ItemType Directory -Force "$stage\containers\systemd", "$stage\systemd-user", "$stage\cloudpilot-hml\bin", "$stage\cloudpilot-hml\nginx", "$stage\cloudpilot-hml\k8s", "$stage\cloudpilot-hml\postgres-init" | Out-Null
     Get-ChildItem (Join-Path $script:Vps02Dir 'quadlet') -File | ForEach-Object {
-        $text = [IO.File]::ReadAllText($_.FullName).Replace('__SIM_TAG__', $SimTag).Replace('__CP_TAG__', $CpTag)
+        $text = [IO.File]::ReadAllText($_.FullName).Replace('cloudpilot-backend:__CP_TAG__', "cloudpilot-backend:$BackendTag").Replace('simulador-generator:__SIM_TAG__', "simulador-generator:$GeneratorTag").Replace('__SIM_TAG__', $SimTag).Replace('__CP_TAG__', $CpTag)
         if ($text -match '__[A-Z_]+__') { throw "unresolved placeholder in $($_.Name): $($Matches[0])" }
         [IO.File]::WriteAllText((Join-Path "$stage\containers\systemd" $_.Name), $text.Replace("`r`n", "`n"))
     }
@@ -64,6 +77,8 @@ function New-Stage {
     Copy-Item (Join-Path $script:Vps02Dir 'bin\*') "$stage\cloudpilot-hml\bin" -Exclude '*.pyc'
     Copy-Item (Join-Path $script:Vps02Dir 'postgres-init\*') "$stage\cloudpilot-hml\postgres-init"
     Copy-Item (Join-Path $script:RepoRoot 'deploy\synthetic-clouds\tls-front\nginx.conf') "$stage\cloudpilot-hml\nginx\nginx.conf"
+    Copy-Item (Join-Path $script:Vps02Dir 'nginx\k8s-front.conf') "$stage\cloudpilot-hml\nginx\k8s-front.conf"
+    Copy-Item (Join-Path $script:Vps02Dir 'k8s\kwok.yaml') "$stage\cloudpilot-hml\k8s\kwok.yaml"
 }
 
 function Get-AvailableMiB {
@@ -94,6 +109,76 @@ function Start-Step([string[]]$Units) {
     }
 }
 
+function Send-K8sSecrets {
+    # The cluster secrets leave this host through an explicit allow-list: the ca.key of each cluster is never uploaded.
+    if (-not (Test-Path (Join-Path $K8sDir 'eks\pki\ca.crt'))) { throw "no kwok cluster PKI in $K8sDir (run gen-tls.ps1)" }
+    $k8sStage = Join-Path ([IO.Path]::GetTempPath()) "hml-k8s-$SimTag"
+    if (Test-Path $k8sStage) { Remove-Item $k8sStage -Recurse -Force }
+    New-Item -ItemType Directory $k8sStage | Out-Null
+    try {
+        foreach ($c in 'eks', 'aks', 'gke') {
+            New-Item -ItemType Directory "$k8sStage\$c\pki" | Out-Null
+            foreach ($f in 'pki\ca.crt', 'pki\admin.crt', 'pki\admin.key', 'tokens.csv', 'token', 'cloudpilot-token', 'kubeconfig', 'kubeconfig-karpenter') {
+                Copy-Item (Join-Path $K8sDir "$c\$f") "$k8sStage\$c\$f"
+            }
+        }
+        Copy-Item (Join-Path $K8sDir 'front') "$k8sStage\front" -Recurse
+        # FEAT-006: the SSM document CloudPilot publishes (its read program runs on aws-sim's simulated node), read from
+        # the CloudPilot repository with git show (read-only: the working tree is never touched).
+        New-Item -ItemType Directory "$k8sStage\ssm" | Out-Null
+        $document = git -C $CloudPilotRepo show 'HEAD:infra/ssm/cloudpilot-k8s-read.yaml'
+        if ($LASTEXITCODE -ne 0) { throw "infra/ssm/cloudpilot-k8s-read.yaml not found in $CloudPilotRepo" }
+        [IO.File]::WriteAllText("$k8sStage\ssm\cloudpilot-k8s-read.yaml", (($document -join "`n") + "`n"))
+        if (Get-ChildItem $k8sStage -Recurse -File -Filter 'ca.key') { throw 'ca.key must never be uploaded' }
+        Send-Tree $k8sStage "$($script:RemoteBase)/k8s"
+    } finally { Remove-Item $k8sStage -Recurse -Force }
+    # Files stay readable by the owner; the world-readable ones (public certs, kubeconfig-karpenter, cloudpilot-token) are
+    # opened because their consumers run as another uid; the directory (mode 700) is what keeps other host users out.
+    Invoke-Vps02 "chmod 700 $($script:RemoteBase)/k8s && chmod 600 $($script:RemoteBase)/k8s/*/pki/admin.key $($script:RemoteBase)/k8s/*/tokens.csv $($script:RemoteBase)/k8s/*/token && chmod 644 $($script:RemoteBase)/k8s/*/pki/*.crt $($script:RemoteBase)/k8s/*/kubeconfig $($script:RemoteBase)/k8s/*/kubeconfig-karpenter $($script:RemoteBase)/k8s/*/cloudpilot-token $($script:RemoteBase)/k8s/front/* $($script:RemoteBase)/k8s/ssm/*"
+}
+function Invoke-K8sSeed([int]$Stage) {
+    # The stage is read by bin/k8s-seed.sh from a file in the (read-only mounted) secrets directory.
+    Invoke-Vps02 "echo $Stage > $($script:RemoteBase)/k8s/seed-stage && systemctl --user restart sim-k8s-seed.service"
+}
+function Invoke-K8s {
+    $karpenterLocal = 'localhost/karpenter-kwok:v1.15.1'
+    docker image inspect $karpenterLocal *> $null
+    if ($LASTEXITCODE -ne 0) { throw "image $karpenterLocal not found: build it first (deploy/k8s-kwok/karpenter-kwok/Containerfile header has the exact commands)" }
+    $karpenter = "$($script:Registry)/simulador-karpenter-kwok:$SimTag"
+    Invoke-Checked "docker tag $karpenter" { docker tag $karpenterLocal $karpenter }
+    Assert-Memory
+    Send-Image $karpenter
+    # Third-party images are pulled ON vps-02 by digest (public registry, no credential); only our own images are copied.
+    $refs = Get-ChildItem (Join-Path $script:Vps02Dir 'quadlet') -Filter 'k8s-*.container' | ForEach-Object {
+        ([IO.File]::ReadAllLines($_.FullName) | Where-Object { $_ -like 'Image=registry.k8s.io/*' }) -replace '^Image=', ''
+    } | Sort-Object -Unique
+    foreach ($ref in $refs) { Write-Host "==> pull $ref"; Invoke-Vps02 "podman pull -q $ref" }
+    Send-K8sSecrets
+    New-Stage
+    Send-Tree "$stage\cloudpilot-hml" $script:RemoteBase
+    Invoke-Vps02 "chmod 755 $($script:RemoteBase)/bin/*.sh"
+    Send-Tree "$stage\containers\systemd" $script:QuadletDir
+    Send-Tree "$stage\systemd-user" '/home/deploy/.config/systemd/user'
+    Invoke-Vps02 'systemctl --user daemon-reload'
+    Start-Step @('sim-k8s-bundle')
+    $clouds = 'eks', 'aks', 'gke'
+    # etcd + apiserver first; kube-controller-manager only after the first seed (controllers must see a complete world).
+    foreach ($c in $clouds) { Start-Step @("k8s-$c-apiserver", "k8s-$c-kwok", "k8s-$c-metrics-server", "k8s-$c-scheduler") }
+    foreach ($c in 'eks', 'gke') { Start-Step @("k8s-$c-shim") }
+    Invoke-K8sSeed 1
+    foreach ($c in $clouds) { Start-Step @("k8s-$c-kcm") }
+    Invoke-K8sSeed 2
+    foreach ($c in $clouds) { Start-Step @("k8s-$c-karpenter") }
+    Start-Step @('sim-k8s-front')
+    # The cloud sims read the bundles at start: restart them (the Requires= cascade restarts what depends on them).
+    Invoke-Vps02 'systemctl --user restart sim-aws.service sim-gcp.service sim-azure.service'
+    Invoke-Vps02 'systemctl --user enable --now sim-k8s-tick.timer'
+    Assert-Memory
+    Write-Host 'K8s simulators started. Next: -Action Env (flags), restart hml-backend/worker/beat, seed-hml-accounts.ps1; then verify (README, Kubernetes simulators).'
+}
+function Invoke-K8sStatus {
+    Invoke-Vps02 "systemctl --user list-units 'k8s-*' 'sim-k8s-*' --no-legend --no-pager; podman stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' | grep -E '^k8s-|^sim-k8s-'; free -m"
+}
 function Get-ProdCloudPilotTag {
     # READ-ONLY on vps-01: one `podman ps` listing images. Nothing is restarted, pulled or written there.
     $lines = & ssh -n -i $script:SshKey -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=30 "admin@$Vps01Host" "cd /tmp; sudo -n -u deploy env $($script:UserEnv) podman ps --format '{{.Names}} {{.Image}}'"
@@ -210,7 +295,12 @@ switch ($Action) {
             Send-Tree $tlsStage "$($script:RemoteBase)/tls"
         } finally { Remove-Item $tlsStage -Recurse -Force }
         Invoke-Vps02 "chmod 700 $($script:RemoteBase)/tls && chmod 600 $($script:RemoteBase)/tls/*.key && chmod 644 $($script:RemoteBase)/tls/*.crt"
+        if (Test-Path (Join-Path $K8sDir 'eks\pki\ca.crt')) { Send-K8sSecrets }
         Invoke-Vps02 "podman run --rm --user 0 --entrypoint /app/.venv/bin/python -v $($script:RemoteBase)/tls:/tls:ro -v $($script:RemoteBase)/ca:/out -v $($script:RemoteBase)/bin:/opt/hml-bin:ro $($script:Registry)/cloudpilot-backend:$CpTag /opt/hml-bin/build_ca_bundle.py"
+        # Public certificates only. hml-worker/hml-beat run as uid 100 (setpriv), so the mounted /certs must be
+        # traversable: with 0700 the worker's requests/azure clients failed "Could not find a suitable TLS CA
+        # certificate bundle" (measured on vps-02, 2026-12-04).
+        Invoke-Vps02 "chmod 755 $($script:RemoteBase)/ca && chmod 644 $($script:RemoteBase)/ca/ca-bundle.pem"
     }
     'Units' {
         New-Stage
@@ -221,7 +311,7 @@ switch ($Action) {
     }
     'Up' {
         Assert-Memory
-        Start-Step @('hml-network', 'hml-postgres', 'hml-redis', 'sim-azurite', 'sim-s3', 'sim-bq', 'sim-render', 'sim-aws', 'sim-gcp-provision', 'sim-gcp', 'sim-k8s', 'sim-front', 'sim-azure')
+        Start-Step @('hml-network', 'hml-postgres', 'hml-redis', 'sim-azurite', 'sim-s3', 'sim-bq', 'sim-render', 'sim-k8s-bundle', 'sim-aws', 'sim-gcp-provision', 'sim-gcp', 'sim-k8s', 'sim-front', 'sim-azure')
         Backup-HmlDatabase
         Start-Step @('hml-infisical', 'hml-migrate', 'hml-backend')
         Write-Host '==> create the HML admin (idempotent; the script is read from the CloudPilot checkout, not copied into this repo)'
@@ -247,6 +337,8 @@ switch ($Action) {
         Invoke-Vps02 'systemctl --user restart hml-backend.service hml-worker.service hml-beat.service'
     }
     'SyncProd' { Invoke-SyncProd }
+    'K8s' { Invoke-K8s }
+    'K8sStatus' { Invoke-K8sStatus }
     'Backup' { Backup-HmlDatabase }
     'Status' {
         Invoke-Vps02 "systemctl --user list-units 'hml-*' 'sim-*' --no-legend --no-pager; podman ps --format '{{.Names}} {{.Status}}' | grep -E '^(hml|sim)-' ; free -m; df -h /"

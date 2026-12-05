@@ -1,0 +1,30 @@
+# The kwok apiservers behind the TLS front (FEAT-004). An OVERLAY of compose.tls-front.yaml:
+#
+#   python deploy/k8s-kwok/front.py --tls-dir emulators/azure-sim/tls     # tokens, kwok CAs, leaf SANs, hosts.json
+#   docker compose -f compose.tls-front.yaml -f compose.tls-front.k8s.yaml up -d
+#
+# It mounts the generated state (git-ignored) at /etc/nginx/k8s and the server blocks of the three apiserver
+# hostname families (tls-front/k8s-apiservers.conf), and joins the front to the three kwok cluster networks so it
+# reaches each apiserver by its container name. The network aliases of the three apiserver hostnames
+# (deploy/k8s-kwok/.state/front/hosts.json) are added by the caller that owns the CloudPilot network: they depend on
+# the seeded clusters, and a docker alias cannot be a wildcard.
+name: synthetic-clouds-tls-front
+services:
+  tls-front:
+    volumes:
+      - ../k8s-kwok/.state/front:/etc/nginx/k8s:ro
+      - ./tls-front/k8s-apiservers.conf:/etc/nginx/conf.d/k8s-apiservers.conf:ro
+    networks:
+      kwok_eks: {}
+      kwok_aks: {}
+      kwok_gke: {}
+networks:
+  kwok_eks:
+    external: true
+    name: kwok-kwok-eks
+  kwok_aks:
+    external: true
+    name: kwok-kwok-aks
+  kwok_gke:
+    external: true
+    name: kwok-kwok-gke

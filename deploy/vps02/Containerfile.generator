@@ -14,6 +14,9 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 COPY tools/synthetic_clouds /app/tools/synthetic_clouds
 COPY specs /app/specs
+# k8s_seed reads the CRDs from <repo>/deploy/k8s-kwok/crds (seed.py CRDS); measured on vps-02 2026-12-04: without them the
+# seed failed with "PATCH .../verticalpodautoscalers/payments-api -> 404".
+COPY deploy/k8s-kwok/crds /app/deploy/k8s-kwok/crds
 # The generator also writes the scenarios gabarito to /app/docs/synthetic-clouds (docs/ is not in the context).
 RUN mkdir -p /app/docs/synthetic-clouds && chown -R generator /app/docs
 ENV PATH="/opt/venv/bin:$PATH" PYTHONPATH="/app" PYTHONUNBUFFERED=1 TZ=America/Sao_Paulo

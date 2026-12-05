@@ -100,7 +100,7 @@ from tools.synthetic_clouds.model.network import (
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
-from aws_sim import arns, ids, scope
+from aws_sim import arns, ids, k8s_bundle, scope
 
 INSTANCE = "ec2_instance"
 VOLUME = "ebs_volume"
@@ -399,9 +399,31 @@ def _address(resource: Resource) -> dict[str, Any]:
     }
 
 
+#: ``DescribeInstances`` filters served (plus ``tag:<key>``): what the EKS node collectors send.
+INSTANCE_FILTERS: frozenset[str] = frozenset({"tag-key", "instance-state-name", "instance-type"})
+
+
+def _instance_matches(instance: dict[str, Any], filters: Mapping[str, frozenset[str]]) -> bool:
+    """Whether one ``Instances`` row satisfies every filter (values of one filter are OR-ed)."""
+    tags = {tag["Key"]: tag["Value"] for tag in instance.get("Tags", ())}
+    for name, wanted in filters.items():
+        if name == "tag-key":
+            ok = bool(wanted & tags.keys())
+        elif name.startswith("tag:"):
+            ok = tags.get(name[len("tag:"):]) in wanted
+        elif name == "instance-state-name":
+            ok = instance.get("State", {}).get("Name") in wanted
+        else:
+            ok = instance.get("InstanceType") in wanted
+        if not ok:
+            return False
+    return True
+
+
 def reservations(
     estate: CanonicalEstate,
     instance_ids: Iterable[str] | None = None,
+    filters: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[dict[str, Any], ...]:
     """One ``Reservations`` entry per instance the estate carries, ordered by instance id.
 
@@ -409,19 +431,57 @@ def reservations(
     per account. A reservation groups the instances launched together, and one entry per
     account would assert exactly that; one instance per reservation asserts nothing beyond
     the instance, which the estate does vouch for.
+
+    The nodes of the cluster seeded into kwok (``aws_sim.k8s_bundle``) are appended with the
+    tags EKS puts on the instances of a cluster; their ids are the providerIDs of the seeded
+    Kubernetes nodes. ``filters`` narrows the rows the way ``DescribeInstances`` does.
     """
     launched = scope.first_charge(estate)
     segments = scope.segment_by_resource(estate)
     selection = _selection(instance_ids)
-    return tuple(
+    rows = [
         _reservation(
             resource,
             _instance(resource, launched.get(resource.identity.uuid), segments.get(resource.identity.uuid)),
         )
         for resource in _of_type(estate, INSTANCE)
         if _kept(selection, ids.resource_id(resource))
-    )
+    ]
+    rows.extend(_seeded_reservations(selection))
+    if filters:
+        rows = [r for r in rows if _instance_matches(r["Instances"][0], filters)]
+    return tuple(rows)
 
+
+def _seeded_reservations(selection: frozenset[str] | None) -> list[dict[str, Any]]:
+    """The reservations of the seeded cluster's nodes (empty when no bundle is configured)."""
+    cluster = k8s_bundle.active()
+    if cluster is None:
+        return []
+    rows: list[dict[str, Any]] = []
+    for node in cluster.nodes:
+        if not _kept(selection, node.instance_id):
+            continue
+        instance: dict[str, Any] = {
+            "InstanceId": node.instance_id,
+            "InstanceType": node.instance_type,
+            "State": _instance_state(),
+            "Placement": {"AvailabilityZone": node.zone},
+            "PrivateIpAddress": node.private_ip,
+            "PrivateDnsName": node.private_dns_name,
+            "Architecture": node.arch,
+            "Tags": cluster.instance_tags(node),
+        }
+        if node.launched is not None:
+            instance["LaunchTime"] = node.launched
+        rows.append(
+            {
+                "ReservationId": f"r-{arns.stable_digest(node.instance_id, 17)}",
+                "OwnerId": cluster.account,
+                "Instances": [instance],
+            }
+        )
+    return rows
 
 def instance_statuses(
     estate: CanonicalEstate,

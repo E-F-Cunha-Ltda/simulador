@@ -125,4 +125,28 @@ ROOT_DIRECTORY=cost-exports
 API_PAGE_SIZE=1000
 WINDOW_DAYS=
 EOF
+# Kubernetes FinOps flags of the HML CloudPilot (FEAT-005). hml-app.env is write-once (a new secret would orphan
+# Infisical), so these keys are APPENDED to an existing file when absent and never rewritten. Names and defaults
+# confirmed against backend/app/config.py of the CloudPilot checkout on 2026-12-04: every K8S_FINOPS_* flag below
+# defaults to False there; CUR_RESOURCE_LEVEL_ENABLED defaults to True and is set explicitly because
+# cur_cluster_cost.py attributes cost to a cluster only with it. The lifecycle allowlist names the seeded EKS
+# cluster by its native id (the canonical cluster id), nothing else is allowed to receive a write.
+ensure_var() { # file key value
+  if grep -q "^$2=" "$ENV/$1"; then echo "keep   $1 $2"; else printf '%s=%s\n' "$2" "$3" >>"$ENV/$1"; echo "add    $1 $2"; fi
+}
+ensure_var hml-app.env K8S_FINOPS_ADDONS_ENABLED true
+ensure_var hml-app.env K8S_FINOPS_MANAGEMENT_ACTIONS_ENABLED true
+ensure_var hml-app.env K8S_FINOPS_RIGHTSIZING_ACTIONS_ENABLED true
+ensure_var hml-app.env K8S_FINOPS_DECISION_ACTIONS_ENABLED true
+ensure_var hml-app.env K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED true
+# K8S_FINOPS_ADDON_LIFECYCLE_ENABLED stays OFF (CloudPilot default): aws-sim has no DescribeAddonVersions/CreateAddon/UpdateAddon
+# (documented limit 12 in docs/k8s-kwok-clusters.md), so enabling it would only surface errors in the Nodes tab.
+# Enable it, together with the allowlist below, only after those EKS actions are implemented and covered by a contract test.
+# ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ENABLED true
+# ensure_var hml-app.env K8S_FINOPS_ADDON_LIFECYCLE_ALLOWED_CLUSTERS '["arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171"]'
+ensure_var hml-app.env K8S_POWER_SCHEDULES_ENABLED true
+ensure_var hml-app.env CUR_RESOURCE_LEVEL_ENABLED true
+# FEAT-006: the private-cluster SSM path reads through the shared document aws-sim serves (owner = the HML AWS account).
+ensure_var hml-app.env K8S_OPS_SSM_DOCUMENT_NAME cloudpilot-k8s-read
+ensure_var hml-app.env K8S_OPS_SSM_DOCUMENT_OWNER_ACCOUNT 911368690069
 echo "done: values were generated on this host and not printed"

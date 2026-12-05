@@ -1,0 +1,207 @@
+# Clusters Kubernetes simulados (kwokctl + KWOK + Karpenter KWOK)
+
+> Medido em 2026-12-04 (tarefa `k8s-kwok-coverage`, FEAT-001..006). Nada deste documento foi executado na vps-02: o
+> deploy de HML está pronto e **aguarda autorização** (seção 8). Valores medidos citam a execução; o que não foi
+> medido está dito como tal. Fonte do contrato por aba e nuvem: `docs/regression/k8s-cobertura-abas.md`.
+
+## 1. O que existe
+
+Um cluster Kubernetes por nuvem, com a **API real do Kubernetes** (kube-apiserver, etcd, kube-controller-manager,
+kube-scheduler, KWOK, metrics-server) e o conteúdo gerado do estate, para que o código **real** do CloudPilot
+(`k8s_finops`) leia EKS, AKS e GKE sem tocar numa nuvem de verdade.
+
+| Cloud | Cluster semeado (estate seed 123, `as_of` 2026-02-10) | Versão do apiserver | Porta local |
+|---|---|---|---|
+| EKS | `eks_cluster-0171` (conta 911368690069, us-east-1) | v1.37.1 | 127.0.0.1:16443 |
+| AKS | `aks_cluster-0043_FINAL_v2` (sub-01, westeurope) | v1.36.5 | 127.0.0.1:16444 |
+| GKE | `gke_cluster-0077 (do not delete)` (contoso-prod-01, southamerica-east1) | v1.36.4 | 127.0.0.1:16445 |
+
+- Versões: `registry.k8s.io` publica `v1.37.1`, `v1.36.5` e `v1.36.4`, o mesmo patch dos clusters reais capturados em
+  2026-12-03. O sufixo de fornecedor (`-eks-91f89a9`, `-gke.2377000`) **não pode** vir de um binário upstream: o
+  `/version` mostra a versão simples; o `DescribeCluster` do aws-sim publica `1.37` (major.minor, como a AWS) e o
+  gcp-sim publica `currentMasterVersion` `1.36.4-gke.2377000` (a string capturada).
+- Imagens fixadas por digest em `deploy/k8s-kwok/VERSIONS.md` (kwokctl `v0.8.0`, etcd `3.6.10-0`, KWOK `v0.8.0`,
+  metrics-server `v0.8.1`, Karpenter KWOK `v1.15.1` construído com Go 1.26.10, imagem `localhost/karpenter-kwok:v1.15.1`,
+  id `sha256:76be9226…1bf01b`, 14,9 MB, reprodutível: duas construções deram o mesmo id).
+- Conteúdo: pelo gerador, `python -m tools.synthetic_clouds.k8s_content --cloud aws|azure|gcp --as-of <iso> --out <dir>`
+  escreve `bundle.json` (72–88 KB) + `manifest.json` (sha256), byte a byte igual entre processos. O seeder
+  (`python -m tools.synthetic_clouds.k8s_seed`, stdlib) aplica o bundle por Server-Side Apply (field manager
+  `sim-seed`). Contrato do conteúdo: `specs/k8s-cluster/cluster-content.<cloud>.contract.json` (extensão
+  `.contract.json`, **fora** do glob `specs/*/*.schema.json`: as superfícies de export continuam 60 no `--ready`).
+
+## 2. Arquitetura
+
+```
+CloudPilot (HML)  --TLS, hostname real-->  sim-front / sim-k8s-front (nginx)  --token estático-->  kube-apiserver do cluster
+                                                                                                        |
+        etcd, kube-controller-manager (allowlist D3), kube-scheduler, kwok, metrics-server, Karpenter KWOK
+        shim /metrics do Karpenter (EKS, GKE) <-- proxy Service/Pod do apiserver
+aws-sim / azure-sim / gcp-sim : descoberta (DescribeCluster, listClusterUserCredential, clusters.get), STS/AAD/OAuth, custo
+k8s-sim                       : OpenCost/Prometheus/Kubecost do cluster semeado (fixtures do bundle)
+```
+
+- **Token e front.** O front (`deploy/k8s-kwok/front.py` local; `nginx/k8s-front.conf` na vps-02) aceita qualquer
+  bearer do cliente (token EKS presigned STS, token AAD, token Google) e **troca** pelo token estático do cluster.
+  Na vps-02 o token é o do usuário `cloudpilot` (grupo `cloudpilot-hml`), com o ClusterRole `cloudpilot-hml`
+  (leitura `*/*`; patch/update só em deployments, statefulsets, `/scale`, cronjobs e grupos Karpenter; sem
+  create/delete). Localmente o harness usa `sim-seed` em `system:masters`. Roteia pelo `Host`: os três hostnames reais
+  (`ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com`, `aks-cluster-0043-final-v2-16342b3f68.westeurope.azmk8s.io`,
+  `7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com`) têm alias **só** no `sim-k8s-front`. `kubectl`
+  com `--server https://127.0.0.1` não alcança a nuvem certa (o nginx roteia por `Host`): use o hostname real ou
+  `curl --resolve`.
+- **Allowlist do kube-controller-manager (D3).** `--controllers=deployment,replicaset,statefulset,daemonset,job,cronjob,endpointslice,endpoint,namespace,serviceaccount,disruption`.
+  Motivo medido: sem a lista o HPA controller muda réplicas, o garbage collector e o `podgc` apagam pods semeados e o
+  `nodelifecycle` marca os nós KWOK. Gate de 15 min nas três nuvens: nenhum pod semeado mudou de uid, nome ou nó, nenhum
+  ReplicaSet novo, nenhuma réplica alterada; `kubectl scale deployment/catalog-api --replicas=2` cria um pod que roda
+  num nó KWOK (RS adotado, sem RS novo). O plano B não foi necessário.
+  O apiserver também leva `--disable-admission-plugins=TaintNodesByCondition`: sem isso todo nó novo (inclusive os do
+  Karpenter) fica com `node.kubernetes.io/not-ready:NoSchedule` para sempre, porque quem remove o taint é o
+  `nodelifecycle`, desligado.
+- **`metrics.k8s.io` (A4).** Opção A (spike de ~1 h, **passou**): o KWOK serve `/metrics/nodes/<n>/metrics/resource`
+  e o metrics-server v0.8.1 faz o scrape, registrando o `APIService v1beta1.metrics.k8s.io`. Armadilhas medidas: (1) o
+  KWOK ignora objetos `ClusterResourceUsage`/`ResourceUsage` se a config tem algum, então o `kwokctl.yaml` carrega a regra
+  `sim-usage-from-annotation` (anotação `usage.synthetic-clouds.test/cpu.<container>` e `memory.<container>`); (2) o
+  metrics-server usa `--kubelet-preferred-address-types=Hostname` e o hostname de cada nó é alias do controller KWOK (na
+  vps-02, `AddHost=<hostname>:127.0.0.1` no pod). O uso é função de `usage_at(t)` do bundle (determinístico, sem
+  `datetime.now` no gerador): `kubectl top` bate com o `expected` do bundle (EKS 33/33, AKS 42/42, GKE 42/42; CPU tol.
+  max(2m, 2 %), memória 1 MiB).
+- **D1, métricas do Karpenter.** Tentativa A **passou** e ficou: o Pod do add-on `karpenter` (EKS: `kube-system`, GKE:
+  `karpenter-system`) recebe `status.podIP` = IP do **shim** (escrito uma vez pelo seeder, field manager `sim-karpenter`);
+  o `endpointslice` controller (na allowlist) monta a EndpointSlice; `GET /api/v1/namespaces/<ns>/services/karpenter:http-metrics/proxy/metrics`
+  respondeu 20/20 em 10 min nas duas. O plano B (nginx) **não foi necessário**. O shim é o `k8s-sim`
+  (`GET /karpenter/<aws|gcp>/metrics`, família e rótulos como capturados; `docs/k8s-sim-karpenter-metrics.md`).
+  No AKS não há Service nem Pod `karpenter` (NAP gerenciado): o proxy dá `NotFound`, como o real.
+- **D2, NodePool → NodeClass.** O Karpenter KWOK só gerencia `KWOKNodeClass`. Spike de 10 min por cluster com o
+  Karpenter ligado: `resourceVersion` e uid de NodeClass/NodePool/NodeClaim **fiéis** (EC2NodeClass, AKSNodeClass,
+  GCENodeClass) ficaram inalterados, nenhum foi apagado (o `ListManaged` só trata `KWOKNodeClass`). O plano B **não foi
+  necessário**. O NodePool extra `kwok-lab` (`KWOKNodeClass`, on-demand, limite 4 cpu, `WhenEmptyOrUnderutilized` em 30 s)
+  prova o ciclo vivo: 2 pods de 1 cpu criaram 2 NodeClaims `Ready` em ~5 s; com 0 réplicas, consolidaram em 75 s e
+  `karpenter_nodeclaims_disrupted_total{reason="empty"}` = 2.
+- **Frota e custo.** Nós = `max(2, ceil(horas faturadas/dia ÷ 24))`; as horas por dia dos clusters escolhidos são 14–33,
+  então a frota é 2 nós (nó 0 do pool gerenciado, nó 1 NodeClaim `default`). O preço unitário é o do SKU contratado
+  no estate (0,1632 USD/h AWS/Azure, 0,1139 GCP), não o preço real do tipo capturado (t3.medium, Standard_D2s_v4,
+  e2-standard-2). Fee do control plane: 0 (o estate não tem linha própria).
+- **Tick.** `cluster.ps1 -Action tick [-At <iso>]` (e `sim-k8s-tick.timer` por hora na vps-02) reaplica `usage_at(now)` e
+  redata os eventos semeados (`event_stamp = at - (as_of - created_at)`, field manager `sim-tick`). O relógio é lido pela
+  CLI, nunca pelo gerador. O CronJob `nightly-aggregate` do cluster cria **um Job por dia** (0 2 * * * UTC, `successfulJobsHistoryLimit=3`):
+  as contagens de Job/Pod do `verify` derivam depois de 3 dias.
+
+## 3. Como rodar (local, Docker)
+
+Pré-requisito: `kwokctl` v0.8.0 (`$env:KWOKCTL`, padrão `D:\Projetos\_scratch\bin\`), Docker.
+
+```powershell
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action up -Cloud all        # cria os clusters (kwokctl + config por nuvem)
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action seed -Cloud all -At 2026-02-10T12:00:00Z   # bundle + seeder (idempotente: changes=0)
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action karpenter -Cloud all # Karpenter KWOK por cluster + shim
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action verify -Cloud all    # contagens == bundle, kubectl top == usage_at
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action tick -Cloud all -At 2026-02-10T12:00:00Z
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action gate -Cloud all      # gate D3 (15 min)
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action status|karpenter-down|down -Cloud all
+pwsh -File deploy\k8s-kwok\measure.ps1                              # recursos em 4 fases
+```
+
+`seed` sem `-At` faz o tick no relógio de parede; passe sempre `-At 2026-02-10T12:00:00Z` quando o teste de contrato
+lê `tick.txt`. O estado local (tokens, kubeconfigs, bundles) mora em `deploy/k8s-kwok/.state/`, git-ignorado e em
+todo `.dockerignore`; nenhum segredo entra em imagem ou no repositório.
+
+Contrato contra o código real do CloudPilot (somente leitura; não grava `pycache` nem cache de pytest lá):
+
+```powershell
+# antes: clusters up/seed/karpenter e export_billing.py (venv do gerador)
+$env:K8S_CONTRACT='1'; $env:PYTHONDONTWRITEBYTECODE='1'
+D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\contract_cloudpilot -p no:cacheprovider -q   # 71 passed em 170 s
+```
+
+## 4. O que cada nuvem entrega ao CloudPilot (resumo; matriz completa em `docs/regression/k8s-cobertura-abas.md`)
+
+- **Todas as abas** (Overview, Allocation, Chargeback, Rightsizing, Governance, Nodes, Operations, Config) têm célula
+  OK, LIMITE (diferença asserida com motivo) ou ACHADO (defeito do CloudPilot asserido) para EKS, AKS e GKE.
+- Custo: EKS por tag `aws:eks:cluster-name` (documentada em `eks-using-tags`, lida em 2026-12-04) nas linhas do
+  `eks_cluster`; AKS pelo scope `resourceGroups/MC_*` do Cost Management do azure-sim; GKE por `goog-k8s-cluster-name`
+  nas linhas detalhadas do export do BigQuery, via o proxy do gcp-sim (contorno do `bqemulator`, não do contrato).
+- Escritas governadas: só EKS (NodePool, `workload.apply_requests`, power schedule, goldilocks), com SSA `cloudpilot`.
+
+## 5. Limites que não se fecham (decididos, asseridos por teste)
+
+1. Os nós `kwok-lab` têm `providerID` `kwok://…` e capacidade aproximada (KWOK não emula o instance type de verdade).
+2. `price_estimate`, `interruption_received`, `interruption_deleted` do EKS são séries **sintéticas** com o sufixo
+   `(synthetic: simulador)` no HELP e `simulador_synthetic_series{family}=1`; o GKE não as tem.
+3. AKS NAP é um controller **não observável**: sem Service/Pod `karpenter`; o produto lê só CRDs e `nodeProvisioningProfile`.
+4. Preço de nó (Price List): o filtro `capacitystatus=Used` do CloudPilot **não** tem página oficial; o tipo tem preço sem
+   esse filtro (provado); o atributo não é emitido (decisão 7, `unverified`).
+5. storage e network: 0 no modo nativo do CloudPilot (asserido), pvCost/networkCost 0 no k8s-sim.
+6. Escritas: só EKS; AKS e GKE recusam com `unsupported_provider` (comportamento do produto).
+7. Modo Prometheus: `validate_outbound_endpoint` recusa IP privado (anti-SSRF); só o teste substitui o guard.
+8. Sem logs e sem `exec` de pod: o CloudPilot não usa (`read_namespaced_pod_log`, `connect_get_namespaced_pod_exec` ausentes em `backend/app`).
+9. O front serve **um** apiserver por nuvem: outros clusters da mesma família de hostname mostrariam o cluster semeado
+   (o CloudPilot de HML só tem o semeado configurado).
+10. Os nós que o Karpenter cria (`kwok-lab`) não têm entrada `AddHost` no pod da vps-02, então o uso `metrics.k8s.io`
+    deles fica ausente na HML (igual ao local).
+11. Capturado, não documentado: rótulos `observed` do contrato (`official_url_missing_reason`); não emitidos por falta
+    de fonte: `topology.k8s.aws/zone-id`, `karpenter.azure.com/sku-*`, `kubernetes.azure.com/scalesetpriority`,
+    nome de nó do NAP.
+
+12. **Ciclo de vida de add-on do EKS** (`K8S_FINOPS_ADDON_LIFECYCLE_*`): o `aws-sim` não serve `DescribeAddonVersions`,
+    `CreateAddon` nem `UpdateAddon` (páginas oficiais não lidas nesta entrega) e nenhum teste de contrato os toca. A flag fica
+    **desligada** na HML (`init-env.sh`); a leitura de add-ons (`K8S_FINOPS_ADDONS_ENABLED`) é coberta.
+13. **Exportação de chargeback e ações de decisão** (`K8S_FINOPS_CHARGEBACK_EXPORT_ENABLED`, `K8S_FINOPS_DECISION_ACTIONS_ENABLED`):
+    ligadas na HML, mas **não exercitadas** pela suíte de contrato (ela só lê os totais de chargeback). Não contam como cobertas.
+14. **Rateio do EKS no OpenCost**: `expected.by_namespace` e o allocation do k8s-sim usam 0,6/0,4 também no EKS, cujo produto usa
+    0,5/0,5 (ver seção 6); os números do modo OpenCost do EKS divergem do modo nativo.
+15. **A HML não conta como coberta** até as chaves de podman nunca executadas (`IP=`, `AddHost=`, `Entrypoint=` do pod, etcd rootless,
+    caminho ExternalName→localhost das métricas) e a memória dos one-shots passarem na primeira implantação (README de `deploy/vps02`).
+
+## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
+
+Quinze achados (1–8 herdados da análise de cobertura, 9–15 novos). Lista completa no `docs/regression/k8s-cobertura-abas.md`.
+Os que mudam o resultado: `_read_service_proxy` passa `_preload_content` ao `call_api`, recusado pelo cliente
+kubernetes 37 (o modo `service_proxy` falha em qualquer cluster); `_sum_query_rows` soma o `UsageDate` ao custo do AKS;
+o EKS reparte `cpu_cost` e `memory_cost` em fatias do cluster (cpu + mem ≠ total); labels de Deployment não chegam aos
+snapshots; o parser do CUR legado descarta `resourceTags/aws:*` (a atribuição por tag do EKS só funciona com FOCUS);
+a revalidação estrita de `resourceVersion` falha se um controller escreve o status entre dry-run e apply.
+A fórmula de rateio difere por nuvem (EKS 0,5/0,5, AKS/GKE 0,6/0,4); o `expected.by_namespace` do bundle e o allocation do
+k8s-sim usam 0,6/0,4 para as três, o que **não** é o do EKS (registrado, não alterado).
+
+## 7. Recursos medidos (Docker local, 2026-12-04)
+
+Pico por cluster nas quatro fases: EKS 642, AKS 502, GKE 594 MiB; apiserver 318,8, etcd 56,1, shim 103,1, Karpenter 53,6,
+kcm 35,8, scheduler 34,4, KWOK 36,6, metrics-server 27,5 MiB. Semeadura dos três clusters: 28,6 s. `kubectl top pods -A`:
+169–187 ms. Limites das units (pico + 30 %): 2549 MiB no total (EKS 895, AKS 759, GKE 895). Nada disso foi medido
+sob podman rootless na vps-02.
+
+## 8. Deploy na vps-02 (pronto, **não executado**, aguarda autorização)
+
+Pré-condições: a vps-02 tem ≈13–14 GiB de `MemAvailable` (o deploy aborta abaixo de 6 GiB); o deploy de HML do simulador de 2026-12-03 está de pé;
+a vps-01 (produção) **não** é tocada e nenhum alias de hostname real entra nela (exceção: STS/EKS só no `sim-front` da rede `cloudpilot-hml`).
+
+```powershell
+pwsh -File deploy\vps02\scripts\gen-tls.ps1                 # local: CA do front + PKI dos clusters (%LOCALAPPDATA%\simulador-vps02\k8s); ca.key nunca sobe
+pwsh -File deploy\vps02\scripts\build-push.ps1               # imagens próprias no commit atual
+# construir localhost/karpenter-kwok:v1.15.1 (cabeçalho de deploy/k8s-kwok/karpenter-kwok/Containerfile)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Images
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Certs     # sobe também os segredos dos clusters (allow-list, nunca ca.key)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Env       # acrescenta K8S_FINOPS_* e CUR_RESOURCE_LEVEL_ENABLED ao hml-app.env
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8s       # imagens registry.k8s.io por digest na VPS, units, ordem de subida, seed
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sStatus
+# depois: systemctl --user restart hml-backend hml-worker hml-beat, e seed-hml-accounts.ps1
+```
+
+Ordem do `-Action K8s`: bundle → etcd/apiserver/kwok/metrics-server/scheduler (+ shim) → seed estágio 1 → kcm → seed
+estágio 2 → Karpenter → `sim-k8s-front` → reinício dos três simuladores → `sim-k8s-tick.timer`. O seeder é
+idempotente (segunda execução: `changes=0`).
+
+Não verificado (podman rootless 6.1.4 nunca rodou estas units): chaves `[Pod]` `IP=`/`AddHost=`/`NetworkAlias=`,
+`Entrypoint=`, `DropCapability=ALL` com `Pod=`, etcd/apiserver como root rootless com os volumes, resolução
+`k8s-<c>` pelo aardvark-dns em 10.90.0.1, apiserver → metrics-server por ExternalName `localhost`, variáveis
+`METRICS_PORT`/`HEALTH_PROBE_PORT` do Karpenter (portas 8082/8083), scrape do hostname KWOK por `AddHost`. O pico real do
+one-shot `sim-k8s-bundle` (limite 1536m) não foi medido.
+
+Cascata: reiniciar `k8s-<c>-apiserver` reinicia kcm, scheduler, kwok, metrics-server e Karpenter do pod; reiniciar `sim-k8s-bundle`
+reinicia `sim-aws`, `sim-azure`, `sim-gcp` (e `sim-front`). `hml-worker` e `hml-beat` não voltam sozinhos:
+`systemctl --user start hml-worker hml-beat`.
+
+**Rollback** (tudo é aditivo): `systemctl --user disable --now sim-k8s-tick.timer; systemctl --user stop 'k8s-*' sim-k8s-front`,
+remover os arquivos `k8s-*` e `sim-k8s-*` de `~/.config/containers/systemd`, reinstalar as units dos três simuladores do commit
+anterior (`-Action Units` com a tag anterior) para que deixem de exigir o bundle. Os volumes (`k8s-<c>-etcd`, `sim-k8s-state`) são
+regeneráveis; só remova depois de confirmar. As flags acrescentadas ao `hml-app.env` são inofensivas desligadas: ponha `false` e reinicie as três units do CloudPilot.

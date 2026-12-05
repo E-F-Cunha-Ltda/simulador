@@ -73,7 +73,7 @@ from tools.synthetic_clouds.model.resource import Resource
 
 from tools.synthetic_clouds.render import _aws_read_api as read_api
 
-from aws_sim import arns, ids, scope
+from aws_sim import arns, ids, k8s_bundle, scope
 
 RESOURCE_TYPE = "eks_cluster"
 
@@ -225,6 +225,14 @@ def cluster_document(estate: CanonicalEstate, cluster: Resource) -> dict[str, An
         "status": STATUS_ACTIVE,
         "tags": {key: value for key, value in cluster.tags},
     }
+    seeded = k8s_bundle.is_seeded(name, cluster.parent_scope_id)
+    if seeded is not None:
+        # The cluster seeded into kwok: the version is the apiserver's (major.minor, as EKS publishes
+        # it) and the CA is the one the TLS front signs the endpoint with. Other clusters keep the
+        # constant version and carry no CA, because the front serves one apiserver only.
+        document["version"] = seeded.version
+        if seeded.ca_data is not None:
+            document["certificateAuthority"] = {"data": seeded.ca_data}
     segment = scope.segment_by_resource(estate).get(uuid)
     if segment is not None:
         document["resourcesVpcConfig"]["vpcId"] = segment.segment_id

@@ -63,6 +63,7 @@ import re
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
+from azure_sim import k8s_bundle
 from azure_sim.projections import arm, scope
 
 MANAGED_CLUSTER = "aks_cluster"
@@ -161,15 +162,25 @@ def project_managed_clusters(
     for resource in clusters:
         if resource_group is not None and resource.parent_scope_id != resource_group:
             continue
+        properties: dict[str, object] = {
+            "provisioningState": arm.PROVISIONING_SUCCEEDED,
+            "fqdn": cluster_fqdn(resource),
+        }
+        top_level: dict[str, object] | None = None
+        seeded = k8s_bundle.is_seeded(resource.resource_name, resource.parent_scope_id)
+        if seeded is not None:
+            # The cluster seeded into kwok: the blocks the bundle backs (see ``k8s_bundle``). ``identity`` and
+            # ``sku`` sit BESIDE ``properties`` in ARM; the principal/tenant ids of the captured cluster are
+            # not in the estate, so only the documented ``type`` is published.
+            properties.update(seeded.cluster_properties())
+            top_level = {"identity": {"type": "SystemAssigned"}, "sku": {"name": "Base", "tier": "Free"}}
         rows.append(
             arm.arm_row(
                 estate,
                 resource,
                 arm_type=arm.MANAGED_CLUSTER_TYPE,
-                properties={
-                    "provisioningState": arm.PROVISIONING_SUCCEEDED,
-                    "fqdn": cluster_fqdn(resource),
-                },
+                properties=properties,
+                top_level=top_level,
             )
         )
     return rows

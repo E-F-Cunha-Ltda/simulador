@@ -58,6 +58,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from k8s_sim.projections import cluster_content
+
 #: The cluster served when the request names no cluster of the estate. It is the
 #: synthetic cluster of the previous phase (S4a) and it is **not** one of the estate's
 #: clusters: the fixture is the catalog of the estate, and a request that wants an
@@ -535,6 +537,19 @@ def allocation_sets(
     gets **no set at all**: an empty list. The answer does not invent a cluster.
     """
     alloc_filter = alloc_filter or AllocationFilter()
+
+    seeded = cluster_content.resolve(alloc_filter.cluster)
+    if seeded is not None:
+        # The cluster seeded into kwok: namespaces, controllers and costs come from the bundle.
+        return cluster_content.allocation_sets(
+            seeded,
+            start,
+            end,
+            accumulate_all=accumulate == ACCUMULATE_ALL,
+            aggregate=aggregate,
+            namespace=alloc_filter.namespace,
+            controller=alloc_filter.controller,
+        )
 
     cluster = resolve_cluster(alloc_filter)
     if cluster is None or not alloc_filter.matches_workload():

@@ -493,6 +493,9 @@ def test_tags_carry_the_documented_resource_tag_prefix(
     tagged = 0
     for line, row in _bound_rows(estate, rows):
         tags = {} if line.resource_uuid is None else dict(resources[line.resource_uuid].tags)
+        if line.resource_uuid is not None and resources[line.resource_uuid].resource_type == "eks_cluster":
+            # the AWS-generated cost allocation tag (render/aws_cluster_tag.py cites the source)
+            tags["aws:eks:cluster-name"] = resources[line.resource_uuid].resource_name
         expected = {key: value for key, value in tags.items() if value}
         assert json.loads(row["resource_tags"]) == expected
         assert json.loads(row["tags"]) == {f"resourceTags/{key}": value for key, value in expected.items()}

@@ -15,6 +15,11 @@ NetworkAlias=config.googleapis.com
 NetworkAlias=container.googleapis.com
 NetworkAlias=securitycenter.googleapis.com
 NetworkAlias=opencost.synthetic-clouds.test
+# FEAT-006: the EKS governed-write path dials the real STS/EKS names (no endpoint override). ONLY here, on
+# cloudpilot-hml (no real account on this network); never on vps-01 (test_vps02_units.py).
+NetworkAlias=sts.amazonaws.com
+NetworkAlias=sts.us-east-1.amazonaws.com
+NetworkAlias=eks.us-east-1.amazonaws.com
 Volume=%h/.config/cloudpilot-hml/tls:/certs:ro
 Volume=%h/.config/cloudpilot-hml/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 DropCapability=ALL

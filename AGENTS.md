@@ -526,6 +526,26 @@ em 2026-10-28 (`account_mismatch` numa credencial válida). A regra é a mesma: 
 real nunca entra numa rede onde rode uma conta real.** Usar só `endpoint_overrides` não basta:
 SCC (gRPC), Compute, Container e Infra Manager do GCP dependem do hostname.
 
+**Exceção decidida (2026-12-04, FEAT-006):** `sts.amazonaws.com`, `sts.us-east-1.amazonaws.com` e `eks.us-east-1.amazonaws.com` são alias do `sim-front` **somente** na rede `cloudpilot-hml` da vps-02 (o caminho de escrita governada do EKS no CloudPilot disca esses nomes sem endpoint override). Nunca na vps-01, nunca num compose: `test_vps02_units.py::test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network` reprova o resto. Detalhes em `deploy/vps02/README.md`.
+**Proxy de BigQuery no gcp-sim: contorno do emulador de terceiros, não do contrato (decisão A, 2026-12-04, FEAT-006).**
+O BigQuery liga `FROM t, UNNEST(labels) AS labels WHERE labels.key ...` (o alias do array desaninhado sombreia a
+coluna); é a forma que a página GKE cost allocation publica
+(`https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cost-allocations`, lida em 2026-12-04) e a que o
+CloudPilot envia (`k8s_finops/providers/gcp.py`). O `bqemulator` (DuckDB) responde
+`Binder Error: Ambiguous reference to column name "labels"`. O `gcp-sim` serve `/bigquery/**` quando
+`GCP_SIM_BIGQUERY_UPSTREAM` está definido (`gcp_sim/routers/bigquery_proxy.py`) e renomeia **só** o alias igual à
+coluna (`labels__unnest`) e as referências pontilhadas a ele; query sem colisão e qualquer outra requisição passam byte
+a byte, e o SQL do produto não muda. O `server` de `bigquery.googleapis.com` do `tls-front/nginx.conf` aponta para o
+`gcp-sim`, que encaminha ao `bigquery-emulator:9050` (HML: `sim-gcp.container`; local: `compose.gcp.yaml`).
+`emulators/gcp-sim/tests/test_bigquery_proxy.py` e `tests/contract_cloudpilot/test_bigquery_proxy_contract.py`
+(a query publicada responde pelo proxy igual ao emulador com o alias renomeado à mão) provam o contorno.
+**Dois outros comportamentos do simulador que a FEAT-006 decidiu (2026-12-04).** O `tick` redata os eventos semeados
+para o próprio relógio, de forma determinística (`event_stamp = at - (as_of - created_at)`, field manager `sim-tick`,
+sem `datetime.now` no gerador), mantendo dedupe e contagens iguais ao bundle: sem isso a janela de 1 h do produto
+só via os eventos dos controllers (decisão B). O `aws-sim` executa o programa do **próprio** documento SSM do
+CloudPilot (`AWS_SIM_K8S_SSM_DOCUMENT`, `aws_sim/ssm_node.py`) contra o apiserver do cluster, e os read sets
+`ops`, `nodes`, `metrics` e `consolidation` do caminho privado do EKS terminam `Success` (decisão 6).
+
 **Por que não na máquina local.** A ingestão do CloudPilot é agendada e precisaria alcançar o
 simulador a partir da VPS; um túnel reverso para a máquina do operador não é possível.
 
@@ -616,6 +636,62 @@ encontrados no deploy, corrigidos e versionados:
 diária soma ≈1 MB no s3mock e ≈18 MB no BigQuery. Ingestão de um dia no banco de HML: AWS cur-legacy 2 970 linhas
 (3 dias), GCP 1 110, Azure 475. Os aliases de hostname real resolvem para `10.90.0.x` só na rede `cloudpilot-hml`;
 os containers da rede `cloudpilot` da vps-02 e o backend da produção na vps-01 resolvem os endereços públicos reais.
+## Cobertura Kubernetes dos três clusters (EKS, AKS, GKE) — kwokctl + KWOK + Karpenter KWOK (2026-12-04)
+
+Um cluster Kubernetes **real** (kube-apiserver, etcd, kube-controller-manager, kube-scheduler, KWOK, metrics-server) por
+nuvem, semeado a partir do estate, para o código real do CloudPilot (`k8s_finops`) ler. Documento completo (arquitetura,
+D1/D2/D3, limites, deploy da vps-02, **não executado**): `docs/k8s-kwok-clusters.md`. Matriz aba × nuvem medida e os 15
+achados A13 do CloudPilot: `docs/regression/k8s-cobertura-abas.md`. Métricas do Karpenter: `docs/k8s-sim-karpenter-metrics.md`.
+
+```powershell
+pwsh -File deploy\k8s-kwok\cluster.ps1 -Action up|seed|karpenter|verify|tick|gate|status|karpenter-down|down -Cloud eks|aks|gke|all
+# sempre -At 2026-02-10T12:00:00Z no seed/tick (sem -At o tick usa o relógio de parede e o tick.txt muda)
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.k8s_content --cloud aws|azure|gcp --as-of 2026-02-10T12:00:00Z --out <dir>
+.\.venv\Scripts\python.exe -m tools.synthetic_clouds.k8s_seed ...        # idempotente: segunda execução, changes=0
+# contrato contra o CloudPilot real (somente leitura; interpretador do CloudPilot; clusters up/seed/karpenter antes):
+$env:K8S_CONTRACT='1'; $env:PYTHONDONTWRITEBYTECODE='1'
+D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\contract_cloudpilot -p no:cacheprovider -q   # 71 passed, 170 s
+```
+
+Fatos medidos que valem para quem mexer aqui:
+
+* **A medição de partida mudou.** `--ready` e `--matrix` reportam **60** superfícies (a lista de 49 acima é anterior),
+  `--destinations` 60 (11 publicadas, 5 sob demanda, 44 rotas ao vivo, 0 lacunas), `--scores` 100,00 % (415/415 contadas),
+  ruff 4 erros nomeados, mypy 9. `baseline.json` do task guarda os números. O contrato novo mora em
+  `specs/k8s-cluster/*.contract.json`, **fora** do glob `specs/*/*.schema.json`, para não virar superfície de export.
+* **Suíte do gerador medida em 2026-12-04** (fim do trabalho, branch `feat/k8s-kwok-coverage`): **1875 passed, 4 failed,
+  20 skipped** (1899 coletados), 818 s; no início do trabalho, 1568 passed com as mesmas 4 falhas.
+  **As 4 falhas** (`test_cloudpilot_contract_cost_aws.py` 2, `test_cloudpilot_reads.py` 2) são deriva do pino do
+  repositório CloudPilot, que avançou: não vêm deste trabalho.
+* **`mypy -p tools.synthetic_clouds` rodado de um worktree checa o checkout pai** (caminhos absolutos do venv): em módulo
+  novo use `mypy -m <módulo> --config-file tools\synthetic_clouds\pyproject.toml`; a forma `-p` oficial vale no checkout principal.
+* **Estado e chaves.** `deploy/k8s-kwok/.state/` (tokens, kubeconfigs, bundles) é git-ignorado e está em todo
+  `.dockerignore`; testes reprovam se chegar a uma imagem. A PKI de HML dos clusters é gerada por
+  `deploy/vps02/scripts/gen_k8s_pki.py` (via `gen-tls.ps1`) em `%LOCALAPPDATA%\simulador-vps02\k8s`; `ca.key` nunca sobe.
+* **O front troca o bearer por um token estático.** Local: `sim-seed` (`system:masters`); vps-02: `cloudpilot` com o
+  ClusterRole `cloudpilot-hml` (leitura `*/*`, patch/update só em deployments, statefulsets, `/scale`, cronjobs e grupos Karpenter).
+  Um `403` numa ação governada em HML é um verbo que falta nesse ClusterRole.
+* **kcm com allowlist (D3) e apiserver sem `TaintNodesByCondition`.** Sem a allowlist o HPA muda réplicas e o `podgc`/GC
+  apagam pods semeados; sem a flag nenhum nó novo (nem os do Karpenter) tira o taint `not-ready`. Gate de 15 min passou nas três nuvens.
+* **StatefulSet:** o seeder escreve `OnDelete` até os pods terem `updateRevision` e só então `RollingUpdate`
+  (o controller apagava o pod semeado). O CronJob cria um Job real por dia (0 2 * * * UTC): as contagens de Job/Pod derivam após 3 dias.
+* **`metrics.k8s.io`:** o KWOK serve `/metrics/nodes/<n>/metrics/resource` com a regra `sim-usage-from-annotation`; o
+  metrics-server usa `Hostname` e cada nó é alias (docker) ou `AddHost` (podman) do controller KWOK. Bate com `usage_at(t)` do bundle.
+* **Karpenter:** EKS e GKE têm Service/Pod `karpenter` cujo `podIP` é o do shim (`k8s-sim`, `/karpenter/<aws|gcp>/metrics`);
+  AKS **nunca** tem (NAP gerenciado). NodePool/NodeClaim/NodeClass fiéis ficam intactos (o KWOK só trata `KWOKNodeClass`);
+  `kwok-lab` é o pool vivo. Séries `price_estimate`/`interruption_*` do EKS são sintéticas e marcadas `(synthetic: simulador)`.
+* **Testes novos** (medido 2026-12-04): contrato `tests/contract_cloudpilot` 71; vps02 (units, K8s, chaves, apiserver) 280;
+  `k8s-sim` 201 passed/1 skipped (venv próprio, fora do repositório); aws-sim, azure-sim e gcp-sim têm testes novos e a mesma
+  lista de falhas de ambiente que o HEAD anterior (47, 3 e 12-13). Rode cada emulador no próprio venv.
+* **GCP/BigQuery:** o `gcp-sim` serve `/bigquery/**` na frente do `bqemulator` quando `GCP_SIM_BIGQUERY_UPSTREAM` está
+  definido, só para o alias de `UNNEST(labels) AS labels` (acima, em "Onde o simulador roda"). **HML:** a lista de fatos
+  implantados continua sendo a de 2026-12-03; as units Kubernetes (`k8s-*`, `sim-k8s-*`) estão **prontas e não implantadas**
+  (`deploy/vps02/README.md`, seção "Kubernetes simulators"): o deploy exige autorização do usuário.
+* **Escopo que fecha e o que não fecha.** Cada aba tem célula OK/LIMITE/ACHADO nas três nuvens. Não fecham, e estão
+  asseridos: `providerID kwok://` e capacidade aproximada dos nós do `kwok-lab`; nomes sintéticos de série; NAP do AKS
+  inobservável; preço do nó só no EKS (e sem `capacitystatus`, sem página oficial); storage/network 0 no modo nativo;
+  escritas só no EKS; modo Prometheus recusado pelo anti-SSRF do produto na HML; sem logs/exec.
+
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 
 **A documentação do GCP mudou de slug.** O padrão antigo

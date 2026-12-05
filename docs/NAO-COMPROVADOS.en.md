@@ -812,7 +812,7 @@ Spec: [`specs/aws/eks-describe-nodegroup.schema.json`]](../specs/aws/eks-describ
 
 | kind | item | declared reason |
 |---|---|---|
-| field | `amiType` | The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id. |
+| field | `amiType` | The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id. Exception: the cluster seeded into kwok (FEAT-006) publishes the CAPTURED value of the reference EKS cluster (AL2023_x86_64_STANDARD, capture of 2026-12-03; a value of the AmiType enum of https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html, read 2026-12-04), for its managed node group only; the estate clusters still carry no such member. |
 | field | `capacityType` | The canonical model has no node groups (the simulator's eks.py derives ONE per cluster by name only); no capacity, network or image attribute has a source, and the consumer applies a default when absent (resources.py:288-312). |
 | field | `createdAt` | The canonical model has no node group resource: the simulator derives ONE per cluster and asserts only what the estate backs (the cluster subnet, the size and types of the account/region EC2 instances, ON_DEMAND, a derived role); this member has no source, and the consumer applies a default when it is absent (resources.py:288-312). |
 | field | `diskSize` | Each EC2 instance of the estate has its own root volume size (32/64/128/256 GiB, per instance); the node group has ONE diskSize and picking one of the values would invent the group configuration. |

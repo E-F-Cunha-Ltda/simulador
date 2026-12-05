@@ -1,0 +1,1013 @@
+{
+  "cloud": "azure",
+  "contract": "k8s-cluster-content",
+  "fields": {
+    "ClusterContent.as_of": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.control_plane_fee_usd_per_day": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.cost_days": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.events": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.hpas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.identity": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.jobs": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.namespaces": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.nodeclaims": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.nodeclasses": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.nodepools": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.nodes": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.pdbs": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.pods": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.pvcs": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.replicasets": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.seed": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.unit_price_usd_per_node_hour": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.vpas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterContent.workloads": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.cloud": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.cluster_id": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md estate/sim convention (aws-sim eks.py, azure-sim containerservice.py, gcp-sim container.py)",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "ClusterIdentity.kubernetes_version": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md sections 3.1, 3.2, 3.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "ClusterIdentity.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.native_scope": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.node_resource_group": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md real-clusters-report 7.5 and aks-real-cluster-report",
+      "evidence_date": "2026-12-03",
+      "note": "MC_<rg>_<cluster>_<region>",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "ClusterIdentity.region": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.resource_group": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.resource_uuid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ClusterIdentity.scope_id": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.cpu_limit_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.cpu_request_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.image": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.mem_limit_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.mem_request_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ContainerSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "CostDay.billed_cost": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "CostDay.day": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "CostDay.node_hours": {
+      "reason": "billed pricing_quantity of the estate line (hours of the node SKU)",
+      "status": "internal"
+    },
+    "CostDay.unit_price": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.count": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.event_type": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.involved_kind": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.involved_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.involved_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.message": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.reason": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.reporting_controller": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "EventSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.cpu_target_percent": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.current_cpu_percent": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 3.1 (HPA autoscaling/v2 with currentMetrics)",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "HpaSpec.current_replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.desired_replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.max_replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.min_replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.target_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "HpaSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "JobSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "JobSpec.cronjob_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "JobSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "JobSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "JobSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NamespaceSpec.labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NamespaceSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NamespaceSpec.system": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NamespaceSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.allocatable": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.capacity": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.conditions": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "Launched, Registered, Initialized, Consolidatable, Ready",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClaimSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.instance_type": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.name": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "<nodepool>-<5 chars>",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClaimSpec.node_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.nodepool": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.provider_id": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 7.1 (GKE) / 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClaimSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClaimSpec.zone": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClassSpec.conditions": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClassSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClassSpec.group": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClassSpec.kind": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClassSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClassSpec.spec": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeClassSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeClassSpec.version": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodePoolSpec.conditions": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "a LIST of conditions (the CloudPilot reader only accepts a dict: product finding 1)",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodePoolSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.limits": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.node_class_group": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodePoolSpec.node_class_kind": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodePoolSpec.node_class_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.nodes": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.requirements": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://karpenter.sh/docs/concepts/scheduling/",
+      "status": "verified"
+    },
+    "NodePoolSpec.resources": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodePoolSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.allocatable": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 6 (matrix, Nodes: capacity/allocatable)",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeSpec.annotations": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.billed_hours_on_as_of_day": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.capacity": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 6 (matrix, Nodes: capacity/allocatable)",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.instance_type": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "NodeSpec.internal_ip": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.labels": {
+      "note": "per-key sources in the labels table",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "NodeSpec.name": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 7.6",
+      "evidence_date": "2026-12-03",
+      "note": "AWS ip-10-77-a-b.<domain>; GKE gke-<cluster>-<pool>-<hash>-<4>, karpenter-<nodepool>-<suffix>; AKS VMSS aks-<pool>-<8 digits>-vmss<6 digits>; AKS NAP name format NOT registered (unverified): the NodeClaim name is used as an opaque name",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeSpec.nodeclaim": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.origin": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.pool": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.provider_id": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 7.5",
+      "evidence_date": "2026-12-03",
+      "note": "aws:///<zone>/i-<17 hex> | azure:///subscriptions/<sub>/resourceGroups/mc_...; gce://<project>/<zone>/<instance>",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "NodeSpec.region": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "NodeSpec.taints": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "NodeSpec.zone": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "OwnerRef.api_version": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "OwnerRef.controller": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "OwnerRef.kind": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "OwnerRef.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "OwnerRef.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.current_healthy": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.expected_pods": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.min_available": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.target_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PdbSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.containers": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.node_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.owner": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.phase": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.pvc_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PodSpec.workload_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.request_gi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.storage_class": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.volume_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "PvcSpec.workload_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.deployment_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.pod_template_hash": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "ReplicaSetSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "UtilizationProfile.category": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "UtilizationProfile.cpu_ratio": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "UtilizationProfile.mem_ratio": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "UtilizationProfile.peak_factor": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.container": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.lower_cpu_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.lower_mem_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.target_cpu_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.target_mem_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.uncapped_cpu_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.uncapped_mem_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.upper_cpu_m": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaRecommendation.upper_mem_mi": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaSpec.conditions": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md CloudPilot addons/vpa/reader.py",
+      "evidence_date": "2026-12-03",
+      "note": "RecommendationProvided, LowConfidence, FetchingHistory",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "VpaSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaSpec.recommendations": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md CloudPilot addons/vpa/reader.py (read-only consumer) + autoscaling.k8s.io/v1",
+      "evidence_date": "2026-12-03",
+      "note": "target/lowerBound/upperBound/uncappedTarget",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "VpaSpec.target_uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "VpaSpec.update_mode": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.containers": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.created_at": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.kind": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.namespace": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.pod_labels": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.profile": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.pvc_template": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.replicas": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.schedule": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.service_name": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.system": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    },
+    "WorkloadSpec.uid": {
+      "reason": "simulator representation or generator-chosen value; not published as a cloud field",
+      "status": "internal"
+    }
+  },
+  "labels": {
+    "app.kubernetes.io/name": {
+      "reason": "label chosen by the workload owner; no provider contract (team/environment/product/department are the FinOps governance labels CloudPilot checks)",
+      "status": "customer-defined"
+    },
+    "department": {
+      "reason": "label chosen by the workload owner; no provider contract (team/environment/product/department are the FinOps governance labels CloudPilot checks)",
+      "status": "customer-defined"
+    },
+    "environment": {
+      "reason": "label chosen by the workload owner; no provider contract (team/environment/product/department are the FinOps governance labels CloudPilot checks)",
+      "status": "customer-defined"
+    },
+    "karpenter.azure.com/aksnodeclass": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "karpenter.sh/capacity-type": {
+      "note": "values reserved, spot, on-demand; only on-demand is emitted (the estate has no spot price)",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://karpenter.sh/docs/concepts/scheduling/",
+      "status": "verified"
+    },
+    "karpenter.sh/initialized": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md sections 3.1, 3.2, 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "karpenter.sh/nodepool": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://karpenter.sh/docs/concepts/scheduling/",
+      "status": "verified"
+    },
+    "karpenter.sh/registered": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md sections 3.1, 3.2, 4.3",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "kubernetes.azure.com/agentpool": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 3.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "kubernetes.azure.com/cluster": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 3.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "kubernetes.azure.com/mode": {
+      "evidence": ".agents/tasks/k8s-kwok-karpenter/real-clusters-report.md section 3.2",
+      "evidence_date": "2026-12-03",
+      "note": "",
+      "official_url_missing_reason": "documentation page not read in this task; value read from a real cluster capture",
+      "status": "observed"
+    },
+    "kubernetes.io/arch": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "kubernetes.io/hostname": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "kubernetes.io/metadata.name": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "kubernetes.io/os": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "node.kubernetes.io/instance-type": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "product": {
+      "reason": "label chosen by the workload owner; no provider contract (team/environment/product/department are the FinOps governance labels CloudPilot checks)",
+      "status": "customer-defined"
+    },
+    "team": {
+      "reason": "label chosen by the workload owner; no provider contract (team/environment/product/department are the FinOps governance labels CloudPilot checks)",
+      "status": "customer-defined"
+    },
+    "topology.kubernetes.io/region": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    },
+    "topology.kubernetes.io/zone": {
+      "note": "",
+      "read_date": "2026-12-04",
+      "reference_urls": [],
+      "source_url": "https://kubernetes.io/docs/reference/labels-annotations-taints/",
+      "status": "verified"
+    }
+  },
+  "model_gaps": [
+    "no spot offering (the estate has no spot price): Karpenter offerings are on-demand only",
+    "instance types limited to those with captured allocatable (aws t3.medium, azure Standard_D2s_v4 2 vCPU/8 GiB, gcp e2-standard-2)",
+    "control plane fee is 0: the estate bills no separate control plane line",
+    "billed node SKU price is the estate's generic node SKU, not the real instance price of the captured type"
+  ],
+  "not_emitted": {
+    "cloud.google.com/gke-provisioning": {
+      "reason": "on-demand GKE pool node never measured (real-clusters-report 7.2)",
+      "status": "unverified"
+    },
+    "cloud.google.com/gke-spot": {
+      "reason": "on-demand GKE pool node never measured (real-clusters-report 7.2)",
+      "status": "unverified"
+    },
+    "goldilocks.fairwinds.com/enabled": {
+      "reason": "Goldilocks documentation not read in this task",
+      "status": "unverified"
+    },
+    "karpenter.azure.com/sku-*": {
+      "reason": "individual values not tabulated (real-clusters-report 7.4)",
+      "status": "unverified"
+    },
+    "kubernetes.azure.com/priority": {
+      "reason": "values not tabulated (real-clusters-report 7.2)",
+      "status": "unverified"
+    },
+    "kubernetes.azure.com/scalesetpriority": {
+      "reason": "values not tabulated (real-clusters-report 7.2)",
+      "status": "unverified"
+    },
+    "topology.k8s.aws/zone-id": {
+      "reason": "varies per account (real-clusters-report 3.1); no mapping source",
+      "status": "unverified"
+    }
+  },
+  "read_date": "2026-12-04",
+  "scope": "Cluster content emitted by tools/synthetic_clouds/generate/k8s_content.py. NOT a *.schema.json surface: the 49/60 export surfaces do not move.",
+  "status_legend": {
+    "customer-defined": "chosen by the workload owner; no provider contract",
+    "internal": "simulator-side representation, never published as a cloud field",
+    "observed": "value read from a real cluster on 2026-12-03 (evidence); no documentation page was read; official_url_missing_reason says why",
+    "unverified": "NOT emitted; reason says what is missing",
+    "verified": "official documentation page (source_url) read on read_date"
+  },
+  "version": 1
+}
