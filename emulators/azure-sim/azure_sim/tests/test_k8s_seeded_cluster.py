@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -170,3 +171,45 @@ def test_inert_without_a_bundle() -> None:
     client = TestClient(create_app(load_settings({})))
     row = project_managed_clusters(client.app.state.estate)[0]
     assert set(row["properties"]) == {"provisioningState", "fqdn"}  # type: ignore[arg-type]
+
+def test_a_wall_clock_window_answers_the_bundle_profile(seeded) -> None:
+    """The consumer asks for wall-clock days; the bundle only bills the estate's own window.
+
+    Measured on vps-02 (2026-12-05): before this, every day of the sync window answered zero rows and the AKS
+    sync ingested 0 records. The profile is answered, wrapped on its own length, for the days outside its horizon.
+    """
+    client, _, subscription, _, node_rg = seeded
+    rows = _query(
+        client,
+        f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
+        timePeriod={"from": "2026-12-01", "to": "2026-12-06"},
+    ).json()["properties"]["rows"]
+    assert [row[1] for row in rows] == [20261201, 20261202, 20261203, 20261204, 20261205]
+    ordered = [cost for _, cost in sorted(COSTS)]
+    expected = [float(ordered[date(2026, 12, day).toordinal() % len(ordered)]) for day in range(1, 6)]
+    assert [row[0] for row in rows] == pytest.approx(expected)
+    assert sum(row[0] for row in rows) > 0
+
+
+def test_the_per_day_query_the_sync_sends_answers_one_non_zero_row(seeded) -> None:
+    """``k8s_finops_sync._sync_cluster`` calls ``get_cluster_costs(id, d, d)``, one day per call."""
+    client, _, subscription, _, node_rg = seeded
+    for day in ("2026-12-03", "2026-12-04"):
+        rows = _query(
+            client,
+            f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
+            timePeriod={"from": day, "to": (date.fromisoformat(day) + timedelta(days=1)).isoformat()},
+        ).json()["properties"]["rows"]
+        assert len(rows) == 1, rows
+        assert rows[0][1] == int(day.replace("-", ""))
+        assert rows[0][0] > 0
+
+
+def test_a_day_inside_the_bundles_horizon_is_answered_verbatim(seeded) -> None:
+    client, _, subscription, _, node_rg = seeded
+    rows = _query(
+        client,
+        f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
+        timePeriod={"from": "2026-02-09", "to": "2026-02-10"},
+    ).json()["properties"]["rows"]
+    assert [(row[0], row[1]) for row in rows] == [(4.25, 20260209)]
