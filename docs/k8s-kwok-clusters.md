@@ -151,6 +151,17 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     0,5/0,5 (ver seção 6); os números do modo OpenCost do EKS divergem do modo nativo.
 15. **A HML não conta como coberta** até as chaves de podman nunca executadas (`IP=`, `AddHost=`, `Entrypoint=` do pod, etcd rootless,
     caminho ExternalName→localhost das métricas) e a memória dos one-shots passarem na primeira implantação (README de `deploy/vps02`).
+    *(Resolvido em 2026-12-04/05: as chaves funcionaram e os one-shots foram medidos. Ver `deploy/vps02/README.md`.)*
+16. **Custo do AKS fora da janela de wall-clock** (medido em 2026-12-05 na vps-02). O `azure.py::get_cluster_costs` do produto
+    consulta o Cost Management no escopo do *node resource group* (`…/resourceGroups/MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`).
+    O `azure-sim` casa esse escopo com `seeded_for_node_resource_group` e responde as linhas de
+    `bundle.content.cost_days` — que vão de **2026-01-01 a 2026-02-10** (o `as_of` do bundle, seed 123). O produto pede a janela do
+    relógio (2026-12-01..05), então `POST …/CostManagement/query` responde **200 com 0 linhas**, `get_cluster_costs` cai em
+    `if cluster_total_cost <= 0: return []` e o sync termina `success` com `records_synced=0`. A matriz acima mediu
+    2026-02-04..10, que **cabe** no bundle — a célula AKS era OK no contrato e não é na HML. EKS e GKE não sofrem disso: o EKS lê
+    o CUR/FOCUS entregue e o GKE lê o BigQuery, ambos com datas de relógio. Fechar exige redatar `cost_rows` para a janela pedida
+    com a mesma regra determinística do `tick` (`event_stamp = at - (as_of - created_at)`) ou regerar o bundle com `K8S_AS_OF` no
+    relógio e re-semear. **Não foi alterado**: a decisão e o teste ficam para a próxima entrega.
 
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 
