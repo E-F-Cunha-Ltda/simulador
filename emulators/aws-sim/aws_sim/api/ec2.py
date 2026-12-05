@@ -170,6 +170,39 @@ def _vpc_attribute(estate: CanonicalEstate, form: Mapping[str, str]) -> dict[str
     return answer
 
 
+def _parsed_filters(form: Mapping[str, str]) -> dict[str, frozenset[str]]:
+    """Every ``Filter.N.Name`` with its ``Filter.N.Value.M`` set, unvalidated."""
+    names: dict[int, str] = {}
+    values: dict[int, set[str]] = {}
+    for key, value in form.items():
+        parts = key.split(".")
+        if parts[0] != "Filter" or len(parts) < 3 or not parts[1].isdigit():
+            continue
+        index = int(parts[1])
+        if parts[2] == "Name" and len(parts) == 3:
+            names[index] = value.strip()
+        elif parts[2] == "Value":
+            values.setdefault(index, set()).add(value.strip())
+    return {name: frozenset(values.get(index, set())) for index, name in names.items()}
+
+
+def _instance_filters(form: Mapping[str, str]) -> dict[str, frozenset[str]]:
+    """The ``Filter.N`` parameters of ``DescribeInstances`` (``tag-key``, ``tag:<key>``, ``instance-state-name``, ``instance-type``).
+
+    CloudPilot selects the nodes of a cluster with ``tag-key=kubernetes.io/cluster/<name>`` and
+    ``instance-state-name=running``; any other name is refused rather than answered unfiltered.
+    """
+    filters = _parsed_filters(form)
+    for name in filters:
+        if name not in ec2.INSTANCE_FILTERS and not name.startswith("tag:"):
+            raise AwsApiError(
+                CODE_INVALID_PARAMETER,
+                f"Filter {name!r} is not served by the EC2 simulator for DescribeInstances; "
+                f"supported: {", ".join(sorted(ec2.INSTANCE_FILTERS))}, tag:<key>.",
+            )
+    return filters
+
+
 def _route_table_filters(form: Mapping[str, str]) -> dict[str, frozenset[str]]:
     """The ``Filter.N`` parameters of ``DescribeRouteTables``, as name -> accepted values.
 
@@ -219,7 +252,8 @@ def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str])
         )
 
     filters = _route_table_filters(form) if action == "DescribeRouteTables" else None
-    if filters is None:
+    instance_filters = _instance_filters(form) if action == "DescribeInstances" else None
+    if filters is None and instance_filters is None:
         _refuse_filters(form)
 
     if action == _ATTRIBUTE_ACTION:
@@ -227,7 +261,9 @@ def dispatch_form(estate: CanonicalEstate, region: str, form: Mapping[str, str])
     else:
         read = _READS[action]
         selection = _selection(form, action, read.selectors)
-        if filters is not None:
+        if instance_filters is not None:
+            result = {read.member: list(ec2.reservations(estate, selection, instance_filters))}
+        elif filters is not None:
             result = {read.member: list(ec2.route_tables(estate, selection, filters))}
         else:
             result = {read.member: list(read.project(estate, selection))}

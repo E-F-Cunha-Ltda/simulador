@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
@@ -31,10 +32,11 @@ from azure_sim.api.common import (
     get_settings,
     require_api_version,
 )
+from azure_sim import k8s_bundle
 from azure_sim.api.paging import page_rows_and_link
 from azure_sim.exporter.blob_writer import AzuriteBlobWriter, BlobWriter
 from azure_sim.exporter.runner import run_export
-from azure_sim.projections.cost_query import project_cost_query, query_result
+from azure_sim.projections.cost_query import build_columns, project_cost_query, query_result
 from azure_sim.projections.prices import project_price_sheet
 from azure_sim.projections.reservations import project_reservations
 
@@ -229,19 +231,57 @@ def _continuation_body(request: Request) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def _query_response(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+_NODE_RESOURCE_GROUP_SCOPE = re.compile(r"/resourcegroups/(?P<group>MC_[^/]+)/?$", re.IGNORECASE)
+
+
+def _node_resource_group_projection(
+    scope: str, body: dict[str, Any], aggregations: dict[str, str], dimensions: list[str] | None, currency: str
+) -> dict[str, Any] | None:
+    """The answer for a scope that is an AKS node resource group (``MC_<rg>_<cluster>_<region>``), or ``None``.
+
+    The scope decides the answer here: the node resource group of the cluster seeded into kwok returns only
+    that cluster's cost (daily, from the bundle, so it equals what CloudPilot's rateio splits); any other
+    ``MC_`` group holds no cost in this estate and answers no rows, as a real group with no usage does. A
+    subscription or any other resource-group scope keeps the whole-estate projection it always had.
+    Only the ungrouped query CloudPilot sends is served for the seeded group: a grouping would need dimension
+    values the bundle does not carry, and is refused instead of invented.
+    """
+    match = _NODE_RESOURCE_GROUP_SCOPE.search(scope)
+    if match is None:
+        return None
+    seeded = k8s_bundle.seeded_for_node_resource_group(match.group("group"))
+    columns = build_columns(aggregations=aggregations, dimensions=[])
+    if seeded is None:
+        return {"columns": columns, "rows": []}
+    if dimensions:
+        raise AzureApiError(
+            400,
+            code=CODE_INVALID_REQUEST,
+            message="A node resource group answers the ungrouped query only; grouping is not served.",
+        )
+    if _granularity(body) != "daily":
+        raise AzureApiError(
+            400, code=CODE_INVALID_REQUEST, message="A node resource group answers daily granularity only."
+        )
+    rows = [[*([cost] * len(aggregations)), usage_date, cur] for cost, usage_date, cur in seeded.cost_rows(currency)]
+    return {"columns": columns, "rows": rows}
+
+
+def _query_response(request: Request, body: dict[str, Any], scope: str = "") -> dict[str, Any]:
     """Project one Query page; shared by the POST and the continuation GET."""
     granularity = _granularity(body)
     aggregations = _aggregations(body)
     dimensions = _grouping(body)
     estate = get_estate(request)
     settings = get_settings(request)
-    projected = project_cost_query(
-        estate,
-        granularity=granularity,
-        aggregations=aggregations,
-        dimensions=dimensions,
-    )
+    projected = _node_resource_group_projection(scope, body, aggregations, dimensions, estate.currency)
+    if projected is None:
+        projected = project_cost_query(
+            estate,
+            granularity=granularity,
+            aggregations=aggregations,
+            dimensions=dimensions,
+        )
     start, end = _time_window(body)
     date_index = len(aggregations)  # UsageDate follows the aggregation columns
     rows: list[object] = [
@@ -266,7 +306,7 @@ async def cost_query(request: Request, scope: str = "") -> dict[str, Any]:
     """Return the ``QueryResult`` envelope: ``properties.{columns,rows,nextLink}`` (§5.1)."""
     require_api_version(request, _QUERY_API_VERSIONS)
     body = await _json_body(request)
-    return _query_response(request, body)
+    return _query_response(request, body, scope)
 
 
 @router.get("/providers/Microsoft.CostManagement/query")
@@ -278,7 +318,7 @@ async def cost_query_continuation(request: Request, scope: str = "") -> dict[str
     in ``$query`` and the row offset in ``$skipToken`` (``api.paging``).
     """
     require_api_version(request, _QUERY_API_VERSIONS)
-    return _query_response(request, _continuation_body(request))
+    return _query_response(request, _continuation_body(request), scope)
 
 
 # --- Exports CRUD + execute --------------------------------------------------

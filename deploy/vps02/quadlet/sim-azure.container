@@ -1,6 +1,7 @@
 [Unit]
 Description=azure-sim (Azure Cost Management / ARM / AAD emulator, TLS aliases)
-After=hml-network.service sim-azurite.service
+After=hml-network.service sim-azurite.service sim-k8s-bundle.service
+Requires=sim-k8s-bundle.service
 
 [Container]
 ContainerName=sim-azure
@@ -13,6 +14,11 @@ NetworkAlias=login.microsoftonline.com
 # deploy user to the image user (10001) so the mode-600 key stays readable.
 UserNS=keep-id:uid=10001,gid=10001
 Volume=%h/.config/cloudpilot-hml/tls:/certs:ro
+Volume=sim-k8s-state.volume:/k8s:ro
+Volume=%h/.config/cloudpilot-hml/k8s/aks/cloudpilot-token:/k8s-secrets/cloudpilot-cred:ro
+Environment=AZURE_SIM_K8S_BUNDLE=/k8s/aks/bundle/bundle.json
+Environment=AZURE_SIM_K8S_FRONT_CA_FILE=/certs/ca.crt
+Environment=AZURE_SIM_K8S_TOKEN_FILE=/k8s-secrets/cloudpilot-cred
 EnvironmentFile=%h/.config/cloudpilot-hml/env/sim.env
 Environment=API_PORT=8080
 Environment=AZURE_BLOB_ENDPOINT=http://azurite:10000/devstoreaccount1

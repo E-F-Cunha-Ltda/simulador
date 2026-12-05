@@ -20,8 +20,16 @@ LOOPBACK_PUBLISHED = {
     "hml-backend": "127.0.0.1:8020:8000",
     "hml-frontend": "127.0.0.1:3020:8080",
 }
-ALIAS_HOSTS = ("management.azure.com", "login.microsoftonline.com", ".googleapis.com", "opencost.synthetic-clouds.test")
-ALIAS_OWNERS = {"sim-azure", "sim-front"}
+ALIAS_HOSTS = (
+    "management.azure.com",
+    "login.microsoftonline.com",
+    ".googleapis.com",
+    "opencost.synthetic-clouds.test",
+    ".eks.amazonaws.com",
+    ".azmk8s.io",
+    ".amazonaws.com",
+)
+ALIAS_OWNERS = {"sim-azure", "sim-front", "sim-k8s-front"}
 OWN_IMAGE = re.compile(r"^ghcr\.io/efcunha/")
 
 
@@ -54,6 +62,13 @@ def test_every_unit_has_a_memory_limit_and_oom_score(unit: Path) -> None:
 
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
 def test_unit_joins_only_the_dedicated_network(unit: Path) -> None:
+    pods = _values(unit, "Pod")
+    if pods:
+        # A pod member shares the pod network namespace and podman refuses --network next to --pod: the pod unit
+        # declares the network, and it must be the dedicated one.
+        assert _values(unit, "Network") == [], unit.name
+        assert _values(QUADLET / pods[0], "Network") == ["hml.network"], unit.name
+        return
     assert _values(unit, "Network") == ["hml.network"], unit.name
 
 
@@ -71,6 +86,24 @@ def test_real_hostname_aliases_only_on_the_simulator_front_units(unit: Path) -> 
     assert not real or unit.stem in ALIAS_OWNERS, f"{unit.name} carries real-host aliases {real}"
 
 
+#: FEAT-006 (decided 2026-12-04): the real AWS STS/EKS names the EKS governed-write path dials. They hijack every
+#: AWS account on the network they resolve in (the 2026-10-28 ``account_mismatch`` incident), so they live ONLY on
+#: sim-front, whose only network is cloudpilot-hml (no real account), and in no compose file of the local plane.
+AWS_WRITE_PATH_ALIASES = ("sts.amazonaws.com", "sts.us-east-1.amazonaws.com", "eks.us-east-1.amazonaws.com")
+
+
+def test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network() -> None:
+    owners = {unit.stem: _values(unit, "NetworkAlias") for unit in CONTAINERS}
+    carrying = {stem for stem, aliases in owners.items() if set(aliases) & set(AWS_WRITE_PATH_ALIASES)}
+    assert carrying == {"sim-front"}
+    assert set(AWS_WRITE_PATH_ALIASES) <= set(owners["sim-front"])
+    assert _values(QUADLET / "sim-front.container", "Network") == ["hml.network"]
+    compose = Path(__file__).resolve().parents[3] / "deploy" / "synthetic-clouds"
+    for path in compose.glob("compose*.yaml"):
+        text = path.read_text(encoding="utf-8")
+        assert not any(f"- {name}" in text for name in AWS_WRITE_PATH_ALIASES), f"{path.name} aliases a real AWS name"
+
+
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
 def test_third_party_images_are_pinned_by_digest(unit: Path) -> None:
     (image,) = _values(unit, "Image")
@@ -82,7 +115,8 @@ def test_third_party_images_are_pinned_by_digest(unit: Path) -> None:
 
 
 def test_no_secret_literals_in_units() -> None:
-    secret = re.compile(r"(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*=\S+", re.IGNORECASE)
+    # A `*_FILE=` variable holds a path to a mounted file, not the secret itself.
+    secret = re.compile(r"(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*(?<!_FILE)=\S+", re.IGNORECASE)
     for unit in QUADLET.iterdir():
         for line in _lines(unit):
             if line.startswith(("Environment=", "HealthCmd=", "Exec=")):

@@ -48,7 +48,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # ``lambda`` is a Python keyword, so its module carries the PEP 8 trailing underscore and
 # is imported under the name the router is registered with.
 import aws_sim.api.lambda_ as lambda_service
-from aws_sim import json_wire, query_xml, request_scope, smithy_rpc
+from aws_sim import json_wire, k8s_bundle, query_xml, request_scope, smithy_rpc, ssm_node
 from aws_sim.api import (
     ce,
     cloudformation,
@@ -73,6 +73,7 @@ from aws_sim.api import (
     securityhub,
     pricing,
     sns,
+    ssm,
     sso,
     sts,
     xray,
@@ -109,6 +110,19 @@ def create_app(settings: Settings) -> FastAPI:
         profile=settings.profile,
         currency=settings.currency,
     )
+
+    k8s_bundle.configure(
+        k8s_bundle.load(
+            settings.k8s_bundle,
+            front_ca_file=settings.k8s_front_ca_file,
+            apiserver_url=settings.k8s_apiserver_url,
+            apiserver_ca_file=settings.k8s_apiserver_ca_file,
+            token_file=settings.k8s_token_file,
+        )
+        if settings.k8s_bundle
+        else None
+    )
+    ssm_node.configure(settings.k8s_ssm_document)
 
     @app.exception_handler(AwsApiError)
     async def _aws_api_error(request: Request, exc: AwsApiError) -> Response:
@@ -157,6 +171,7 @@ def create_app(settings: Settings) -> FastAPI:
         pi,
         logs,
         pricing,
+        ssm,
     )
 
     def _query_response(region: str, headers: Any, form: dict[str, str]) -> Response:
@@ -271,6 +286,25 @@ def create_app(settings: Settings) -> FastAPI:
             return _json_response(target, json.loads(raw) if raw else {}, request_scope.from_headers(request.headers))
         form = parse_query_body(await request.body())
         return _query_response(settings.region, request.headers, form)
+
+    @app.get("/")
+    async def presigned_get_caller_identity(request: Request) -> Response:
+        """A pre-signed ``sts:GetCallerIdentity`` URL (what an ``k8s-aws-v1.`` EKS token wraps).
+
+        The signature travels in the query string (``X-Amz-Credential``), not in an ``Authorization`` header,
+        so the access key is read from the credential scope. Any other ``GET /`` is S3 ``ListBuckets``.
+        """
+        params = dict(request.query_params)
+        if params.get("Action") != "GetCallerIdentity":
+            # ``GET /`` is also S3 ``ListBuckets``; this route is registered first, so hand it over.
+            return await s3.list_buckets(request)
+        credential = params.get("X-Amz-Credential", "")
+        authorization = f"AWS4-HMAC-SHA256 Credential={credential}" if credential else None
+        form = {"Action": "GetCallerIdentity", "Version": params.get("Version", "")}
+        body = sts.dispatch_form(
+            app.state.estate, settings.region, form, authorization=authorization, denied_account=settings.denied_account
+        )
+        return Response(content=body, media_type=_XML)
 
     @app.post("/service/{target_prefix}/operation/{operation}")
     async def rpc_v2_endpoint(target_prefix: str, operation: str, request: Request) -> Response:

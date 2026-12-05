@@ -1262,3 +1262,24 @@ Em `emulators/k8s-sim/k8s_sim/tests/test_kubecost.py` — **26** testes. O que e
 | **as médias concordam com o plano Prometheus**: `cpuCoreUsageAverage` == `CPU_CORES` e `ramByteUsageAverage` == `MEMORY_BYTES` |
 | **`/model/clusterInfo` e `/savings/requestSizing` respondem 404** — a Model API não os publica (§2.4.1) |
 | `/healthz` continua respondendo (não-regressão) |
+
+## Adendo de 2026-12-04: o k8s-sim serve o bundle dos clusters semeados (FEAT-004/006, `k8s-kwok-coverage`)
+
+Medido e testado em 2026-12-04; nada disto foi implantado na vps-02.
+
+* **Mudou.** Para o **cluster semeado de cada nuvem** (EKS `eks_cluster-0171`, AKS `aks_cluster-0043_FINAL_v2`, GKE
+  `gke_cluster-0077 (do not delete)`; estate seed 123, `as_of` 2026-02-10), o allocation, a consulta Prometheus e o plano
+  Kubecost passam a ser servidos a partir dos fixtures `k8s_sim/fixtures/cluster_content.<cloud>.json`, exportados do
+  bundle por `emulators/k8s-sim/scripts/export_cluster_content.py` (o k8s-sim **não** importa o gerador). O uso é o de
+  `usage_at(t)`; uma cópia da função vive em `projections/cluster_content.py` e `tests/test_cluster_content.py` a fixa
+  contra a tabela `expected` do bundle nas três nuvens (exato).
+* **Rateio.** O custo do dia do cluster é repartido por 0,6 × fatia de CPU solicitada + 0,4 × fatia de memória solicitada.
+  É a fórmula do AKS e do GKE do CloudPilot; o EKS do CloudPilot usa 0,5/0,5 e pula namespaces de sistema, então o
+  allocation do k8s-sim para o EKS **não** coincide com o do produto (registrado como A13, não alterado). `pvCost` e
+  `networkCost` são 0 (o fixture não tem preço). Um dia sem custo faturado devolve conjunto vazio.
+* **Não mudou.** A API do Kubernetes (`/api/v1/pods`, `/api/v1/namespaces`) segue a mesma: não tem seletor de cluster, e os
+  clusters semeados são servidos pelo apiserver real do kwok. `/savings/requestSizing` **continua 404**.
+* **Novo no mesmo serviço.** O k8s-sim também é o shim das métricas do Karpenter (`GET /karpenter/<aws|gcp>/metrics`;
+  `docs/k8s-sim-karpenter-metrics.md`), que o apiserver alcança pelo proxy do Service `karpenter` (D1).
+* **Medido.** `emulators/k8s-sim`: 201 passed, 1 skipped (181 + 1 anteriores inalterados, 20 novos), no venv próprio do
+  emulador.

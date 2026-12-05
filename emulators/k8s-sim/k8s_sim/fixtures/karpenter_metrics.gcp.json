@@ -1,0 +1,94 @@
+{
+ "as_of": "2026-02-10T12:00:00Z",
+ "build_info": {
+  "commit": "c3cc252",
+  "goversion": "go1.27.0",
+  "version": "unspecified"
+ },
+ "cloud": "gcp",
+ "cluster": "gke_cluster-0077 (do not delete)",
+ "nodepools": [
+  {
+   "limits": {
+    "cpu": 16.0,
+    "memory": 68719476736.0
+   },
+   "name": "default",
+   "nodes": 1,
+   "usage": {
+    "cpu": 2.0,
+    "ephemeral_storage": 27226542080.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 8330526720.0,
+    "nodes": 1.0,
+    "pods": 110.0
+   }
+  }
+ ],
+ "nodes": [
+  {
+   "allocatable": {
+    "cpu": 1.93,
+    "ephemeral_storage": 8397760472.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 6318309376.0,
+    "pods": 110.0
+   },
+   "arch": "amd64",
+   "capacity_type": "",
+   "created_at": "2025-12-12T12:00:00Z",
+   "instance_type": "e2-standard-2",
+   "managed": false,
+   "name": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "nodepool": "",
+   "os": "linux",
+   "provider_labels": {},
+   "region": "southamerica-east1",
+   "zone": "southamerica-east1-a"
+  },
+  {
+   "allocatable": {
+    "cpu": 1.93,
+    "ephemeral_storage": 8397760472.0,
+    "hugepages_1gi": 0.0,
+    "hugepages_2mi": 0.0,
+    "memory": 6318309376.0,
+    "pods": 110.0
+   },
+   "arch": "amd64",
+   "capacity_type": "on-demand",
+   "created_at": "2026-02-10T04:00:00Z",
+   "instance_type": "e2-standard-2",
+   "managed": true,
+   "name": "karpenter-default-m4xrd",
+   "nodepool": "default",
+   "os": "linux",
+   "provider_labels": {
+    "instance_cpu": "2",
+    "instance_family": "e2",
+    "instance_generation": "2",
+    "instance_local_ssd_count": "0",
+    "instance_memory": "8192",
+    "instance_shape": "standard",
+    "instance_size": "2"
+   },
+   "region": "southamerica-east1",
+   "zone": "southamerica-east1-b"
+  }
+ ],
+ "offerings": [
+  {
+   "instance_type": "e2-standard-2",
+   "price": 0.1139,
+   "zone": "southamerica-east1-a"
+  },
+  {
+   "instance_type": "e2-standard-2",
+   "price": 0.1139,
+   "zone": "southamerica-east1-b"
+  }
+ ],
+ "schema_version": 1
+}

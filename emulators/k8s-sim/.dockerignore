@@ -11,3 +11,6 @@ __pycache__
 **/*.pfx
 **/id_rsa*
 **/id_ed25519*
+
+# kwokctl harness state: static bearer tokens and kubeconfigs (deploy/k8s-kwok/.state).
+**/.state

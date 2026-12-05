@@ -125,8 +125,8 @@
   "unverified": [
     {
       "field": "amiType",
-      "reason": "O estado guarda o id da imagem de cada instancia, nao a familia AMI do node group; o enum AmiType (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) nao e deduzivel do id.",
-      "reason_en": "The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id."
+      "reason": "O estado guarda o id da imagem de cada instancia, nao a familia AMI do node group; o enum AmiType (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) nao e deduzivel do id. Excecao: o cluster semeado no kwok (FEAT-006) publica o valor CAPTURADO do cluster EKS de referencia (AL2023_x86_64_STANDARD, captura de 2026-12-03; valor do enum AmiType de https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html, lido em 2026-12-04), so para o seu node group gerenciado; os clusters do estate continuam sem o membro.",
+      "reason_en": "The estate keeps each instance's image id, not the node group's AMI family; the AmiType enum (AL2023_x86_64_STANDARD, BOTTLEROCKET_x86_64, ...) cannot be deduced from the id. Exception: the cluster seeded into kwok (FEAT-006) publishes the CAPTURED value of the reference EKS cluster (AL2023_x86_64_STANDARD, capture of 2026-12-03; a value of the AmiType enum of https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html, read 2026-12-04), for its managed node group only; the estate clusters still carry no such member."
     },
     {
       "field": "createdAt",

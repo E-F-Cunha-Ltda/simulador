@@ -48,11 +48,13 @@ that reads as "this account owns nothing" -- the failure this phase exists to re
 
 from __future__ import annotations
 
+import base64
 import re
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Request
 
+from azure_sim import k8s_bundle
 from azure_sim.api.common import (
     CODE_INVALID_REQUEST,
     AzureApiError,
@@ -63,6 +65,7 @@ from azure_sim.api.common import (
 from azure_sim.projections import arm
 from azure_sim.projections.containerservice import project_managed_clusters
 from azure_sim.projections.scope import resource_group_in_scope
+from azure_sim.projections.scope import resources as scope_resources
 
 router = APIRouter()
 
@@ -163,6 +166,88 @@ async def managed_cluster_by_id(request: Request, scope: str, cluster_name: str)
         message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
         f"resource group was not found.",
     )
+
+
+#: ``_AKS_USER_CREDENTIAL_API_VERSION`` of CloudPilot (``k8s_finops/providers/azure.py:79``).
+_CREDENTIAL_VERSIONS: frozenset[str] = frozenset({"2025-04-01"})
+
+
+@router.post("/{scope:path}/providers/Microsoft.ContainerService/managedClusters/{cluster_name}/listClusterUserCredential")
+async def list_cluster_user_credential(request: Request, scope: str, cluster_name: str) -> dict[str, object]:
+    """``Managed Clusters - List Cluster User Credentials``: ``{kubeconfigs:[{name, value}]}``.
+
+    ``value`` is the base64 of a kubeconfig whose ``server`` is the cluster's AKS FQDN (the host the TLS front
+    answers on, port 443), ``certificate-authority-data`` the CA of that front and the user ``token`` the
+    static bearer token the front swaps in. Shape read off the captured response of 2026-12-03 (the
+    ``kubeconfigs[].name`` is ``clusterUser``). Served for the cluster seeded into kwok only: another cluster
+    has no apiserver behind the front, so it answers the ARM ``ResourceNotFound`` rather than a kubeconfig
+    that points nowhere.
+    """
+    require_api_version(request, _CREDENTIAL_VERSIONS)
+    rows = project_managed_clusters(
+        get_estate(request), arm.subscription_in_scope(scope), resource_group_in_scope(scope)
+    )
+    for row in rows:
+        if row["name"] != cluster_name:
+            continue
+        seeded = k8s_bundle.active()
+        if seeded is None or seeded.name != cluster_name or not seeded.front_ca_pem or not seeded.token:
+            break
+        fqdn = str(cast(dict[str, object], row["properties"])["fqdn"])
+        kubeconfig = seeded.kubeconfig(f"https://{fqdn}:443")
+        return {"kubeconfigs": [{"name": "clusterUser", "value": base64.b64encode(kubeconfig.encode()).decode()}]}
+    raise AzureApiError(
+        404,
+        code="ResourceNotFound",
+        message=f"The Resource 'Microsoft.ContainerService/managedClusters/{cluster_name}' under "
+        f"resource group was not found or has no kubeconfig served.",
+    )
+
+
+RESOURCE_GROUP_TYPE = "Microsoft.Resources/resourceGroups"
+
+
+@router.get("/subscriptions/{subscription_id}/resourcegroups")
+@router.get("/subscriptions/{subscription_id}/resourceGroups")
+async def subscription_resource_groups(request: Request, subscription_id: str) -> dict[str, Any]:
+    """Resource Groups - List (``GET /subscriptions/{subscriptionId}/resourcegroups``).
+
+    Page consulted 2026-12-04: https://learn.microsoft.com/en-us/rest/api/resources/resource-groups/list
+    (``ResourceGroupListResult`` ``{value:[ResourceGroup]}``; ``ResourceGroup`` id/name/type/location/properties
+    with ``properties.provisioningState``). The SDK spells the segment lower-case (``resourcegroups``).
+
+    CloudPilot's AKS provider ``test_connection`` (``providers/azure.py``) reads the first group of this list to
+    prove the credential and the subscription; without the route it failed with ``(NotFound) Not Found``
+    (measured by the FEAT-006 contract, 2026-12-04).
+
+    The groups are the estate's own: a resource's group is its ``parent_scope_id`` (``arm.provider_path``), and
+    a group belongs to the subscription the same scope mints. ``location`` is the region of the group's first
+    resource by name: the estate models no location of its own for a resource group, and ARM requires the
+    member; the value is a projection of where the group's resources are, not a new fact. ``managedBy`` and
+    ``tags`` are not published (not modelled).
+    """
+    require_api_version(request, _RESOURCES_VERSIONS)
+    estate = get_estate(request)
+    groups: dict[str, tuple[str, str]] = {}  # group -> (subscription guid, location)
+    for resource in sorted(scope_resources(estate), key=lambda r: r.resource_name):
+        group = resource.parent_scope_id
+        if not group or group in groups:
+            continue
+        guid = arm.subscription_id(estate, group)
+        if subscription_id.casefold() not in (guid.casefold(), group.casefold()):
+            continue
+        groups[group] = (guid, resource.region_id)
+    rows = [
+        {
+            "id": f"/subscriptions/{guid}/resourceGroups/{group}",
+            "name": group,
+            "type": RESOURCE_GROUP_TYPE,
+            "location": location,
+            "properties": {"provisioningState": arm.PROVISIONING_SUCCEEDED},
+        }
+        for group, (guid, location) in sorted(groups.items())
+    ]
+    return value_page(request, rows)
 
 
 @router.get("/subscriptions/{subscription_id}/resources")

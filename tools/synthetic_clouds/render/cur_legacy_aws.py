@@ -69,6 +69,7 @@ from tools.synthetic_clouds.fidelity.spec import SurfaceSpec, load_spec
 from tools.synthetic_clouds.model.billing import BillingLine
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.render import cur2_aws
+from tools.synthetic_clouds.render.aws_cluster_tag import cluster_name_tags
 from tools.synthetic_clouds.render.base import RenderError
 from tools.synthetic_clouds.render.focus_aws import (
     MAX_ROWS_PER_PART,
@@ -93,6 +94,9 @@ SPEC_PATH = Path(__file__).resolve().parents[3] / "specs" / "aws" / "cur-legacy.
 #: The tag-column prefix the documentation names (``resourceTags/user:creator`` for a
 #: ``user:Creator`` tag): the key is lower-cased in the column name.
 _TAG_PREFIX = "resourceTags/user:"
+#: The documented AWS-generated tag family (``resourceTags/aws:<tag-key>``); the estate fills only
+#: ``resourceTags/aws:eks:cluster-name`` (``render/aws_cluster_tag.py``).
+_AWS_TAG_PREFIX = "resourceTags/aws:"
 
 # legacy column -> the CUR 2.0 record key holding the SAME fact (see "ONE FACT, TWO SHAPES").
 _FROM_CUR2: dict[str, str] = {
@@ -232,6 +236,8 @@ def _record(line: BillingLine, lookups: _Lookups) -> dict[str, str]:
     for key, value in line.tags:
         if value:
             record[f"{_TAG_PREFIX}{key.lower()}"] = str(value)
+    for key, value in cluster_name_tags(line, lookups.resource_by_uuid):
+        record[f"resourceTags/{key}"] = value
     return record
 
 
@@ -243,7 +249,7 @@ def _require_projection(record: dict[str, str]) -> None:
     unknown = sorted(
         name
         for name, value in record.items()
-        if value and name not in _PROJECTED and not name.startswith(_TAG_PREFIX)
+        if value and name not in _PROJECTED and not name.startswith((_TAG_PREFIX, _AWS_TAG_PREFIX))
     )
     if unknown:
         raise RenderError(
@@ -258,7 +264,7 @@ def _header(records: list[dict[str, str]]) -> tuple[str, ...]:
     """The delivery's columns: required + every optional column some row fills + tag columns."""
     filled = {name for record in records for name, value in record.items() if value}
     static = tuple(name for name in _SPEC_COLUMNS if name in _REQUIRED or name in filled)
-    tags = sorted(name for name in filled if name.startswith(_TAG_PREFIX))
+    tags = sorted(name for name in filled if name.startswith((_TAG_PREFIX, _AWS_TAG_PREFIX)))
     return static + tuple(tags)
 
 

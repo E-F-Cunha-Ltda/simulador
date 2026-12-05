@@ -26,9 +26,14 @@ try {
     }
     # The front leaf must name every sim-front alias (opencost.synthetic-clouds.test is not a generator default).
     Invoke-Checked 'generate/verify cloud-front leaf' { & $python (Join-Path $PSScriptRoot 'front_leaf.py') $resolvedOut }
+    # Kubernetes simulators (FEAT-005): CA + apiserver certificate + tokens per kwok cluster, next to the tls dir and never
+    # inside the repository. The ca.key of each cluster stays here; deploy.ps1 uploads an explicit allow-list.
+    $k8sDir = Join-Path (Split-Path $resolvedOut -Parent) 'k8s'
+    Invoke-Checked 'generate/verify kwok cluster PKI' { & $python (Join-Path $PSScriptRoot 'gen_k8s_pki.py') $k8sDir }
 } finally { Pop-Location }
 
 # Lock the directory down to the current user (ca.key must not be readable by others).
 icacls $resolvedOut /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
+icacls (Join-Path (Split-Path $resolvedOut -Parent) 'k8s') /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
 Write-Host "wrote $resolvedOut"
 Write-Host ("ca.crt sha256: " + (Get-FileHash (Join-Path $resolvedOut 'ca.crt')).Hash)

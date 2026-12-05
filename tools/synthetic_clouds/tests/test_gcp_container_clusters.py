@@ -238,7 +238,7 @@ def test_os_valores_vem_do_estado(clusters: list[dict[str, Any]], estate: Canoni
         assert cluster["name"] == row.resource_name
         assert cluster["location"] == row.region_id
         assert regiao == row.region_id
-        assert cluster["endpoint"] == f"https://{row.identity.uuid}.{mod.ENDPOINT_HOST}"
+        assert cluster["endpoint"] == f"{row.identity.uuid}.{mod.ENDPOINT_HOST}"
 
 
 def test_o_nome_do_cluster_e_publicado_verbatim(clusters: list[dict[str, Any]], estate: CanonicalEstate) -> None:
@@ -262,10 +262,11 @@ def test_o_self_link_e_o_nome_do_recurso_e_nao_uma_url(clusters: list[dict[str, 
         assert "://" not in cluster["selfLink"]
 
 
-def test_o_endpoint_e_a_url_https_e_nao_um_ip(clusters: list[dict[str, Any]]) -> None:
+def test_o_endpoint_e_um_host_sem_esquema_e_nao_um_ip(clusters: list[dict[str, Any]]) -> None:
     """The published wording is "The IP address of this cluster's master endpoint"."""
     for cluster in clusters:
-        assert cluster["endpoint"].startswith("https://")
+        # A host, no scheme: the client dials https://<endpoint>/ (FEAT-006, CloudPilot providers/gcp.py).
+        assert "://" not in cluster["endpoint"]
         assert cluster["endpoint"].endswith(f".{mod.ENDPOINT_HOST}")
 
 

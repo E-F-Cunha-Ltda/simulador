@@ -1,7 +1,7 @@
 [Unit]
 Description=Daily generation + delivery (schedule tick --deliver, then Azure estate refresh)
-After=hml-network.service sim-azure.service sim-s3.service sim-bq.service sim-gcp-provision.service sim-azurite.service
-Requires=sim-azure.service sim-s3.service sim-bq.service sim-azurite.service
+After=hml-network.service sim-aws.service sim-azure.service sim-s3.service sim-bq.service sim-gcp-provision.service sim-azurite.service
+Requires=sim-aws.service sim-azure.service sim-s3.service sim-bq.service sim-azurite.service
 
 [Container]
 ContainerName=sim-generate
@@ -10,7 +10,8 @@ Image=ghcr.io/efcunha/simulador-generator:__SIM_TAG__
 Volume=sim-out.volume:/app/tools/synthetic_clouds/out/daily:U
 Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro
 EnvironmentFile=%h/.config/cloudpilot-hml/env/sim.env
-Environment=DELIVERY_AWS_ENDPOINT=http://s3mock:9090
+# FEAT-006: the AWS surfaces are published into aws-sim's S3 store, the one CloudPilot's AWS account reads.
+Environment=DELIVERY_AWS_ENDPOINT=http://aws-sim:8086
 Environment=DELIVERY_AWS_BUCKET=synthetic-focus12-daily-full
 Environment=DELIVERY_GCP_ENDPOINT=http://bigquery-emulator:9050
 Environment=DELIVERY_GCP_PROJECT=synthetic

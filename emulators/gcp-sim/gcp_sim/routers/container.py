@@ -34,6 +34,11 @@ from gcp_sim.routers import estate
 router = APIRouter(tags=["container"])
 
 
+# The documented REST path is https://container.googleapis.com/v1/projects/*/locations/*/clusters (the static
+# discovery document the Google API client builds from has rootUrl container.googleapis.com and path v1/{+parent}/clusters).
+# CloudPilot's GKE listing (providers/gcp.py::_list_gke_clusters, googleapiclient) calls /v1/...; measured 2026-12-04:
+# the /container/v1 prefix alone answered it 404. Both paths are served.
+@router.get("/v1/projects/{project}/locations/{location}/clusters")
 @router.get("/container/v1/projects/{project}/locations/{location}/clusters")
 async def list_clusters(project: str, location: str, request: Request) -> dict[str, Any]:
     """Kubernetes Engine ``projects.locations.clusters.list`` for one project and location.
@@ -48,6 +53,7 @@ async def list_clusters(project: str, location: str, request: Request) -> dict[s
     }
 
 
+@router.get("/v1/projects/{project}/locations/{location}/clusters/{cluster_name}")
 @router.get("/container/v1/projects/{project}/locations/{location}/clusters/{cluster_name}")
 async def get_cluster(project: str, location: str, cluster_name: str, request: Request) -> dict[str, Any]:
     """Kubernetes Engine ``projects.locations.clusters.get`` for one cluster.

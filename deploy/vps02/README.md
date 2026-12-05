@@ -108,7 +108,6 @@ Tag `f8ac5a1c-costfix-hml` (2026-12-03) was the first step, window fix only. Pre
 neither fix has a migration.
 
 **HML is not equal to production while this lasts.** `deploy.ps1 -Action SyncProd` returns HML to the production tag: its
-
 "already aligned" check compares against `cloudpilot-backend:<prod tag>`, so it sees `-costfix-azfix-hml` as different and
 re-renders the units. Run it once the fixes are deployed to production (then the production tag already contains them), or
 earlier to drop them from HML. The PR and the production deploy are the user's decision.
@@ -127,6 +126,124 @@ Workers and scans (measured 2026-12-04 on vps-02):
   each provider's measured monthly cost (`POST /costs/analyze`, last 30 complete days, rounded up to the next 500 USD) and from
   the tags the estate really carries. A second run creates nothing.
 
+## Kubernetes simulators (EKS, AKS, GKE): artifacts only, NOT deployed (FEAT-005, 2026-12-04)
+
+**Security boundary.** `sim-k8s-front` replaces whatever bearer the caller sends with the static `cloudpilot-hml` token, and the sims never
+validate the EKS token; the token file is world-readable (0644). Keep the front, the token and the real-name aliases off every network
+that holds real accounts (same rule as the AWS aliases below): `cloudpilot-hml` only. **HML is not counted as covered** until the
+first deploy proves the untested podman keys (`IP=`, `AddHost=`, pod `Entrypoint=`, rootless etcd, ExternalName to localhost metrics path)
+and the one-shot memory (bundle, seed, tick) has been measured.
+
+**Status: awaiting the user's authorization.** Nothing below was run against vps-02; `deploy.ps1 -Action K8s` exists and was
+never executed. Everything here is produced and statically tested (`tools/synthetic_clouds/tests/test_vps02_k8s_units.py`).
+
+What it is: one Quadlet **pod** per cloud (`k8s-eks`, `k8s-aks`, `k8s-gke`, static address 10.90.0.201/.202/.203 on `hml.network`)
+with etcd, kube-apiserver, kube-controller-manager (D3 allowlist), kube-scheduler, kwok, metrics-server and Karpenter KWOK, plus the
+Karpenter metrics shim on EKS/GKE (AKS runs managed NAP: no karpenter Service/Pod). Components talk over the pod loopback; only
+`:6443` (apiserver) and `:8080` (shim) listen on the pod address, and nothing is published on the host. `sim-k8s-front` terminates TLS for the
+three apiserver hostnames (the only unit besides `sim-front`/`sim-azure` with real-name aliases), swaps in the least-privilege
+`cloudpilot-hml` token and forwards to `k8s-<c>:6443` (name resolved by aardvark-dns on 10.90.0.1).
+
+Generated, never edited by hand: `quadlet/k8s-*`, `quadlet/sim-k8s-*`, `systemd/sim-k8s-tick.timer`, `nginx/k8s-front.conf`
+come from `scripts/gen-k8s-units.ps1` (`-Check` exits 0 when the committed files equal its output). Change the script, run it, commit both.
+
+| Unit | What |
+|---|---|
+| `sim-k8s-bundle` | one-shot: bundles + Karpenter instance types of the three clouds into the `sim-k8s-state` volume (deterministic, `as_of` 2026-02-10T12:00:00Z) |
+| `sim-k8s-seed` | one-shot, `seed-stage` file = 1 (before kube-controller-manager) or 2 (after): harness objects (metrics API, RBAC), content, Karpenter objects, pod address, tick |
+| `sim-k8s-tick` + timer | hourly: re-apply `usage_at(now)`; the clock is read by `bin/k8s-tick.sh`, never by the generator |
+| `sim-k8s-front` | the three apiserver hostnames |
+| `sim-aws`, `sim-azure`, `sim-gcp` | now `Requires=sim-k8s-bundle` and read the bundles (`*_K8S_*` env of FEAT-004) |
+
+### Memory sizing (measured 2026-12-04, local Docker harness; limit = peak + 30 %, rounded up)
+
+FEAT-005 measured 5 `docker stats` samples at rest after seeding; FEAT-006 (`deploy/k8s-kwok/measure.ps1`) measured 5 samples in each of
+four phases (idle, seed, CloudPilot read burst, kcm scale) and raised the three rows whose new peak + 30 % exceeded the limit.
+Full tables: `docs/regression/k8s-cobertura-abas.md`.
+
+
+| Container | Peak MiB | `--memory` | `MemoryHigh` |
+|---|---|---|---|
+| kube-apiserver | 318.8 (FEAT-006, AKS burst 299 / EKS 319) | 420m | 357M |
+| etcd | 56.1 (FEAT-006) | 75m | 63M |
+| kube-controller-manager | 35 | 48m | 40M |
+| kube-scheduler | 35 | 48m | 40M |
+| kwok controller | 33 | 48m | 40M |
+| metrics-server | 24 | 40m | 34M |
+| Karpenter KWOK | 51 | 80m | 68M |
+| metrics shim (EKS, GKE) | 103.1 (FEAT-006) | 136m | 115M |
+
+Limits: EKS 895 MiB, AKS 759 MiB, GKE 895 MiB = **2549 MiB (2.5 GiB) <= 4 GiB** (measured use, all four phases: EKS <= 642, AKS <= 502, GKE <= 594 MiB), the budget for the Kubernetes part inside the
+13-14 GiB `MemAvailable` of vps-02 (AGENTS.md). The one-shots (bundle 1.5 GiB, seed 512 MiB, tick 256 MiB) run briefly and are not part of the sum; the
+bundle's real peak is **not measured**. **Podman rootless 6.1.4 was never run with these units**: `Pod=`/`IP=`/`AddHost=` in `.pod` and `Entrypoint=` are
+assumptions to check at the first start (the deploy aborts if `MemAvailable` < 6 GiB).
+
+### Runbook (run only after the authorization; each step prints no secret)
+
+```powershell
+pwsh -File deploy\vps02\scripts\gen-tls.ps1                 # local: also writes %LOCALAPPDATA%\simulador-vps02\k8s (CA, token, kubeconfig per cluster; ca.key stays)
+pwsh -File deploy\vps02\scripts\build-push.ps1               # own images at the current commit (generator image carries k8s_seed/k8s_content)
+# build localhost/karpenter-kwok:v1.15.1 (header of deploy/k8s-kwok/karpenter-kwok/Containerfile)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Images
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Certs     # also uploads the cluster secrets (allow-list, never a ca.key)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action Env       # appends the K8S_FINOPS_* flags + CUR_RESOURCE_LEVEL_ENABLED to hml-app.env (existing keys kept)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8s       # pulls registry.k8s.io images by digest on the VPS, installs units, starts in order, seeds
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sStatus
+# then: systemctl --user restart hml-backend hml-worker hml-beat (new env), and seed-hml-accounts.ps1 (clusters, account map, integrations, write role, budgets)
+```
+
+Start order (`-Action K8s`): bundle -> etcd/apiserver/kwok/metrics-server/scheduler (+ shim) -> seed stage 1 -> kube-controller-manager -> seed stage 2 ->
+Karpenter -> `sim-k8s-front` -> restart of the three sims -> `sim-k8s-tick.timer` enabled. The seeder is idempotent (second run: `changes=0`).
+
+`seed_hml_accounts.py --dry-run` prints every API call (method, path, body keys, never a value). It discovers the clusters through CloudPilot, writes
+`clusters` + `cluster_account_map` (native providers answer for them; `opencost` stays as the workspace fallback), one integration per cluster
+(`service_proxy` with `<ns>/karpenter` on EKS/GKE, `disabled` on AKS; `management_enabled`), the AWS write role (`cloudpilot-hml-write`, the external id is minted
+on the server) and one example monthly budget per cluster (500 USD).
+
+**Cascade restart.** The pod containers use `Requires=`: restarting `k8s-<c>-apiserver` restarts kcm, scheduler, kwok, metrics-server and Karpenter of that pod;
+restarting `sim-k8s-bundle` restarts `sim-aws`, `sim-azure`, `sim-gcp` (and, through them, `sim-front`). `hml-worker`/`hml-beat` do not come back alone:
+`systemctl --user start hml-worker hml-beat`.
+
+**Rollback.** Everything is additive: `systemctl --user disable --now sim-k8s-tick.timer; systemctl --user stop 'k8s-*' sim-k8s-front` and remove the `k8s-*`, `sim-k8s-*`
+files from `~/.config/containers/systemd`, then restore the three sim units from the previous commit (`-Action Units` with the previous tag) so they stop requiring
+the bundle. Data (`k8s-<c>-etcd`, `sim-k8s-state`) is regenerable; remove the volumes only after confirming. Add-on lifecycle flags are not appended (aws-sim lacks the EKS add-on actions). The flags appended to `hml-app.env` are harmless when off:
+set them to `false` and restart the three CloudPilot units.
+
+**Deviations from the FEAT text (evidence in `.agents/tasks/k8s-kwok-coverage/features/FEAT-005.json`).** (1) Third-party images are pulled on the VPS by digest instead of copied with
+`docker save`; only our own images and the Karpenter image are copied (no registry credential is needed for registry.k8s.io). (2) `test_vps02_units.py` was extended, not run unchanged:
+a pod member declares no `Network=` (podman refuses it next to `--pod`), so the test checks the pod unit instead. (3) The front token is a separate least-privilege identity
+(`cloudpilot-hml` ClusterRole), not the `system:masters` seed token.
+### FEAT-006 decisions applied to these artifacts (2026-12-04, user-approved, not deployed)
+
+- **Real AWS STS/EKS names, ONLY on `sim-front` in `cloudpilot-hml`.** The EKS governed-write path of CloudPilot
+  (`management/write_identity.py` AssumeRole of the write role, then the EKS describe and the token of that session)
+  builds its boto3 clients without the account's `endpoint_url`, so it dials `sts.amazonaws.com`,
+  `sts.us-east-1.amazonaws.com` and `eks.us-east-1.amazonaws.com`. Those three are `NetworkAlias` of `sim-front`
+  (served by the `server` block of `tls-front/nginx.conf` -> `aws-sim:8086`). **Why only here:** a real-name alias
+  captures every AWS account on its network (the 2026-10-28 `account_mismatch` incident on the local CloudPilot
+  network); `cloudpilot-hml` holds only simulated accounts. **Never on vps-01, never in a compose file.**
+  `tools/synthetic_clouds/tests/test_vps02_units.py::test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network`
+  fails otherwise. The front leaf gets the three SANs through `front_leaf.py` (it reads the aliases of the unit).
+- **The AWS account addresses aws-sim, and the CUR is in aws-sim's S3.** `AWSClient` applies the account's
+  `cur_config.endpoint_url` to EVERY service, so `seed_hml_accounts.py` sets it to `http://aws-sim:8086` (EKS, EC2,
+  SSM, Pricing, STS and S3 on one endpoint). `sim-aws` serves a writable S3 store (`sim-aws-s3.volume`,
+  `AWS_SIM_S3_WRITABLE=1`, PutObject only into `AWS_SIM_BUCKET`) and `sim-generate` delivers into it
+  (`DELIVERY_AWS_ENDPOINT=http://aws-sim:8086`). s3mock stays deployed but is no longer the store CloudPilot reads.
+  Revalidated by `tests/contract_cloudpilot/test_cur_ingestion.py` (the real deliverer -> aws-sim -> CloudPilot's
+  `CurS3Reader` + parser).
+- **The GCP service account of HML belongs to `contoso-prod-01`**, the project of the seeded GKE cluster: CloudPilot
+  lists the clusters of the SA's own project. `sim-bq` serves `PROJECTS=synthetic,contoso-prod-01` (the billing
+  export stays in `synthetic`, fully qualified).
+- **BigQuery goes through the gcp-sim proxy (decision A).** `sim-gcp` sets `GCP_SIM_BIGQUERY_UPSTREAM=http://bigquery-emulator:9050`
+  and the `bigquery.googleapis.com` server of `tls-front/nginx.conf` proxies to `gcp-sim:8085`. This is a
+  **workaround of a limit of the third-party emulator** (bqemulator answers `Ambiguous reference to column name
+  "labels"` to `UNNEST(labels) AS labels`, the form the GKE cost allocation page publishes and CloudPilot sends), not
+  of the BigQuery contract: only the colliding alias is renamed, everything else is forwarded unchanged.
+- **SSM read sets (decision 6).** `deploy.ps1` uploads CloudPilot's SSM document (`git show`), `sim-aws` mounts it as
+  `AWS_SIM_K8S_SSM_DOCUMENT` and `init-env` sets `K8S_OPS_SSM_DOCUMENT_NAME`/`OWNER_ACCOUNT`: the EKS private path
+  (`ops`, `nodes`, `metrics`, `consolidation`) runs the product's own program on a simulated managed node.
+- **Seeded events follow the tick (decision B).** The daily tick moves the seeded events to its own clock keeping
+  every age, so the product's 1 h events window shows them.
 
 ## Accessing the HML (operator)
 The HML is **not** `https://cloudpilot.app.br` (that is production on vps-01). It is reached only through an SSH tunnel:

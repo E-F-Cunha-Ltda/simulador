@@ -89,3 +89,35 @@ def test_checker_ignores_certificates(tmp_path: Path) -> None:
     containerfile, context = _context_with_key(tmp_path, ignore="**/tls\n")
     (context / "app" / "ca.crt").write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")
     assert checker.find_private_keys(containerfile, context) == []
+
+
+# --- deploy/k8s-kwok/.state: bearer tokens, kubeconfigs and per-run configs ---------------------
+STATE_DIR = "deploy/k8s-kwok/.state"
+
+
+@pytest.mark.parametrize("image", sorted(IMAGES))
+def test_k8s_kwok_state_is_excluded_from_every_image_context(image: str) -> None:
+    containerfile, context = IMAGES[image]
+    rules = checker.load_ignore(checker.ignore_file_for(containerfile, context))
+    prefix = "" if context == REPO else "deploy/k8s-kwok/"
+    assert checker.is_ignored(f"{prefix}.state/eks/tokens.csv", rules) or checker.is_ignored(
+        f"{STATE_DIR}/eks/tokens.csv", rules
+    )
+    assert checker.is_ignored(f"{prefix}.state/eks/kubeconfig", rules) or checker.is_ignored(
+        f"{STATE_DIR}/eks/kubeconfig", rules
+    )
+
+
+def test_k8s_kwok_state_is_git_ignored() -> None:
+    lines = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert f"{STATE_DIR}/" in lines
+
+
+def test_a_private_key_under_the_kwok_state_dir_fails_the_checker(tmp_path: Path) -> None:
+    (tmp_path / "deploy" / "k8s-kwok" / ".state" / "eks").mkdir(parents=True)
+    (tmp_path / "deploy" / "k8s-kwok" / ".state" / "eks" / "ca.key").write_text(PEM_KEY, encoding="utf-8")
+    containerfile = tmp_path / "Containerfile"
+    containerfile.write_text("FROM scratch\nCOPY deploy /deploy\n", encoding="utf-8")
+    assert any(".state/eks/ca.key" in f for f in checker.find_private_keys(containerfile, tmp_path))
+    (tmp_path / ".dockerignore").write_text("**/.state\n", encoding="utf-8")
+    assert checker.find_private_keys(containerfile, tmp_path) == []

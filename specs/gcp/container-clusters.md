@@ -98,8 +98,8 @@ O caminho é `emulators/gcp-sim/gcp_sim/projections/container.py` (a projeção)
 - `selfLink` = o **nome canónico do recurso**,
   `projects/<projeto>/locations/<região>/clusters/<nome>`, montado com três campos que o
   estate carrega — ver §4.2.
-- `endpoint` = `https://<uuid>.container.googleapis.com`, derivado do uuid do próprio
-  recurso: estável entre chamadas e único por cluster.
+- `endpoint` = `<uuid>.container.googleapis.com` (um **host**, sem esquema), derivado do
+  uuid do próprio recurso: estável entre chamadas e único por cluster.
 - `masterAuth.clusterCaCertificate` = um certificado X.509 real (Ed25519), em PEM,
   codificado em base64 como a documentação publica. A chave privada é derivada do uuid,
   usada para assinar e descartada: **nunca** é publicada. A assinatura Ed25519 é
@@ -115,9 +115,14 @@ O caminho é `emulators/gcp-sim/gcp_sim/projections/container.py` (a projeção)
 
 A tabela de campos publica `endpoint` como *"Output only. The IP address of this cluster's
 master endpoint"*. O estate **não** carrega endereço para um cluster, e um IP
-inventado seria um número que o estate nunca afirmou. O simulador publica a **URL
-HTTPS** que a mesma frase da documentação mostra o endpoint sendo usado
-(`https://username:password@endpoint/`), com o host derivado do uuid do recurso.
+inventado seria um número que o estate nunca afirmou. O simulador publica um **host**
+no lugar do endereço, sem esquema: a mesma frase da documentação mostra o endpoint sendo
+usado em `https://username:password@endpoint/`, ou seja, o esquema é do cliente
+(página consultada em 2026-12-04:
+https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters).
+O CloudPilot faz exatamente isso (`f"https://{endpoint}"`, `providers/gcp.py`); até
+2026-12-04 o simulador publicava `https://<uuid>.container.googleapis.com` e toda leitura
+GKE do consumidor discava `https://https://...` (medido pelo contrato A11 da FEAT-006).
 
 A divergência é **declarada**, não silenciosa: está nesta seção, na nota da spec
 (`notes`) e na lacuna "the endpoint as an IP address (the published wording of the
@@ -164,7 +169,7 @@ divergir.
 |---|---|
 | o envelope `clusters[]`/`missingZones[]` do `ListClustersResponse` | documentado na página do `ListClustersResponse` (consultada em 2026-10-27, relida em 2026-11-27) e servido pela rota; o valor canônico é o da lista que o estate carrega |
 | o membro `name` de `Cluster` | documentado na página de `Cluster` (2026-10-27, relida em 2026-11-27); a rota serve o `resource_name` do estate, canônico para este simulador |
-| o membro `endpoint` de `Cluster` | documentado como *"The IP address of this cluster's master endpoint"*; a rota serve uma URL HTTPS derivada do uuid — ver §4.1: o **valor canônico** (o endereço do provedor) é o que não existe aqui |
+| o membro `endpoint` de `Cluster` | documentado como *"The IP address of this cluster's master endpoint"*; a rota serve um host derivado do uuid, sem esquema — ver §4.1: o **valor canônico** (o endereço do provedor) é o que não existe aqui |
 | o membro `location` de `Cluster` | documentado na página de `Cluster` (2026-10-27, relida em 2026-11-27); a rota serve a região do estate |
 | o membro `masterAuth.clusterCaCertificate` de `Cluster` | documentado como *"Base64-encoded public certificate that is the root of trust for the cluster"*; a rota serve um certificado sintético derivado do uuid, **não** emitido pelo provedor — falta o valor canônico |
 | `selfLink` como URL (a redação publicada do membro) | ver §4.2: o publicado é o nome canónico do recurso, e a página não publica forma de URL |

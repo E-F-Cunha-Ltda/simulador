@@ -1,7 +1,7 @@
 [Unit]
 Description=aws-sim (STS / Security Hub / AWS APIs emulator)
-After=hml-network.service sim-s3.service sim-render.service
-Requires=sim-s3.service sim-render.service
+After=hml-network.service sim-s3.service sim-render.service sim-k8s-bundle.service
+Requires=sim-s3.service sim-render.service sim-k8s-bundle.service
 
 [Container]
 ContainerName=sim-aws
@@ -16,7 +16,24 @@ Environment=AWS_SIM_PORT=8086
 Environment=S3_ENDPOINT=http://s3mock:9090
 Environment=AWS_SIM_BUCKET=synthetic-focus12-daily-full
 Environment=AWS_SIM_RENDER_DIR=/render
-Environment=AWS_SIM_S3_STORE_DIR=/render/aws_focus
+# FEAT-006: the S3 store is the writable sim-aws-s3 volume the daily delivery PUTs into (DELIVERY_AWS_ENDPOINT =
+# aws-sim). CloudPilot's AWS account addresses EVERY service at aws-sim (AWSClient applies cur_config.endpoint_url to
+# all clients), so the CUR the ingestion reads must be here, not in s3mock.
+Volume=sim-aws-s3.volume:/s3store:U
+Environment=AWS_SIM_S3_STORE_DIR=/s3store
+Environment=AWS_SIM_S3_WRITABLE=1
+Volume=sim-k8s-state.volume:/k8s:ro
+Volume=%h/.config/cloudpilot-hml/tls/ca.crt:/k8s-secrets/front-ca.crt:ro
+Volume=%h/.config/cloudpilot-hml/k8s/eks/pki/ca.crt:/k8s-secrets/kwok-ca.crt:ro
+Volume=%h/.config/cloudpilot-hml/k8s/eks/cloudpilot-token:/k8s-secrets/cloudpilot-cred:ro
+Environment=AWS_SIM_K8S_BUNDLE=/k8s/eks/bundle/bundle.json
+Environment=AWS_SIM_K8S_FRONT_CA_FILE=/k8s-secrets/front-ca.crt
+Environment=AWS_SIM_K8S_APISERVER_URL=https://k8s-eks:6443
+Environment=AWS_SIM_K8S_APISERVER_CA_FILE=/k8s-secrets/kwok-ca.crt
+Environment=AWS_SIM_K8S_TOKEN_FILE=/k8s-secrets/cloudpilot-cred
+# FEAT-006: the managed node of the SSM Run Command runs this document's own read program (aws_sim/ssm_node.py).
+Volume=%h/.config/cloudpilot-hml/k8s/ssm/cloudpilot-k8s-read.yaml:/k8s-secrets/ssm-document.yaml:ro
+Environment=AWS_SIM_K8S_SSM_DOCUMENT=/k8s-secrets/ssm-document.yaml
 DropCapability=ALL
 NoNewPrivileges=true
 PodmanArgs=--oom-score-adj=500 --memory=1200m

@@ -1289,7 +1289,7 @@ def _standard_values(
     # backing GKE cluster Resource.resource_name resolved via resource_uuid.
     if line.k8s_namespace is not None and line.resource_uuid is not None:
         cluster_name = resource_names.get(line.resource_uuid, "")
-        labels = [*labels, {"key": "goog-k8s-cluster-name", "value": cluster_name}]
+        labels = [*labels, {"key": GKE_CLUSTER_LABEL, "value": cluster_name}]
     credits = [] if is_adjustment else credits_by_line.get(line.line_id, [])
     rate = _conversion_rate(estate)
     adjustment = (
@@ -1387,6 +1387,37 @@ def _standard_values(
         values["price.effective_price_default"] = _to_float(contracted_price)
         values["price.effective_price"] = _to_float(contracted_price)
     return values
+
+
+#: GKE cost allocation (page consulted 2026-12-04:
+#: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cost-allocations, "View GKE cluster costs"):
+#: "the cluster name and namespace of your GKE workloads appear in the labels field of the billing export",
+#: with ``labels.key`` = ``goog-k8s-cluster-name`` and ``labels.value`` = the cluster name; and "You can view GKE
+#: cost allocation data only in the Cloud Billing detailed usage cost data export to BigQuery. GKE allocation
+#: data isn't available in the standard usage cost data". So the label goes on the DETAILED (resource) rows of a
+#: line billed to a GKE cluster, and never on the standard table.
+GKE_CLUSTER_LABEL = "goog-k8s-cluster-name"
+
+
+def gke_cluster_uuids(estate: CanonicalEstate) -> frozenset[str]:
+    """The uuids of the estate's GKE clusters (resource type ``gke_cluster``)."""
+    return frozenset(r.identity.uuid for r in estate.resources if r.resource_type == "gke_cluster")
+
+
+def detailed_values(
+    line: BillingLine,
+    values: dict[str, Any],
+    resource_names: dict[str, str],
+    clusters: frozenset[str],
+) -> dict[str, Any]:
+    """The detailed (resource) export values of one line: the standard values, the ``resource`` record and,
+    for a line billed to a GKE cluster, the documented ``goog-k8s-cluster-name`` label (see GKE_CLUSTER_LABEL)."""
+    rname = resource_names.get(line.resource_uuid or "", "")
+    out = {**values, "resource.name": rname, "resource.global_name": rname}
+    labels = list(values.get("labels") or [])
+    if line.resource_uuid in clusters and all(item["key"] != GKE_CLUSTER_LABEL for item in labels):
+        out["labels"] = [*labels, {"key": GKE_CLUSTER_LABEL, "value": rname}]
+    return out
 
 
 def _standard_row(
@@ -1810,12 +1841,11 @@ class GcpBigQueryTopologyRenderer:
         all_std_rows = std_rows + tax_rows
         # Resource table: the DETAILED surface, built from the same values plus the
         # `resource` record resolved from the backing Resource (empty for the tax rows).
-        res_rows: list[dict[str, Any]] = []
-        for line, values in zip(gcp_lines, std_values, strict=True):
-            rname = resource_names.get(line.resource_uuid or "", "")
-            res_rows.append(
-                build_row(detailed_fields, {**values, "resource.name": rname, "resource.global_name": rname})
-            )
+        clusters = gke_cluster_uuids(estate)
+        res_rows = [
+            build_row(detailed_fields, detailed_values(line, values, resource_names, clusters))
+            for line, values in zip(gcp_lines, std_values, strict=True)
+        ]
         res_rows.extend(build_row(detailed_fields, values) for values in tax_values)
 
         cud_rows = _cud_rows(estate, gcp_lines)

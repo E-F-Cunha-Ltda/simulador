@@ -30,5 +30,5 @@ Invoke-Vps02 "cd $($script:QuadletDir) && rm -f hml*.container hml*.volume hml.n
 if ($Action -eq 'Remove') { return }
 
 if ($PSCmdlet.ShouldProcess('vps-02 hml-*/sim-* volumes and ~/.config/cloudpilot-hml', 'DELETE data')) {
-    Invoke-Vps02 "podman volume rm -f hml-pg-data hml-redis-data hml-infisical-data sim-azurite-data sim-s3-data sim-bq-data sim-render sim-out; podman network rm -f cloudpilot-hml; rm -rf $($script:RemoteBase)"
+    Invoke-Vps02 "podman volume rm -f hml-pg-data hml-redis-data hml-infisical-data sim-azurite-data sim-s3-data sim-aws-s3 sim-bq-data sim-render sim-out; podman network rm -f cloudpilot-hml; rm -rf $($script:RemoteBase)"
 }

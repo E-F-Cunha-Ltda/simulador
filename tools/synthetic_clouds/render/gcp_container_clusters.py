@@ -40,7 +40,7 @@ documented member           canonical source
 ``name``                    ``Resource.resource_name`` (verbatim)
 ``selfLink``                the canonical resource NAME, built from the estate:
                             ``projects/<project>/locations/<region>/clusters/<name>``
-``endpoint``                ``https://<uuid>.container.googleapis.com`` -- derived
+``endpoint``                ``<uuid>.container.googleapis.com`` (a host, no scheme) -- derived
 ``location``                ``Resource.region_id``
 ``masterAuth``              the ``MasterAuth`` object, with ONE member
 ``clusterCaCertificate``    a synthetic Ed25519 X.509 certificate, derived from the uuid
@@ -50,9 +50,12 @@ Two divergences from the published wording are DECLARED, not silent (both are wr
 spec, in its ``notes`` and in ``unverified``):
 
 * ``endpoint`` is published as *"Output only. The IP address of this cluster's master
-  endpoint"*. The estate carries no address for a cluster, so the simulator publishes the HTTPS
-  URL the same paragraph shows the endpoint being used at (``https://username:password@endpoint/``),
-  with the host derived from the resource's uuid -- stable between calls, unique per cluster;
+  endpoint"*. The estate carries no address for a cluster, so the simulator publishes a HOST
+  name derived from the resource's uuid, with no scheme: the same paragraph shows the endpoint
+  being used at ``https://username:password@endpoint/``, i.e. the client adds the scheme, and
+  CloudPilot does exactly that (``f"https://{endpoint}"``). Until 2026-12-04 the value carried
+  ``https://`` and every GKE read of the consumer dialled ``https://https://...`` (measured by the
+  FEAT-006 contract) -- stable between calls, unique per cluster;
 * ``selfLink`` is published as *"Output only. Server-defined URL for the resource"*. What is
   published is the resource NAME, which is the form the method's own path template publishes
   (``{parent=projects/*/locations/*}/clusters/{cluster}``) and every segment of which the estate
@@ -221,13 +224,13 @@ def _require_projection(
 
 
 def _endpoint(resource: Resource) -> str:
-    """The cluster's master endpoint: an HTTPS URL derived from the resource's uuid.
+    """The cluster's master endpoint: a host name (no scheme) derived from the resource's uuid.
 
     Derived, not read: the estate carries no address for the cluster. The uuid makes the value
     unique per cluster and stable across calls, and the host is the one the Kubernetes Engine
     API is served under.
     """
-    return f"https://{resource.identity.uuid}.{ENDPOINT_HOST}"
+    return f"{resource.identity.uuid}.{ENDPOINT_HOST}"
 
 
 def _self_link(resource: Resource, project_id: str) -> str:
@@ -484,10 +487,11 @@ class GcpContainerClustersRenderer:
                     "specification"
                 ),
                 "endpoint": (
-                    "https://<uuid>.container.googleapis.com, derived from Resource.identity.uuid. "
-                    "The published wording is 'The IP address of this cluster's master endpoint'; "
-                    "the estate carries no address, so the simulator publishes the HTTPS URL the "
-                    "same paragraph shows the endpoint being used at. Declared divergence"
+                    "<uuid>.container.googleapis.com (a host, no scheme), derived from "
+                    "Resource.identity.uuid. The published wording is 'The IP address of this "
+                    "cluster's master endpoint'; the estate carries no address, so the simulator "
+                    "publishes a host name in the place of the address, which the client dials as "
+                    "https://<endpoint>/ (the same paragraph). Declared divergence"
                 ),
                 "location": "Resource.region_id",
                 "masterAuth.clusterCaCertificate": (
