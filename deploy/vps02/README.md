@@ -4,7 +4,7 @@ Rootless Quadlet units for the user `deploy` on vps-02 (`85.208.156.93`, podman 
 `stackctl`, no docker). Design and decisions: `.agents/tasks/simulador-vps02/design.md`.
 Decisions in force: browser access by SSH tunnel only (1b), production backend tag
 (`f8ac5a1c` since 2026-12-03, kept equal to vps-01 by `deploy.ps1 -Action SyncProd`; **since 2026-12-03 17:38 BRT the
-backend runs AHEAD of production** with `f8ac5a1c-costfix-hml`, see "HML ahead of production" below) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
+backend runs AHEAD of production** with `f8ac5a1c-costfix-azfix-hml`, see "HML ahead of production" below) with a dedicated `-hml` frontend (2a), secrets generated on the host (3a), everything
 versioned here (4a), daily timer 12:00 BRT (5a), memory limits on every unit (6a), empty database
 seeded by script (7a).
 
@@ -20,7 +20,7 @@ second explicit approval.
 | `bin/` | Mounted read-only into containers: `render.sh`, `generate-day.sh`, `estate_refresh.py`. Run on the host/in a one-shot: `init-env.sh`, `build_ca_bundle.py`, `seed_hml_accounts.py`. Local: `check_context_keys.py`. |
 | `postgres-init/` | First-start roles/databases of `hml-postgres` (passwords from env, never in the file). |
 | `Containerfile.generator` | Single image for render, tick and deliver. |
-| `scripts/` | `gen-tls`, `build-push`, `build-frontend-hml`, `deploy`, `seed-hml-accounts`, `rollback`. |
+| `scripts/` | `gen-tls`, `build-push`, `build-frontend-hml`, `deploy`, `seed-hml-accounts`, `seed-hml-config`, `rollback`. |
 
 ## Guarantees and how they are checked
 
@@ -89,21 +89,43 @@ What it does, in order:
 6. Re-renders and uploads only `hml-backend`, `hml-worker`, `hml-beat`, `hml-migrate` and `hml-frontend`; simulator units keep their tag.
 7. `Backup-HmlDatabase` (`~/backups/hml-db-<ts>.sql.gz`), stops the four app units, restarts `hml-migrate` (`alembic upgrade head`), starts backend, worker, beat and frontend, aborting if `MemAvailable` < 6 GiB. Prints the images and `alembic current` / `heads`.
 Rollback of a schema change: restore the dump as described under "Rollback" and re-run `-Action Units` with the previous `-CpTag`.
-## HML ahead of production: `f8ac5a1c-costfix-hml` (2026-12-03)
-`hml-backend`, `hml-worker`, `hml-beat` and `hml-migrate` run `ghcr.io/efcunha/cloudpilot-backend:f8ac5a1c-costfix-hml`;
+## HML ahead of production: `f8ac5a1c-costfix-azfix-hml` (2026-12-04)
+`hml-backend`, `hml-worker`, `hml-beat` and `hml-migrate` run `ghcr.io/efcunha/cloudpilot-backend:f8ac5a1c-costfix-azfix-hml`;
 `hml-frontend` stays on `f8ac5a1c-hml`. The image is built locally (`docker build -f backend\Dockerfile --target production`)
-from CloudPilot commit `428929a1` on branch `fix/cost-window-half-open` (= production tag `f8ac5a1c` plus one fix, not pushed,
-no PR), and was copied over ssh (no GHCR). The fix: the cost readers bounded `charge_period_start` with `<= midnight of end_date`,
-so the last day of a window kept only rows stamped at 00:00 and HML's GCP rows (12:00 UTC) vanished from `/costs/analyze`
-(`no_cur_data`) and `/costs/unified`. Root cause and measurements: `.agents/tasks/hml-data/root-cause.md`.
-Switch done with `.agents/tasks/hml-data/switch-backend-costfix.ps1` (same steps as SyncProd: `Send-Image`, re-render those four
-units, `deploy.ps1 -Action Backup` -> `~/backups/hml-db-20261203-173815.sql.gz`, stop, `hml-migrate`, start with the 6 GiB
-memory check). Alembic stayed at `179_v179_plane_sync_plugin (head)`: the fix has no migration.
+from CloudPilot commit `d2fa0612` on branch `fix/cost-window-half-open` (= production tag `f8ac5a1c` plus the two approved
+fixes: the half-open cost window `428929a1` and the Azure `properties.nextLink` chain `d2fa0612`; not pushed, no PR), and was
+copied over ssh (no GHCR). Both fixes were verified inside the running image (`end_excl` in `cost_insights.py`, the
+`properties.nextLink` branch in `azure_ingestion/reader.py`).
+
+* **Cost window:** the readers bounded `charge_period_start` with `<= midnight of end_date`, so the last day of a window kept
+  only rows stamped at 00:00 and HML's GCP rows (12:00 UTC) vanished from `/costs/analyze` (`no_cur_data`) and
+  `/costs/unified`. Root cause and measurements: `.agents/tasks/hml-data/root-cause.md`.
+* **Azure pagination:** the reader followed only a top-level `nextLink`, so the 125-day backfill read 2 000 rows (first page).
+  After the fix the same window ingested `29 626` rows (`2 475` -> `29 627` rows in `focus_cost_records`, 125 days).
+
+Tag `f8ac5a1c-costfix-hml` (2026-12-03) was the first step, window fix only. Pre-migration backup of this switch:
+`~/backups/hml-db-20261204-195523.sql.gz` (11 217 310 bytes, mode 600). Alembic stayed at `179_v179_plane_sync_plugin (head)`:
+neither fix has a migration.
 
 **HML is not equal to production while this lasts.** `deploy.ps1 -Action SyncProd` returns HML to the production tag: its
-"already aligned" check compares against `cloudpilot-backend:<prod tag>`, so it sees `-costfix-hml` as different and re-renders
-the units. Run it once the fix is deployed to production (then the production tag already contains the fix), or earlier to
-drop the fix from HML. The PR and the production deploy are the user's decision.
+"already aligned" check compares against `cloudpilot-backend:<prod tag>`, so it sees `-costfix-azfix-hml` as different and
+re-renders the units. Run it once the fixes are deployed to production (then the production tag already contains them), or
+earlier to drop them from HML. The PR and the production deploy are the user's decision.
+
+Workers and scans (measured 2026-12-04 on vps-02):
+
+* `hml-worker` runs with `--memory=4g` (was `3g`): one GCP lookback page is a 47 MB response that costs ~1.2 GB resident; two
+  concurrent copies reached 2.72 GB of the 3 GB cap, and `podman exec` (the unit's healthcheck) stalled under full memory
+  pressure while the worker kept consuming tasks - the unit read `unhealthy` with the worker alive. Do not run two full-window
+  ingestions at the same time. `memory.high` reports `max` (the cgroup memory controller is not delegated to `deploy`), so
+  `MemoryHigh` is inert here; the hard cap is what applies.
+* `hml-backend/worker/beat` also set `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem`. gRPC (google-cloud) does not read
+  `REQUESTS_CA_BUNDLE`, and the GCP security scan failed with `CERTIFICATE_VERIFY_FAILED` until it was added. With it:
+  `gcp_security_scan_complete coverage_percent=100 outcomes={'scc': 'evaluated', 'firewall': 'evaluated'}`.
+* `scripts/seed-hml-config.ps1` (idempotent) creates the cost budgets and the cost-dimension rules through the API, sized from
+  each provider's measured monthly cost (`POST /costs/analyze`, last 30 complete days, rounded up to the next 500 USD) and from
+  the tags the estate really carries. A second run creates nothing.
+
 ## Kubernetes simulators (EKS, AKS, GKE): artifacts only, NOT deployed (FEAT-005, 2026-12-04)
 
 **Security boundary.** `sim-k8s-front` replaces whatever bearer the caller sends with the static `cloudpilot-hml` token, and the sims never
