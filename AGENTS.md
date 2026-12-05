@@ -730,6 +730,14 @@ encontradas: `deploy/vps02/README.md` ("Kubernetes simulators").
   então só destrava em 2026-12-11) e sem recomendações no GKE (`200`, mesma razão). `service_proxy_unreachable` no Karpenter
   do EKS e do GKE é o **ACHADO A13 nº 1** (o produto passa `_preload_content` ao `call_api`), não uma falha do simulador.
   Zero erro de console não tratado; `/api/` 200 exceto o `409` intencional do Rightsizing.
+* **O Allocation/Chargeback do EKS mostra 23 % do custo do cluster** (medido em 2026-12-05, **limite 17** do
+  `docs/k8s-kwok-clusters.md`): `aws.py:1338` aplica a fatia duas vezes (`cpu = namespace_cost × cpu_pct`,
+  `mem = namespace_cost × mem_pct`, com `namespace_cost = daily_total × (cpu_pct+mem_pct)/2`), então `cpu+mem`
+  soma `2 × Σ weight²` — **1,5998 de 6,8436 (23,38 %)** com 13 namespaces. O `allocation.py:212-222` soma
+  `cpu+mem`, e o Overview lê `total_cost_usd`; o GKE fecha 100,00 % porque o `gcp.py` reparte de forma
+  complementar. **Consequência visível na tela:** com o GKE em US$ 162,65, a visão "Todos" parece só GCP
+  (o EKS entra com 1 % do total); os filtros AWS/Azure **funcionam** (`overview?provider=aws` = 6,8436), o
+  buraco é a soma do Allocation. Não é defeito do simulador: o custo de cluster que ele entrega está certo.
 
 
 

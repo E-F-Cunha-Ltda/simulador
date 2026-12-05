@@ -162,6 +162,16 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     o CUR/FOCUS entregue e o GKE lê o BigQuery, ambos com datas de relógio. Fechar exige redatar `cost_rows` para a janela pedida
     com a mesma regra determinística do `tick` (`event_stamp = at - (as_of - created_at)`) ou regerar o bundle com `K8S_AS_OF` no
     relógio e re-semear. **Não foi alterado**: a decisão e o teste ficam para a próxima entrega.
+17. **O Allocation/Chargeback do EKS mostra ~23 % do custo do cluster** (medido em 2026-12-05 na vps-02, com número fechado).
+    `aws.py:1338` (produto) faz, por namespace, `weight = (cpu_pct + mem_pct) / 2`, `namespace_cost = daily_total × weight`,
+    e depois **`cpu_cost = namespace_cost × cpu_pct` e `memory_cost = namespace_cost × mem_pct`** — ou seja, aplica a fatia
+    duas vezes. O `total_cost_usd` da linha soma certo (`Σ weight = 1`), mas `cpu + mem` soma `2 × Σ weight²`, que com
+    13 namespaces desiguais cai para **23,38 %**. O Allocation e o Chargeback do produto somam `cpu_cost + memory_cost`
+    (`allocation.py:212-222`), então o EKS aparece com **US$ 1,5998** onde o Overview — que lê `total_cost_usd` — mostra
+    **US$ 6,8436**; o GKE fecha 100,00 % porque `gcp.py` reparte de forma complementar. Consequência visível: com o GKE em
+    US$ 162,65, a tela "Todos" parece só GCP (o EKS entra com 1 % do total). É o **ACHADO A13 nº 6** com a fórmula fechada,
+    não um defeito do simulador: o custo do cluster que o simulador entrega está correto (`sum(total_cost_usd)` = o custo do
+    dia). Fechar exige mudar o produto (ou o rateio, ou o consumidor do Allocation).
 
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 
