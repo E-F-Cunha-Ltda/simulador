@@ -310,10 +310,10 @@ def test_cur_config_accepts_a_simulador_style_account() -> None:
 def test_cloudpilot_cost_pins_have_not_drifted() -> None:
     """DRIFT (pinned lines): the symbols the tests above cite in ``parser.py``."""
     assert cp.line_contains(_PARSER, 123, "_FOCUS_COLUMNS")
-    assert cp.line_contains(_PARSER, 162, "_CUR2_COLUMNS")
-    assert cp.line_contains(_PARSER, 180, "_CUR2_SPLIT_COLUMNS")
-    assert cp.line_contains(_PARSER, 270, "def _detect_dialect")
-    assert cp.line_contains(_PARSER, 1396, "def parse_cur2_scad_rows")
+    assert cp.line_contains(_PARSER, 173, "_CUR2_COLUMNS")
+    assert cp.line_contains(_PARSER, 191, "_CUR2_SPLIT_COLUMNS")
+    assert cp.line_contains(_PARSER, 284, "def _detect_dialect")
+    assert cp.line_contains(_PARSER, 1481, "def parse_cur2_scad_rows")
     assert cp.file_contains("backend/app/schemas/cur_ingestion.py", 'CurExportFormat = Literal["cur-legacy", "focus"]')
 
 
@@ -549,6 +549,6 @@ def test_cost_aws_cur_legacy_config_accepts_export_format_cur_legacy() -> None:
 def test_cost_aws_cur_legacy_pins_have_not_drifted() -> None:
     """DRIFT (pinned lines): ``_LEGACY_COLUMNS`` and ``_LINE_ITEM_TYPE_TO_CATEGORY`` in ``parser.py``."""
     assert cp.line_contains(_PARSER, 105, "_LEGACY_COLUMNS")
-    assert cp.line_contains(_PARSER, 194, "_LINE_ITEM_TYPE_TO_CATEGORY") or cp.line_contains(
-        _PARSER, 195, "_LINE_ITEM_TYPE_TO_CATEGORY"
+    assert cp.line_contains(_PARSER, 206, "_LINE_ITEM_TYPE_TO_CATEGORY") or cp.line_contains(
+        _PARSER, 207, "_LINE_ITEM_TYPE_TO_CATEGORY"
     )
