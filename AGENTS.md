@@ -738,6 +738,22 @@ encontradas: `deploy/vps02/README.md` ("Kubernetes simulators").
   complementar. **Consequência visível na tela:** com o GKE em US$ 162,65, a visão "Todos" parece só GCP
   (o EKS entra com 1 % do total); os filtros AWS/Azure **funcionam** (`overview?provider=aws` = 6,8436), o
   buraco é a soma do Allocation. Não é defeito do simulador: o custo de cluster que ele entrega está certo.
+* **O AKS respondia ZERO e o Azure ficava vazio (corrigido em 2026-12-05).** O custo do AKS tem uma fonte só: o
+  `cost_days` do bundle, cuja janela é a do billing do estado (termina em `sim_now`, 2026-02-14). O produto pergunta por
+  dia de **relógio** (`get_cluster_costs(id, d, d)`, `to` exclusivo = `end_date + 1`), então toda consulta de dezembro
+  voltava sem linha, `get_cluster_costs` caía no `if cluster_total_cost <= 0: return []` e o sync gravava 0 registros com
+  `success`. Correção no emulador (`azure_sim/k8s_bundle.py::cost_rows_for_window`): dia que o bundle cobra é servido
+  verbatim; dia fora do horizonte é servido enrolando o perfil no próprio comprimento, sem relógio. Medido: AKS de 0 para
+  **13 registros** e US$ 5,0614 no dia 2026-12-04. **Regerar o bundle não resolve** — `cost_days` vem das linhas de
+  billing do estado, não do `--as-of`.
+* **Dois defeitos do produto impediam os números de fecharem (corrigidos em 2026-12-05, com autorização do dono).** No
+  `cloudpilot-deploy`, branch `fix/k8s-cost-attribution` (commit `d52d078f`, **sem push e fora do `main`**):
+  `azure.py::_sum_query_rows` somava **toda** célula numérica da linha, inclusive o `UsageDate` (inteiro `YYYYMMDD`) — o
+  AKS mostrava **US$ 40 522 418,81**; e `aws.py::_build_cluster_cost_rows` aplicava a fatia duas vezes, deixando
+  `cpu + mem` em **23,38 %** do total (limite 17). A HML roda `cloudpilot-backend:524bdcfe-k8scost`, derivada de
+  `524bdcfe` só com esses dois arquivos (`backend/Dockerfile.k8s-costattr`); rollback = voltar as units para `524bdcfe`.
+  Depois da correção, **AWS, Azure e GCP fecham `overview == allocation == chargeback`** (US$ 2,70 / US$ 4,75 / US$ 162,65)
+  e a suíte do produto passa com **1390 passed, 4 skipped, 8 xfailed**.
 
 
 

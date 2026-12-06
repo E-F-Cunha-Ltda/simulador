@@ -154,6 +154,26 @@ Report: `.agents/tasks/k8s-kwok-coverage/deploy-vps02-report.md`; runbook and ro
    the CUR ingestion failed with *"S3 discovery failed: Read timeout"* and the AWS cluster discovery returned **504** (the endpoint
    enforces a 30 s ceiling). Raised to `1600m`/`1360M`; peak headroom is now +50 %.
 
+**The AKS cluster cost comes from the bundle, and it must answer the wall clock (2026-12-05).** CloudPilot asks for
+`get_cluster_costs(id, d, d)` — one `CostManagement/query` per wall-clock day, with `to` **exclusive**
+(`end_date + 1`). The only source of the AKS cluster cost is `bundle.json`'s `cost_days`, whose window is the
+*estate's* billing window (it ends at `sim_now`, 2026-02-14) — **not** `--as-of`: re-running `sim-k8s-bundle` with a
+newer instant does not move those days, because they come from the estate's billing lines. The projection therefore
+answers the requested window (`azure_sim/k8s_bundle.py::cost_rows_for_window`): a day the bundle bills is served
+verbatim, a day outside that horizon is served by wrapping the profile on its own length, with no clock and no random.
+Measured: AKS went from **0 to 13 records synced** and US$ 5.0614 for 2026-12-04, while the coverage window the
+contract measures (2026-02-04..10) stays verbatim.
+
+**HML runs a derived backend image for the cost fixes: `cloudpilot-backend:524bdcfe-k8scost`.** `backend`, `worker`,
+`beat` and `migrate` point at it (backups of the units are `~/backups/hml-*.container.bak-20261205`). It is
+`524bdcfe` plus two files — `providers/azure.py` (`_sum_query_rows` no longer adds the `UsageDate` cell, which made
+AKS report US$ 40 522 418,81 for a US$ 4,75 day) and `providers/aws.py` (the EKS rateio keeps
+`cpu + memory == total`, which was 23,38 % of it) — built by `backend/Dockerfile.k8s-costattr` on the branch
+`fix/k8s-cost-attribution` (`d52d078f`, not pushed, not in `main`). **Rollback:** point those four units back at
+`cloudpilot-backend:524bdcfe`, `daemon-reload` and restart them (worker and beat by hand). Any `deploy.ps1 -Action
+SyncProd` returns the units to the production tag, which drops these two fixes — re-apply the derived image if the
+Kubernetes numbers matter.
+
 **Restarting a `sim-*` unit cascades.** `sim-front` `Requires=` the sims and `hml-backend` `Requires=` `sim-front`, so restarting
 `sim-aws` left `sim-front` activating, `hml-backend`/`hml-beat` dead and `hml-worker` failed. Bring them back with
 `systemctl --user start hml-backend`, then `hml-worker hml-beat` (the same cascade as `sim-bq`).
