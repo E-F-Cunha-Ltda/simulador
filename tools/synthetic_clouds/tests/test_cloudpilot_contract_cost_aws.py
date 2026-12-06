@@ -525,8 +525,11 @@ def test_cost_aws_cur_legacy_s3_layout_is_discovered_by_the_real_reader(estate: 
 def test_cost_aws_cur_legacy_config_accepts_export_format_cur_legacy() -> None:
     """REAL CODE: ``schemas/cur_ingestion.py:28`` ``CurExportFormat`` and ``:112`` ``CurConfig``.
 
-    The HML AWS accounts use ``export_format`` ``cur-legacy`` (user decision, 2026-11-28): a
-    Simulador-style S3 config with the legacy prefix and report name validates. Contract test:
+    The product accepts ``export_format`` ``cur-legacy`` and the Simulador's legacy prefix/report name
+    validate against it. HML used to run exactly that (decision of 2026-11-28); since 2026-12-05 it runs
+    the FOCUS dialect instead, because the legacy parser drops ``resourceTags/aws:*`` and the EKS cluster
+    cost is attributed by the ``aws:eks:cluster-name`` tag (measured: 0 records on cur-legacy, 13 on FOCUS).
+    This case keeps the legacy dialect valid; the FOCUS one is covered below. Contract test:
     ``cost-aws-cur-legacy``.
     """
     schemas = cp.load_cur_schemas()

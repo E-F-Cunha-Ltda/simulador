@@ -151,6 +151,40 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     0,5/0,5 (ver seção 6); os números do modo OpenCost do EKS divergem do modo nativo.
 15. **A HML não conta como coberta** até as chaves de podman nunca executadas (`IP=`, `AddHost=`, `Entrypoint=` do pod, etcd rootless,
     caminho ExternalName→localhost das métricas) e a memória dos one-shots passarem na primeira implantação (README de `deploy/vps02`).
+    *(Resolvido em 2026-12-04/05: as chaves funcionaram e os one-shots foram medidos. Ver `deploy/vps02/README.md`.)*
+16. **Custo do AKS fora da janela de wall-clock** (medido em 2026-12-05 na vps-02). O `azure.py::get_cluster_costs` do produto
+    consulta o Cost Management no escopo do *node resource group* (`…/resourceGroups/MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`).
+    O `azure-sim` casa esse escopo com `seeded_for_node_resource_group` e responde as linhas de
+    `bundle.content.cost_days` — que vão de **2026-01-01 a 2026-02-10** (o `as_of` do bundle, seed 123). O produto pede a janela do
+    relógio (2026-12-01..05), então `POST …/CostManagement/query` responde **200 com 0 linhas**, `get_cluster_costs` cai em
+    `if cluster_total_cost <= 0: return []` e o sync termina `success` com `records_synced=0`. A matriz acima mediu
+    2026-02-04..10, que **cabe** no bundle — a célula AKS era OK no contrato e não é na HML. EKS e GKE não sofrem disso: o EKS lê
+    o CUR/FOCUS entregue e o GKE lê o BigQuery, ambos com datas de relógio. Fechar exige redatar `cost_rows` para a janela pedida
+    com a mesma regra determinística do `tick` (`event_stamp = at - (as_of - created_at)`) ou regerar o bundle com `K8S_AS_OF` no
+    relógio e re-semear. **RESOLVIDO em 2026-12-05** pela primeira opção, no emulador (`azure_sim/k8s_bundle.py`):
+    `cost_rows_for_window` responde a janela pedida — um dia que o bundle cobra é servido **verbatim**, um dia fora do
+    horizonte é servido **enrolando o perfil no próprio comprimento** (`day.toordinal() % len(profile)`), sem relógio e sem
+    aleatório. Medido: `2026-12-04` → 1 linha de US$ 5,0614; a janela `12-01..12-05` → 5 linhas, US$ 20,0555; e
+    `2026-02-09` continua **verbatim** (US$ 5,0635), que é o que o contrato de cobertura mede. Com isso o sync do AKS passou
+    de **0 para 13 registros**. Cuidado que ficou registrado: o `to` do `timePeriod` é **exclusivo** (o produto manda
+    `end_date + 1`), então a projeção devolve `[start, end)`.
+17. **O Allocation/Chargeback do EKS mostra ~23 % do custo do cluster** (medido em 2026-12-05 na vps-02, com número fechado).
+    `aws.py:1338` (produto) faz, por namespace, `weight = (cpu_pct + mem_pct) / 2`, `namespace_cost = daily_total × weight`,
+    e depois **`cpu_cost = namespace_cost × cpu_pct` e `memory_cost = namespace_cost × mem_pct`** — ou seja, aplica a fatia
+    duas vezes. O `total_cost_usd` da linha soma certo (`Σ weight = 1`), mas `cpu + mem` soma `2 × Σ weight²`, que com
+    13 namespaces desiguais cai para **23,38 %**. O Allocation e o Chargeback do produto somam `cpu_cost + memory_cost`
+    (`allocation.py:212-222`), então o EKS aparece com **US$ 1,5998** onde o Overview — que lê `total_cost_usd` — mostra
+    **US$ 6,8436**; o GKE fecha 100,00 % porque `gcp.py` reparte de forma complementar. Consequência visível: com o GKE em
+    US$ 162,65, a tela "Todos" parece só GCP (o EKS entra com 1 % do total). É o **ACHADO A13 nº 6** com a fórmula fechada,
+    não um defeito do simulador: o custo do cluster que o simulador entrega está correto (`sum(total_cost_usd)` = o custo do
+    dia). **RESOLVIDO em 2026-12-05** no produto (branch `fix/k8s-cost-attribution` do `cloudpilot-deploy`, commit
+    `d52d078f`): `cpu_cost` fica com a fração de cpu **do par** (`cpu_pct / (cpu_pct + mem_pct)`) e `memory_cost` leva o
+    resto, de modo que `cpu + memory == total_cost_usd` sem inventar outro rateio. Junto foi o `_sum_query_rows` do Azure,
+    que somava o `UsageDate` (inteiro `YYYYMMDD`) ao custo: com o AKS agora respondendo, o cluster mostrava
+    **US$ 40 522 418,81** em vez de US$ 4,75. A HML roda `cloudpilot-backend:524bdcfe-k8scost`, uma imagem derivada de
+    `524bdcfe` que copia só esses dois arquivos (`backend/Dockerfile.k8s-costattr`); o rollback é apontar as units de
+    volta para `524bdcfe`. Medido depois: AWS, Azure e GCP com `overview == allocation == chargeback` (US$ 2,70, US$ 4,75
+    e US$ 162,65), e as 13 linhas do AKS somando o mesmo que o custo do cluster. Suíte do produto: 1390 passed.
 
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 

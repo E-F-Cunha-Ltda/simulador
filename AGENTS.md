@@ -640,7 +640,7 @@ os containers da rede `cloudpilot` da vps-02 e o backend da produção na vps-01
 
 Um cluster Kubernetes **real** (kube-apiserver, etcd, kube-controller-manager, kube-scheduler, KWOK, metrics-server) por
 nuvem, semeado a partir do estate, para o código real do CloudPilot (`k8s_finops`) ler. Documento completo (arquitetura,
-D1/D2/D3, limites, deploy da vps-02, **não executado**): `docs/k8s-kwok-clusters.md`. Matriz aba × nuvem medida e os 15
+D1/D2/D3, limites, deploy da vps-02): `docs/k8s-kwok-clusters.md`. Matriz aba × nuvem medida e os 15
 achados A13 do CloudPilot: `docs/regression/k8s-cobertura-abas.md`. Métricas do Karpenter: `docs/k8s-sim-karpenter-metrics.md`.
 
 ```powershell
@@ -684,13 +684,78 @@ Fatos medidos que valem para quem mexer aqui:
   `k8s-sim` 201 passed/1 skipped (venv próprio, fora do repositório); aws-sim, azure-sim e gcp-sim têm testes novos e a mesma
   lista de falhas de ambiente que o HEAD anterior (47, 3 e 12-13). Rode cada emulador no próprio venv.
 * **GCP/BigQuery:** o `gcp-sim` serve `/bigquery/**` na frente do `bqemulator` quando `GCP_SIM_BIGQUERY_UPSTREAM` está
-  definido, só para o alias de `UNNEST(labels) AS labels` (acima, em "Onde o simulador roda"). **HML:** a lista de fatos
-  implantados continua sendo a de 2026-12-03; as units Kubernetes (`k8s-*`, `sim-k8s-*`) estão **prontas e não implantadas**
-  (`deploy/vps02/README.md`, seção "Kubernetes simulators"): o deploy exige autorização do usuário.
+  definido, só para o alias de `UNNEST(labels) AS labels` (acima, em "Onde o simulador roda"). **HML:** as units
+  Kubernetes (`k8s-*`, `sim-k8s-*`) estão **implantadas desde 2026-12-04** e revalidadas em 2026-12-05; os fatos medidos
+  estão na seção seguinte e em `deploy/vps02/README.md` ("Kubernetes simulators").
 * **Escopo que fecha e o que não fecha.** Cada aba tem célula OK/LIMITE/ACHADO nas três nuvens. Não fecham, e estão
   asseridos: `providerID kwok://` e capacidade aproximada dos nós do `kwok-lab`; nomes sintéticos de série; NAP do AKS
   inobservável; preço do nó só no EKS (e sem `capacitystatus`, sem página oficial); storage/network 0 no modo nativo;
   escritas só no EKS; modo Prometheus recusado pelo anti-SSRF do produto na HML; sem logs/exec.
+
+### Deploy na vps-02 e validação por aba (medido 2026-12-04/05)
+
+**Implantado em 2026-12-04 19:00-20:05** (commits `3fb74bda`, `fba1c1c9`, `6096904e` sobre `387ede3d`) e **revalidado em
+2026-12-05**. Relatório: `.agents/tasks/k8s-kwok-coverage/deploy-vps02-report.md`; runbook e as duas regressões
+encontradas: `deploy/vps02/README.md` ("Kubernetes simulators").
+
+* **Estado final (2026-12-05 18:00Z):** 23 containers `k8s-*` + `sim-k8s-*` ativos, três pods `Running`, `-Action
+  K8sStatus` rc 0, `sim-k8s-tick` **bem-sucedido nos três clusters** (68/72/63 mudanças), `sim-k8s-tick.timer` e
+  `sim-generate.timer` `waiting`. `MemAvailable` **9 886 MiB** (24 038 total, sem swap), nenhum OOM kill no kernel desde
+  o conserto. A parte Kubernetes em regime mede **≈2,4 GB** (`podman stats`), dentro dos 4040 MiB.
+* **O `sim-generate` de 2026-12-04 falhou (GCP timeout) e o de 2026-12-05 12:00 passou:** entregou os dias 2026-12-04 e
+  2026-12-05 (`gcp_rows` 2 390 e 2 406, `errors: []`, `tick_rc=0 deliver_rc=0 refresh_rc=0`). A pendência está fechada.
+* **Regressão 1 — units reescritas de um gerador velho.** Em 2026-12-04 22:00 os `.container` no host foram regerados de um
+  checkout anterior a `3fb74bda`/`6096904e`: sem `AddCapability=NET_BIND_SERVICE` no apiserver e com os limites antigos
+  (48m/40M). Os containers em execução mantiveram o `--memory`, mas o `daemon-reload` reaplicou o `MemoryHigh` pequeno em
+  todas as units: etcd a 74 MB contra um teto de 63 MB (`memory.events` high 2,7 M no EKS e 10,9 M no AKS), load average
+  **88** em 8 vCPU, `Handler timeout` no apiserver e o tick horário falhando em EKS e AKS. Conserto: regerar, copiar,
+  `daemon-reload` e reiniciar os componentes na ordem de dependência; depois o load caiu para 17 e o tick passou.
+  **Reiniciar um apiserver com a unit errada é crash loop (EPERM no `exec`)** — confira as units antes, não depois.
+* **Regressão 2 — `sim-aws` estrangulado.** 1,05 GB contra `MemoryHigh=1020M`: toda chamada S3 pendurava até o timeout, a
+  ingestão do CUR falhava com *"S3 discovery failed: Read timeout"* e o discovery de clusters AWS dava **504** (o endpoint
+  tem teto de 30 s). Subiu para `1600m`/`1360M` (pico +50 %).
+* **Ingestão do CUR virou FOCUS (commit `36d7bb55`).** O parser legado só guarda `resourceTags/user:*` e descarta
+  `resourceTags/aws:*`, então `focus_cost_records.tags->>'aws:eks:cluster-name'` nunca existia e o EKS sincronizava 0
+  registros. Com `export_format=focus` sobre o export `focus12-full`: 4 965 linhas resource-grain promovidas para 2026-12
+  e **13 registros do EKS** sincronizados. O `_dates_to_sync` substitui o período, então não houve dupla contagem.
+* **Id duplicado do GKE custava o dobro.** O `cluster_account_map` carregava `projects/...` **e**
+  `https://container.googleapis.com/v1/projects/...` para o mesmo cluster: o Overview mostrava 4 clusters e $325,29 em vez
+  de 3 e $162,65 ($169,49 no total com o EKS). O `PUT /config` **não remove** clusters de outra nuvem
+  (`_merge_clusters_of_other_clouds`), então a limpeza exige `DELETE /config` e re-semear. 773 linhas órfãs apagadas.
+* **Matriz medida na HML por túnel SSH + Playwright (2026-12-05):** Overview/Allocation/Chargeback/Governance/Config/Nós &
+  Autoscaling/Operações **OK nas três nuvens**, com duas exceções medidas: **AKS sem custo** (o `Cost Management` do produto
+  consulta o node resource group `MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`, que só o bundle alimenta — e o bundle tem
+  `cost_days` de 2026-01-01 a 2026-02-10, fora da janela do relógio; é o **limite 16** do `docs/k8s-kwok-clusters.md`), e
+  **Rightsizing bloqueado** em EKS/AKS (`409`, exige 7 dias consecutivos de uso medido; os clusters nasceram em 2026-12-04,
+  então só destrava em 2026-12-11) e sem recomendações no GKE (`200`, mesma razão). `service_proxy_unreachable` no Karpenter
+  do EKS e do GKE é o **ACHADO A13 nº 1** (o produto passa `_preload_content` ao `call_api`), não uma falha do simulador.
+  Zero erro de console não tratado; `/api/` 200 exceto o `409` intencional do Rightsizing.
+* **O Allocation/Chargeback do EKS mostra 23 % do custo do cluster** (medido em 2026-12-05, **limite 17** do
+  `docs/k8s-kwok-clusters.md`): `aws.py:1338` aplica a fatia duas vezes (`cpu = namespace_cost × cpu_pct`,
+  `mem = namespace_cost × mem_pct`, com `namespace_cost = daily_total × (cpu_pct+mem_pct)/2`), então `cpu+mem`
+  soma `2 × Σ weight²` — **1,5998 de 6,8436 (23,38 %)** com 13 namespaces. O `allocation.py:212-222` soma
+  `cpu+mem`, e o Overview lê `total_cost_usd`; o GKE fecha 100,00 % porque o `gcp.py` reparte de forma
+  complementar. **Consequência visível na tela:** com o GKE em US$ 162,65, a visão "Todos" parece só GCP
+  (o EKS entra com 1 % do total); os filtros AWS/Azure **funcionam** (`overview?provider=aws` = 6,8436), o
+  buraco é a soma do Allocation. Não é defeito do simulador: o custo de cluster que ele entrega está certo.
+* **O AKS respondia ZERO e o Azure ficava vazio (corrigido em 2026-12-05).** O custo do AKS tem uma fonte só: o
+  `cost_days` do bundle, cuja janela é a do billing do estado (termina em `sim_now`, 2026-02-14). O produto pergunta por
+  dia de **relógio** (`get_cluster_costs(id, d, d)`, `to` exclusivo = `end_date + 1`), então toda consulta de dezembro
+  voltava sem linha, `get_cluster_costs` caía no `if cluster_total_cost <= 0: return []` e o sync gravava 0 registros com
+  `success`. Correção no emulador (`azure_sim/k8s_bundle.py::cost_rows_for_window`): dia que o bundle cobra é servido
+  verbatim; dia fora do horizonte é servido enrolando o perfil no próprio comprimento, sem relógio. Medido: AKS de 0 para
+  **13 registros** e US$ 5,0614 no dia 2026-12-04. **Regerar o bundle não resolve** — `cost_days` vem das linhas de
+  billing do estado, não do `--as-of`.
+* **Dois defeitos do produto impediam os números de fecharem (corrigidos em 2026-12-05, com autorização do dono).** No
+  `cloudpilot-deploy`, branch `fix/k8s-cost-attribution` (commit `d52d078f`, **sem push e fora do `main`**):
+  `azure.py::_sum_query_rows` somava **toda** célula numérica da linha, inclusive o `UsageDate` (inteiro `YYYYMMDD`) — o
+  AKS mostrava **US$ 40 522 418,81**; e `aws.py::_build_cluster_cost_rows` aplicava a fatia duas vezes, deixando
+  `cpu + mem` em **23,38 %** do total (limite 17). A HML roda `cloudpilot-backend:524bdcfe-k8scost`, derivada de
+  `524bdcfe` só com esses dois arquivos (`backend/Dockerfile.k8s-costattr`); rollback = voltar as units para `524bdcfe`.
+  Depois da correção, **AWS, Azure e GCP fecham `overview == allocation == chargeback`** (US$ 2,70 / US$ 4,75 / US$ 162,65)
+  e a suíte do produto passa com **1390 passed, 4 skipped, 8 xfailed**.
+
+
 
 ## Armadilhas de ambiente (medidas em 2026-10-15, 2026-10-29 e 2026-10-31)
 

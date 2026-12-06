@@ -263,7 +263,11 @@ def _node_resource_group_projection(
         raise AzureApiError(
             400, code=CODE_INVALID_REQUEST, message="A node resource group answers daily granularity only."
         )
-    rows = [[*([cost] * len(aggregations)), usage_date, cur] for cost, usage_date, cur in seeded.cost_rows(currency)]
+    start, end = _time_window(body)
+    rows = [
+        [*([cost] * len(aggregations)), usage_date, cur]
+        for cost, usage_date, cur in seeded.cost_rows_for_window(currency, start, end)
+    ]
     return {"columns": columns, "rows": rows}
 
 

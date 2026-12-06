@@ -126,16 +126,57 @@ Workers and scans (measured 2026-12-04 on vps-02):
   each provider's measured monthly cost (`POST /costs/analyze`, last 30 complete days, rounded up to the next 500 USD) and from
   the tags the estate really carries. A second run creates nothing.
 
-## Kubernetes simulators (EKS, AKS, GKE): artifacts only, NOT deployed (FEAT-005, 2026-12-04)
+## Kubernetes simulators (EKS, AKS, GKE): deployed on vps-02 since 2026-12-04 (FEAT-005)
 
 **Security boundary.** `sim-k8s-front` replaces whatever bearer the caller sends with the static `cloudpilot-hml` token, and the sims never
 validate the EKS token; the token file is world-readable (0644). Keep the front, the token and the real-name aliases off every network
-that holds real accounts (same rule as the AWS aliases below): `cloudpilot-hml` only. **HML is not counted as covered** until the
-first deploy proves the untested podman keys (`IP=`, `AddHost=`, pod `Entrypoint=`, rootless etcd, ExternalName to localhost metrics path)
-and the one-shot memory (bundle, seed, tick) has been measured.
+that holds real accounts (same rule as the AWS aliases below): `cloudpilot-hml` only.
 
-**Status: awaiting the user's authorization.** Nothing below was run against vps-02; `deploy.ps1 -Action K8s` exists and was
-never executed. Everything here is produced and statically tested (`tools/synthetic_clouds/tests/test_vps02_k8s_units.py`).
+**Status: deployed and measured (2026-12-04 19:00-20:05, re-validated 2026-12-05).** The 23 k8s containers and the three pods are
+`active running`, `-Action K8sStatus` exits 0 and `sim-k8s-tick` succeeds for the three clusters (68/72/63 changes at 17:25Z on
+2026-12-05). The untested podman keys all worked as designed: `IP=`, `AddHost=` and `NetworkAlias=` in the `.pod`, pod `Entrypoint=`,
+the aardvark alias DNS (`k8s-eks|aks|gke` resolve), Karpenter's `METRICS_PORT`/`HEALTH_PROBE_PORT` and
+`--disable-admission-plugins=TaintNodesByCondition`. Measured in regime, all 23 containers: **≈2,4 GB**.
+Report: `.agents/tasks/k8s-kwok-coverage/deploy-vps02-report.md`; runbook and rollback: `deploy.ps1 -Action K8s|K8sStatus`, `rollback.ps1`.
+
+**Two regressions found and fixed on 2026-12-05 (both are lessons, not history).**
+
+1. **The units on the host had been rewritten from a stale generator.** The `.container` files in
+   `~/.config/containers/systemd/` were regenerated at 2026-12-04 22:00 from a checkout that predates `3fb74bda` (no
+   `AddCapability=NET_BIND_SERVICE` on the apiservers) and `6096904e` (the old 48m/40M limits). systemd kept the container
+   `--memory` of the running ones but re-applied the small `MemoryHigh` to every unit, so etcd sat at 74 MB against a 63 MB ceiling
+   (`memory.events` high 2,7 M on EKS and 10,9 M on AKS), the load average reached 88 on 8 vCPU and the hourly tick timed out on EKS
+   and AKS. **Fix:** re-generate with `gen-k8s-units.ps1`, copy the files, `daemon-reload`, restart each cluster's components in
+   dependency order (stop/start order matters: restarting `etcd` stops everything that `Requires=` it). After the fix the load fell
+   to 17 and the tick passed. **Never trust the units that are on the host** — compare them with `-Check` output before restarting
+   anything, because restarting an apiserver unit without the capability is a crash loop (EPERM on `exec`).
+2. **`sim-aws` was throttled to a standstill.** At 1.05 GB against `MemoryHigh=1020M` every S3 call hung until the client timed out:
+   the CUR ingestion failed with *"S3 discovery failed: Read timeout"* and the AWS cluster discovery returned **504** (the endpoint
+   enforces a 30 s ceiling). Raised to `1600m`/`1360M`; peak headroom is now +50 %.
+
+**The AKS cluster cost comes from the bundle, and it must answer the wall clock (2026-12-05).** CloudPilot asks for
+`get_cluster_costs(id, d, d)` — one `CostManagement/query` per wall-clock day, with `to` **exclusive**
+(`end_date + 1`). The only source of the AKS cluster cost is `bundle.json`'s `cost_days`, whose window is the
+*estate's* billing window (it ends at `sim_now`, 2026-02-14) — **not** `--as-of`: re-running `sim-k8s-bundle` with a
+newer instant does not move those days, because they come from the estate's billing lines. The projection therefore
+answers the requested window (`azure_sim/k8s_bundle.py::cost_rows_for_window`): a day the bundle bills is served
+verbatim, a day outside that horizon is served by wrapping the profile on its own length, with no clock and no random.
+Measured: AKS went from **0 to 13 records synced** and US$ 5.0614 for 2026-12-04, while the coverage window the
+contract measures (2026-02-04..10) stays verbatim.
+
+**HML runs a derived backend image for the cost fixes: `cloudpilot-backend:524bdcfe-k8scost`.** `backend`, `worker`,
+`beat` and `migrate` point at it (backups of the units are `~/backups/hml-*.container.bak-20261205`). It is
+`524bdcfe` plus two files — `providers/azure.py` (`_sum_query_rows` no longer adds the `UsageDate` cell, which made
+AKS report US$ 40 522 418,81 for a US$ 4,75 day) and `providers/aws.py` (the EKS rateio keeps
+`cpu + memory == total`, which was 23,38 % of it) — built by `backend/Dockerfile.k8s-costattr` on the branch
+`fix/k8s-cost-attribution` (`d52d078f`, not pushed, not in `main`). **Rollback:** point those four units back at
+`cloudpilot-backend:524bdcfe`, `daemon-reload` and restart them (worker and beat by hand). Any `deploy.ps1 -Action
+SyncProd` returns the units to the production tag, which drops these two fixes — re-apply the derived image if the
+Kubernetes numbers matter.
+
+**Restarting a `sim-*` unit cascades.** `sim-front` `Requires=` the sims and `hml-backend` `Requires=` `sim-front`, so restarting
+`sim-aws` left `sim-front` activating, `hml-backend`/`hml-beat` dead and `hml-worker` failed. Bring them back with
+`systemctl --user start hml-backend`, then `hml-worker hml-beat` (the same cascade as `sim-bq`).
 
 What it is: one Quadlet **pod** per cloud (`k8s-eks`, `k8s-aks`, `k8s-gke`, static address 10.90.0.201/.202/.203 on `hml.network`)
 with etcd, kube-apiserver, kube-controller-manager (D3 allowlist), kube-scheduler, kwok, metrics-server and Karpenter KWOK, plus the
@@ -179,7 +220,12 @@ Limits: EKS 1400 MiB, AKS 1240 MiB, GKE 1400 MiB = **4040 MiB <= 4 GiB** (measur
 bundle's real peak is **not measured**. **Podman rootless 6.1.4 was never run with these units**: `Pod=`/`IP=`/`AddHost=` in `.pod` and `Entrypoint=` are
 assumptions to check at the first start (the deploy aborts if `MemAvailable` < 6 GiB).
 
-### Runbook (run only after the authorization; each step prints no secret)
+**Measured on vps-02 in regime (2026-12-05 17:40Z, `podman stats --no-stream`):** apiservers 331-357 MB each, etcd 83-90,
+Karpenter 93-98, shims 64/80, kcm 53-67, kwok 63-65, metrics-server 49-64, scheduler 28-60 — **≈2,4 GB** for the Kubernetes part,
+inside the 4040 MiB budget. `MemAvailable` was **9 886 MiB** (24 038 total, 0 swap) after the two fixes, and no unit was killed by
+an OOM killer (`journalctl -k` since 14:40 BRT: 0 lines), so the rollback floor (~2 GiB) was never approached.
+
+### Runbook (executed on 2026-12-04; each step prints no secret)
 
 ```powershell
 pwsh -File deploy\vps02\scripts\gen-tls.ps1                 # local: also writes %LOCALAPPDATA%\simulador-vps02\k8s (CA, token, kubeconfig per cluster; ca.key stays)
