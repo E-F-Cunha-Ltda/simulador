@@ -282,3 +282,28 @@ reinicia `sim-aws`, `sim-azure`, `sim-gcp` (e `sim-front`). `hml-worker` e `hml-
 remover os arquivos `k8s-*` e `sim-k8s-*` de `~/.config/containers/systemd`, reinstalar as units dos três simuladores do commit
 anterior (`-Action Units` com a tag anterior) para que deixem de exigir o bundle. Os volumes (`k8s-<c>-etcd`, `sim-k8s-state`) são
 regeneráveis; só remova depois de confirmar. As flags acrescentadas ao `hml-app.env` são inofensivas desligadas: ponha `false` e reinicie as três units do CloudPilot.
+
+### A janela maior troca o cluster do bundle — e por isso o bundle agora aceita `--cluster`
+
+O `select_cluster` escolhe o cluster de cada nuvem pela regra *"maior custo na janela, desempate por uuid"*. Medido em
+2026-12-06: ao passar a janela de 41 para **213 dias**, o vencedor mudou nos três clouds — `eks_cluster-0171` virou
+`0036`, `aks_cluster-0043_FINAL_v2` virou `0016`, `gke_cluster-0077` virou `0057`. Consequência medida no AKS: o
+CloudPilot consulta `MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`, e o bundle passou a descrever outro node
+resource group, então **toda** `CostManagement/query` respondia **0 linhas** — a janela que devia tornar o histórico
+real quebrava a aba que já funcionava.
+
+`select_cluster` aceita um pin (nome ou uuid), propagado por `build_bundle` → `--cluster` → `K8S_CLUSTER_<CLOUD>` no
+`k8s-bundle.sh`. Sem pin, a regra é a de antes. Duas armadilhas medidas no caminho:
+
+* o `Resource` não tem `identity.name` — o nome público é `resource_name` (o `identity` só carrega uuid,
+  `logical_path` e provider);
+* o nome do cluster GKE **tem espaço** (`gke_cluster-0077 (do not delete)`), e montar `--cluster $pinned` sem quotes
+  quebra em três argumentos (`unrecognized arguments: (do not delete)`). O pin vai como argumento próprio.
+
+Depois do pin, os três bundles ficaram com **213 `cost_days` reais** (2026-05-08..12-06) e a projeção do AKS responde
+dias espalhados por sete meses: `2026-06-15` → US$ 4,432289, `2026-08-20` → US$ 6,254590, `2026-09-10` →
+US$ 6,355972, `2026-11-10` → US$ 7,894911. Sem o pin, esses dias voltavam vazios.
+
+**A imagem do gerador precisa ser reconstruída a cada mudança do `k8s_content`.** As flags vivem no código, não na
+unit: o `387ede3d` que os `.container` referenciam não tinha `--sim-start`/`--window-days` nem `--cluster`, então o
+bundle falhava com `unrecognized arguments` até a imagem nova (`387ede3d-win2`) ser construída e carregada.
