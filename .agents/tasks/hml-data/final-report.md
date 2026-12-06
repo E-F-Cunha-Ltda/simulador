@@ -180,3 +180,27 @@ MemAvailable **12 088 MiB** (piso 6 GiB respeitado); nenhum `oom_kill`.
 - **Worktrees**: `feat/hml-data-pr` removido depois do merge; `.worktrees/deploy-k8s-vps02` mantido (PR #11
   aberto, trabalho nao integrado); `.worktrees/fix-cost-window` do CloudPilot mantido (PR #517 aberto, nao
   mergeado — a regra e nao apagar branch com trabalho nao integrado).
+
+## 12. Orçamentos GCP/Azure sem valor no /finops (2026-12-05) e consolidação
+
+**Sintoma.** Em `Orçamentos Configurados`, só o AWS mostrava valores; GCP e Azure apareciam como `Data unavailable`.
+
+**Causa (provada, não deduzida).** `cloud_accounts` tem RLS (`workspace_id = current_setting('app.current_workspace_id')`). O caminho do gasto dos orçamentos abria a sessão **sem o contexto de workspace** em `costs_cache._resolve_cloud_account` e `_list_cloud_accounts`; a política escondia a tabela (0 linhas), a conta não resolvia, `_fetch_from_internal_sources` devolvia `None` e `budget_actuals_sync` gravava `data_unavailable=true`. O AWS escapava porque o orçamento AWS de conta usa a consolidação CUR, que já abria a sessão com o workspace.
+
+**Prova.** Rodando o `sessionmanager` do próprio app dentro do `hml-backend`: sessão sem contexto → **0 contas**; com `workspace_id` → **3 contas**; e o breakdown devolveu GCP **61 624,63** e Azure **20 943,71**, iguais ao `/costs/analyze` da mesma janela (61 624,63 / 20 971,36).
+
+**Correção.** Commit `b6fe7651` (as duas sessões passam a levar `workspace_id`) + 2 testes de regressão que falham antes e passam depois (`test_costs_cache.py`: 16 passed; ruff limpo; os 2 `TestRetryConfiguration` que falham são pré-existentes). Entrou no **PR #517**, mergeado em `3f3ddb8d`.
+
+**Segundo defeito, no simulador, encontrado ao validar.** Mesmo com a conta resolvida, o Azure respondia 0: o `Microsoft.CostManagement/query` do `azure-sim` devolvia **200 com zero linhas** e o volume `sim-azurite-data` estava **vazio** (só metadados) — a exportação Azure tinha se perdido num re-render/redeploy anterior. O `/costs/analyze` continuava em 20 971,36 porque lê as linhas FOCUS já ingeridas no banco.
+
+**Correção do simulador (pelo caminho do produto).** `POST /admin/estate/refresh?days=340` no `azure-sim` (o mesmo endpoint que o `deliver` chama) reconstruiu a janela do estate e reexportou. O query voltou a responder: **24 094,35** em dezembro (9 serviços). O snapshot do orçamento Azure precisou ser invalidado (o sync considerava o snapshot fresco e devolvia o 0 antigo em 98 ms) — apagada a linha derivada de `budget_cost_snapshots` daquele orçamento, o sync seguinte recalculou.
+
+**Resultado final dos três cards (medido):**
+
+| Orçamento | Antes | Depois |
+|---|---|---|
+| HML aws account monthly | 4 107,19 | 4 107,19 (5,48%) |
+| HML gcp account monthly | `Data unavailable` | **61 624,63** (16,84%) |
+| HML azure account monthly | `Data unavailable` | **24 094,35** (20,16%) |
+
+**Consolidação.** A HML havia ficado numa imagem combinada temporária (`hml-k8scost-budgetfix`) porque a outra sessão tinha deployado `524bdcfe-k8scost` (branch `fix/k8s-cost-attribution`). Com o PR #517 mergeado, a produção foi deployada na tag do merge e a HML voltou a ela pelo `SyncProd` — uma única versão, sem tag temporária. As branches/worktrees temporários foram removidos.
