@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -70,12 +70,20 @@ def _expected(content: ClusterContent) -> dict[str, Any]:
     }
 
 
-def build_bundle(cloud: str, as_of: str, *, seed: int = HML_SEED, profile: str | None = None) -> dict[str, Any]:
+def build_bundle(
+    cloud: str,
+    as_of: str,
+    *,
+    seed: int = HML_SEED,
+    profile: str | None = None,
+    sim_start: date | None = None,
+    window_days: int | None = None,
+) -> dict[str, Any]:
     if cloud not in CLOUDS:
         raise ValueError(f"unknown cloud {cloud!r}")
     moment = _parse(as_of)
     profile = profile or HML_PROFILE[cloud]
-    estate = build_estate(seed, profile, "USD")
+    estate = build_estate(seed, profile, "USD", sim_start=sim_start, window_days=window_days)
     account = HML_ACCOUNTS[cloud]
     cluster = select_cluster(estate, account, cloud)
     content = build_cluster_content(estate, cluster, seed=seed, as_of=as_of, cloud=cloud)
@@ -92,8 +100,19 @@ def build_bundle(cloud: str, as_of: str, *, seed: int = HML_SEED, profile: str |
     }
 
 
-def write_bundle(cloud: str, as_of: str, out: Path, *, seed: int = HML_SEED, profile: str | None = None) -> Path:
-    bundle = build_bundle(cloud, as_of, seed=seed, profile=profile)
+def write_bundle(
+    cloud: str,
+    as_of: str,
+    out: Path,
+    *,
+    seed: int = HML_SEED,
+    profile: str | None = None,
+    sim_start: date | None = None,
+    window_days: int | None = None,
+) -> Path:
+    bundle = build_bundle(
+        cloud, as_of, seed=seed, profile=profile, sim_start=sim_start, window_days=window_days
+    )
     out.mkdir(parents=True, exist_ok=True)
     payload = (json.dumps(bundle, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
     target = out / "bundle.json"
