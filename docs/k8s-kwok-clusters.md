@@ -194,6 +194,41 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     volta para `524bdcfe`. Medido depois: AWS, Azure e GCP com `overview == allocation == chargeback` (US$ 2,70, US$ 4,75
     e US$ 162,65), e as 13 linhas do AKS somando o mesmo que o custo do cluster. Suíte do produto: 1390 passed.
 
+## 5b. Histórico diário: quantos dias existem, de onde vêm e como chegar a sete meses (2026-12-06)
+
+A tela precisa de série diária longa (tendência, forecast, rightsizing). Medido na HML em 2026-12-06, **antes** do
+backfill, o produto tinha `k8s_cost_snapshots` com **31 dias no GKE, 2 no AKS e 1 no EKS**, e as fontes também não
+eram profundas:
+
+| Fonte | Profundidade medida | Por quê |
+|---|---|---|
+| `gcp_billing_export` no BigQuery | **80 dias** | cresce um dia por execução diária; a HML entrega desde ~2026-09 |
+| FOCUS/CUR no S3 (EKS) | **5 dias** | a exportação publica o período corrente; o bucket tinha `billing_period=2026-12` |
+| `cost_days` do bundle (AKS) | **41 dias** | janela do estado (perfil `small`, 45 dias) cortada pelo `as-of` |
+| `k8s_cost_snapshots` | 31 / 2 / 1 | `MAX_BACKFILL_DAYS = 30` no produto + fontes curtas |
+
+**Três peças destravam sete meses, e cada uma é de um dono diferente:**
+
+1. **Gerador (esta entrega):** `schedule tick --date <D>` gera um dia passado (medido: 386 MB e ~3,5 min por dia na
+   VPS). `bin/backfill.sh` gera → entrega → apaga o dia, marcando o ledger (`_state/delivered.txt`), com 3 tentativas
+   de entrega porque os emuladores podem reiniciar no meio (o `sim-bq` reiniciou em 2026-12-06 e o dia 2026-09-13
+   falhou com *Name or service not known*). Os dias podem ser gerados **em paralelo em fatias disjuntas** — cada
+   worker precisa de `--state` próprio (`backfill-wN.json`), senão quatro escritores corrompem o mesmo JSON — e o
+   *prune* do `tick` (retenção ~60 dias) não alcança o diretório de outro worker.
+2. **Bundle (esta entrega):** `k8s_content --sim-start --window-days` faz o bundle carregar um `cost_days` por dia
+   da janela pedida (medido: 213 dias em 10 s, 106 KB) em vez dos 41 do perfil. Sem isso, o AKS responde sete meses
+   **enrolando** o perfil de 45 dias — repetição, não histórico.
+3. **Produto (autorizado pelo dono em 2026-12-05):** `K8S_MAX_BACKFILL_DAYS` (setting, padrão 30) substitui a
+   constante `MAX_BACKFILL_DAYS` de `k8s_finops_sync.py`. A HML precisa do valor no `Environment=` da unit — e
+   **atenção**: um `deploy.ps1 -Action SyncProd` reescreve as units e devolve o teto a 30.
+
+**O número do EKS é `effective_cost` escopado pela conta, não a soma de tudo que tem a tag.** Medido em 2026-12-05:
+o mesmo snapshot de US$ 2,6977 contra US$ 5,7082 se somadas as duas linhas tagueadas — porque a segunda linha
+(`176ce33b…`, US$ 3,0105) pertence ao `sub_account_id 969191373337` e não à conta do cluster
+(`911368690069`). O `cur_cluster_cost.py` filtra por `sub_account_id` de propósito (recurso mal-tagueado em outra
+conta linked não pode entrar), e soma `effective_cost` e não `billed_cost` (Savings Plan amortizado). Não é
+divergência: é a regra.
+
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 
 Quinze achados (1–8 herdados da análise de cobertura, 9–15 novos). Lista completa no `docs/regression/k8s-cobertura-abas.md`.
