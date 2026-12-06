@@ -17,7 +17,7 @@ Volume=sim-bq-data.volume:/var/lib/bqemulator:U
 Environment=PROJECTS=synthetic,contoso-prod-01
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=2g
+PodmanArgs=--oom-score-adj=500 --memory=6g
 HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9050/healthz', timeout=3)"
 HealthInterval=15s
 HealthRetries=20
@@ -28,7 +28,10 @@ Notify=healthy
 OOMScoreAdjust=500
 # 640m/544M (sized on the 377 MB steady state) throttled the emulator to a halt while the
 # 110 MB topology was streamed in (measured on vps-02, 2026-12-03): the load needs headroom.
-MemoryHigh=1700M
+# 3400M was not enough once the backfill loaded 7 months of billing (measured 2026-12-06: the volume
+# is 11 GB and the emulator sat at 3.56 GB, ABOVE MemoryHigh, so the kernel reclaimed continuously and
+# every query stalled — a trivial `SELECT 1` took > 60 s). 5200M keeps it below the limit.
+MemoryHigh=5200M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300

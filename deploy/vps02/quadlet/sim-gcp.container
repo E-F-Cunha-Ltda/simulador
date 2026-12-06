@@ -19,7 +19,7 @@ Environment=GCP_SIM_BIGQUERY_UPSTREAM=http://bigquery-emulator:9050
 Exec=uvicorn gcp_sim.app:app --host 0.0.0.0 --port 8085
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=400m
+PodmanArgs=--oom-score-adj=500 --memory=1g
 HealthCmd=wget -qO- http://localhost:8085/healthz
 HealthInterval=15s
 HealthRetries=20
@@ -28,7 +28,10 @@ Notify=healthy
 
 [Service]
 OOMScoreAdjust=500
-MemoryHigh=340M
+# 340M/400m (sized on the 211 MB steady state of 2026-12-02) throttled the proxy once the BigQuery
+# proxy started forwarding 7 months of billing: at 359 MB it was ABOVE MemoryHigh and the OAuth stub
+# answered 504 (measured 2026-12-06, `gcp_focus_ingest_skipped_unavailable ... 504 ... oauth2`).
+MemoryHigh=900M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
