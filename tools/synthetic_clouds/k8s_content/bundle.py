@@ -78,6 +78,7 @@ def build_bundle(
     profile: str | None = None,
     sim_start: date | None = None,
     window_days: int | None = None,
+    cluster_pin: str | None = None,
 ) -> dict[str, Any]:
     if cloud not in CLOUDS:
         raise ValueError(f"unknown cloud {cloud!r}")
@@ -85,7 +86,7 @@ def build_bundle(
     profile = profile or HML_PROFILE[cloud]
     estate = build_estate(seed, profile, "USD", sim_start=sim_start, window_days=window_days)
     account = HML_ACCOUNTS[cloud]
-    cluster = select_cluster(estate, account, cloud)
+    cluster = select_cluster(estate, account, cloud, pin=cluster_pin)
     content = build_cluster_content(estate, cluster, seed=seed, as_of=as_of, cloud=cloud)
     return {
         "schema_version": BUNDLE_SCHEMA_VERSION,
@@ -109,9 +110,16 @@ def write_bundle(
     profile: str | None = None,
     sim_start: date | None = None,
     window_days: int | None = None,
+    cluster_pin: str | None = None,
 ) -> Path:
     bundle = build_bundle(
-        cloud, as_of, seed=seed, profile=profile, sim_start=sim_start, window_days=window_days
+        cloud,
+        as_of,
+        seed=seed,
+        profile=profile,
+        sim_start=sim_start,
+        window_days=window_days,
+        cluster_pin=cluster_pin,
     )
     out.mkdir(parents=True, exist_ok=True)
     payload = (json.dumps(bundle, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()

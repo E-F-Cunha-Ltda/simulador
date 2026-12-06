@@ -16,7 +16,19 @@ extra=""
 for pair in eks:aws aks:azure gke:gcp; do
   c="${pair%%:*}"; cloud="${pair##*:}"
   # shellcheck disable=SC2086 # $extra is an option list, empty unless the caller asked for a wider window
-  python -m tools.synthetic_clouds.k8s_content --cloud "$cloud" --as-of "$K8S_AS_OF" --out "$OUT/$c/bundle" $extra
+  # K8S_CLUSTER_<CLOUD> pins the cluster. It matters because the winner of "largest billed cost in the window"
+  # changes when the window changes: the 213-day run picked aks_cluster-0016 and CloudPilot kept asking about
+  # aks_cluster-0043_FINAL_v2, which answered zero rows (vps-02, 2026-12-06).
+  pin=""
+  case "$c" in
+    eks) pinned="${K8S_CLUSTER_EKS:-}" ;;
+    aks) pinned="${K8S_CLUSTER_AKS:-}" ;;
+    gke) pinned="${K8S_CLUSTER_GKE:-}" ;;
+    *) pinned="" ;;
+  esac
+  [ -n "$pinned" ] && pin="--cluster $pinned"
+  # shellcheck disable=SC2086 # $pin is an option list, empty unless the caller pinned the cluster
+  python -m tools.synthetic_clouds.k8s_content --cloud "$cloud" --as-of "$K8S_AS_OF" --out "$OUT/$c/bundle" $extra $pin
   mkdir -p "$OUT/$c/karpenter"
   python -m tools.synthetic_clouds.k8s_content.karpenter_types --bundle "$OUT/$c/bundle/bundle.json" --out "$OUT/$c/karpenter/instance_types.json"
 done

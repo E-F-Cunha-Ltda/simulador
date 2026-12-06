@@ -24,6 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", default=None, choices=("small", "medium", "large"))
     parser.add_argument("--sim-start", default=None, help="first day of the billing window, YYYY-MM-DD")
     parser.add_argument(
+        "--cluster",
+        default=None,
+        help="pin the bundle to this cluster (name or resource uuid) instead of the largest-cost rule",
+    )
+    parser.add_argument(
         "--window-days",
         type=int,
         default=None,
@@ -39,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         profile=args.profile,
         sim_start=sim_start,
         window_days=args.window_days,
+        cluster_pin=args.cluster,
     )
     print(f"wrote {target}")
     return 0

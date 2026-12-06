@@ -37,3 +37,23 @@ def test_without_the_parameters_the_profile_window_is_unchanged() -> None:
     assert days[0]["day"] == "2026-01-01"
     assert days[-1]["day"] == "2026-02-10"
     assert len(days) == 41
+
+def test_the_pin_keeps_the_bundle_on_the_cluster_the_workspace_knows() -> None:
+    """The largest-cost rule changes winner with the window; the pin is what keeps the bundle on the same cluster.
+
+    Measured on vps-02 on 2026-12-06: widening the window to 213 days made the bundle describe aks_cluster-0016
+    while CloudPilot asked about aks_cluster-0043_FINAL_v2, and every Cost Management query answered zero rows.
+    """
+    pinned = build_bundle(
+        "azure",
+        "2026-12-06T12:00:00Z",
+        sim_start=date(2026, 5, 8),
+        window_days=213,
+        cluster_pin="aks_cluster-0043_FINAL_v2",
+    )
+    assert pinned["content"]["identity"]["name"] == "aks_cluster-0043_FINAL_v2"
+    assert len(pinned["content"]["cost_days"]) == 213
+
+    free = build_bundle("azure", "2026-12-06T12:00:00Z", sim_start=date(2026, 5, 8), window_days=213)
+    # Without the pin the rule picks whatever bills the most in the window — which is the bug, not the contract.
+    assert "identity" in free["content"]
