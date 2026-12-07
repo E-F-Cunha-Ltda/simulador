@@ -14,14 +14,20 @@ uses, priced at the estate's own ``ListPrice`` of that SKU. Nothing is stored an
 * EC2 attribute names and the values ``Linux`` / ``Shared`` / ``NA`` and the product family ``Compute Instance``:
   https://docs.aws.amazon.com/code-library/latest/ug/pricing_example_pricing_GetProducts_section.html (sample product) and
   ``reading-service-price-list-file-for-services.html`` (``Linux`` as an OS value);
+* EC2 ``capacitystatus`` and its value ``Used``: the CUR data dictionary column ``product/capacitystatus``
+  (https://docs.aws.amazon.com/cur/latest/userguide/product-columns.html#product-details-C-capacity, read 2026-12-07;
+  same column already declared ``verified`` in ``specs/aws/cur-legacy.schema.json``) — "Describes the status of your
+  capacity reservations", sample values ``UnusedCapacityReservation``, ``AllocatedCapacityReservation``, ``Used``,
+  service Amazon EC2. The estate bills no Capacity Reservation, so every product of the catalog is the ``Used`` one —
+  and that is the literal filter CloudPilot sends (``tasks/k8s_cluster_management_sync.py::_ec2_price_filters``),
+  which used to match nothing;
 * RDS: product family ``Database Instance`` and the attributes ``regionCode``, ``locationType``, ``vcpu``, ``memory``
   (value format ``<n> GiB``) from https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/using-price-list-query-api.html;
   the ``db.m5.large`` class is 2 vCPU and 8 GiB (https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Summary.html).
 
-**Unverified, therefore NOT emitted** (no official page defines them): the attributes ``capacitystatus`` (EC2),
-``databaseEngine`` and ``deploymentOption`` (RDS) and ``instanceType`` on an RDS product. A ``TERM_MATCH`` on any of
-them matches no product, which is what the real API does for a field no product carries; CloudPilot's literal
-filters include them, so its lookups end in ``not_found`` (a blocking limitation recorded in the registry note).
+**Unverified, therefore NOT emitted** (no official page defines them): the RDS attributes ``databaseEngine`` and
+``deploymentOption`` and ``instanceType`` on an RDS product. A ``TERM_MATCH`` on any of them matches no product,
+which is what the real API does for a field no product carries.
 The estate has ONE list price per SKU, so engine and Multi-AZ do not change the price; not asserting them is also
 what keeps the catalog from implying a Multi-AZ price the estate cannot support.
 """
@@ -58,7 +64,7 @@ RDS_SHAPE: dict[str, tuple[str, str]] = {"db.m5.large": ("2", "8 GiB")}
 ATTRIBUTE_NAMES: dict[str, tuple[str, ...]] = {
     SERVICE_EC2: (
         "productFamily", "servicecode", "servicename", "locationType", "location", "regionCode",
-        "instanceType", "operatingSystem", "tenancy", "preInstalledSw",
+        "instanceType", "operatingSystem", "tenancy", "preInstalledSw", "capacitystatus",
     ),
     SERVICE_RDS: ("productFamily", "servicecode", "servicename", "locationType", "location", "regionCode", "vcpu", "memory"),
 }
@@ -133,6 +139,8 @@ def products(estate: CanonicalEstate) -> tuple[Product, ...]:
                 ("operatingSystem", "Linux"),
                 ("tenancy", "Shared"),
                 ("preInstalledSw", "NA"),
+                # The estate bills no Capacity Reservation, so the product is the one its capacity is "Used" for.
+                ("capacitystatus", "Used"),
             ]
             family = FAMILY_EC2
         else:

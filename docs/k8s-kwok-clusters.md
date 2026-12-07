@@ -128,8 +128,11 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
 2. `price_estimate`, `interruption_received`, `interruption_deleted` do EKS são séries **sintéticas** com o sufixo
    `(synthetic: simulador)` no HELP e `simulador_synthetic_series{family}=1`; o GKE não as tem.
 3. AKS NAP é um controller **não observável**: sem Service/Pod `karpenter`; o produto lê só CRDs e `nodeProvisioningProfile`.
-4. Preço de nó (Price List): o filtro `capacitystatus=Used` do CloudPilot **não** tem página oficial; o tipo tem preço sem
-   esse filtro (provado); o atributo não é emitido (decisão 7, `unverified`).
+4. Preço de nó (Price List): o filtro `capacitystatus=Used` do CloudPilot **é** documentado (dicionário do CUR,
+   coluna `product/capacitystatus`, valores de amostra `UnusedCapacityReservation`/`AllocatedCapacityReservation`/`Used`,
+   serviço Amazon EC2 — e a coluna já estava `verified` em `specs/aws/cur-legacy.schema.json`). O catálogo do `aws-sim`
+   passou a emitir o atributo em 2026-12-07, então o tipo do nó do EKS resolve preço (`t3.medium`, o preço do bundle).
+   **AKS e GKE continuam sem preço**: o produto não tem caminho de preço fora do Price List da AWS (dono: produto).
 5. storage e network: 0 no modo nativo do CloudPilot (asserido), pvCost/networkCost 0 no k8s-sim.
 6. Escritas: só EKS; AKS e GKE recusam com `unsupported_provider` (comportamento do produto).
 7. Modo Prometheus: `validate_outbound_endpoint` recusa IP privado (anti-SSRF); só o teste substitui o guard.

@@ -102,7 +102,11 @@ def _seeded_products(estate: CanonicalEstate) -> list[catalog.Product]:
 
     The price is the one the bundle carries (``unit_price_usd_per_node_hour``, the estate's contracted price of
     the node SKU the cluster bills), so the Price List and the cost lines agree. Attributes are the documented
-    ones the catalog already emits; ``capacitystatus`` stays unverified and is NOT emitted (see ``price_catalog``).
+    ones the catalog already emits, plus ``capacitystatus=Used``: the CUR data dictionary defines the column
+    (``product/capacitystatus``, "Describes the status of your capacity reservations", sample values
+    ``UnusedCapacityReservation``/``AllocatedCapacityReservation``/``Used``, service Amazon EC2) and the seeded
+    cluster has no Capacity Reservation, so its capacity is the ``Used`` one. That is the literal filter CloudPilot
+    sends (``_ec2_price_filters``); without the attribute the lookup returned an empty ``PriceList``.
     """
     cluster = k8s_bundle.active()
     if cluster is None or not cluster.unit_price_usd_per_node_hour:
@@ -135,6 +139,7 @@ def _seeded_products(estate: CanonicalEstate) -> list[catalog.Product]:
             ("operatingSystem", "Linux"),
             ("tenancy", "Shared"),
             ("preInstalledSw", "NA"),
+            ("capacitystatus", "Used"),
         ]
         products.append(
             catalog.Product(
