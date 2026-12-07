@@ -354,14 +354,27 @@ def test_get_products_with_documented_filters_returns_one_json_string_priced_fro
     assert re.fullmatch(r"\d+\.\d{10}", dimension["pricePerUnit"]["USD"])
 
 
-def test_the_literal_cloudpilot_filters_match_nothing_because_three_attributes_are_unverified(served: Any) -> None:
-    """Blocking limitation: ``capacitystatus`` (EC2), ``instanceType``/``deploymentOption``/``databaseEngine`` (RDS) are in no official page."""
+def test_the_literal_cloudpilot_ec2_filters_return_the_priced_product(served: Any) -> None:
+    """The consumer's literal EC2 filters (``_ec2_price_filters``) include ``capacitystatus=Used``.
+
+    The attribute is documented — the CUR data dictionary publishes ``product/capacitystatus`` with the sample
+    values ``UnusedCapacityReservation``/``AllocatedCapacityReservation``/``Used`` for Amazon EC2 — and the estate
+    bills no Capacity Reservation, so the product carries ``Used`` and the literal filter finds it. This is the
+    lookup the node inventory runs: it used to answer an empty ``PriceList`` and leave every node without a price.
+    """
     url, _estate = served
-    pricing = _pricing(url)
-    assert pricing.get_products(ServiceCode="AmazonEC2", Filters=_term_match(CLOUDPILOT_EC2_FILTERS), MaxResults=1)["PriceList"] == []
-    assert pricing.get_products(ServiceCode="AmazonRDS", Filters=_term_match(CLOUDPILOT_RDS_FILTERS), MaxResults=1)["PriceList"] == []
+    response = _pricing(url).get_products(ServiceCode="AmazonEC2", Filters=_term_match(CLOUDPILOT_EC2_FILTERS), MaxResults=10)
+    assert len(response["PriceList"]) == 1
+    attributes = json.loads(response["PriceList"][0])["product"]["attributes"]
+    assert attributes["capacitystatus"] == "Used"
+
+
+def test_the_literal_cloudpilot_rds_filters_match_nothing_because_three_attributes_are_unverified(served: Any) -> None:
+    """Still blocking, and only for RDS: ``instanceType``/``deploymentOption``/``databaseEngine`` are in no official page."""
+    url, _estate = served
+    assert _pricing(url).get_products(ServiceCode="AmazonRDS", Filters=_term_match(CLOUDPILOT_RDS_FILTERS), MaxResults=1)["PriceList"] == []
     attributes = {name for names in catalog.ATTRIBUTE_NAMES.values() for name in names}
-    assert not attributes & {"capacitystatus", "databaseEngine", "deploymentOption"}
+    assert not attributes & {"databaseEngine", "deploymentOption"}
     assert "instanceType" not in catalog.ATTRIBUTE_NAMES["AmazonRDS"]
 
 
@@ -425,8 +438,13 @@ def test_describe_services_and_attribute_values_use_only_documented_codes_and_em
     assert values == [{"Value": "Linux"}]
     codes = pricing.get_attribute_values(ServiceCode="AmazonEC2", AttributeName="regionCode")["AttributeValues"]
     assert {"Value": "us-east-1"} in codes
+    # capacitystatus is now a documented attribute of the EC2 products (CUR data dictionary) and carries the one
+    # value the estate can have: no Capacity Reservation, so the capacity is "Used".
+    status = pricing.get_attribute_values(ServiceCode="AmazonEC2", AttributeName="capacitystatus")["AttributeValues"]
+    assert status == [{"Value": "Used"}]
+    # An attribute no product of the service carries still answers NotFoundException.
     with pytest.raises(ClientError) as unknown:
-        pricing.get_attribute_values(ServiceCode="AmazonEC2", AttributeName="capacitystatus")
+        pricing.get_attribute_values(ServiceCode="AmazonEC2", AttributeName="databaseEngine")
     assert unknown.value.response["Error"]["Code"] == "NotFoundException"
     with pytest.raises(ClientError) as missing:
         pricing.describe_services(ServiceCode="AmazonS3")

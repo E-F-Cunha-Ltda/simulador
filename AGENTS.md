@@ -663,6 +663,8 @@ Fatos medidos que valem para quem mexer aqui:
   20 skipped** (1899 coletados), 818 s; no início do trabalho, 1568 passed com as mesmas 4 falhas.
   **As 4 falhas** (`test_cloudpilot_contract_cost_aws.py` 2, `test_cloudpilot_reads.py` 2) são deriva do pino do
   repositório CloudPilot, que avançou: não vêm deste trabalho.
+  **Medição de 2026-12-07** (branch `fix/k8s-node-price`, com a correção do `capacitystatus`): **1879 passed,
+  20 skipped, 0 failed** (1899 coletados), 28m17s — as 4 falhas de deriva não apareceram nesta rodada.
 * **`mypy -p tools.synthetic_clouds` rodado de um worktree checa o checkout pai** (caminhos absolutos do venv): em módulo
   novo use `mypy -m <módulo> --config-file tools\synthetic_clouds\pyproject.toml`; a forma `-p` oficial vale no checkout principal.
 * **Estado e chaves.** `deploy/k8s-kwok/.state/` (tokens, kubeconfigs, bundles) é git-ignorado e está em todo
@@ -689,8 +691,10 @@ Fatos medidos que valem para quem mexer aqui:
   estão na seção seguinte e em `deploy/vps02/README.md` ("Kubernetes simulators").
 * **Escopo que fecha e o que não fecha.** Cada aba tem célula OK/LIMITE/ACHADO nas três nuvens. Não fecham, e estão
   asseridos: `providerID kwok://` e capacidade aproximada dos nós do `kwok-lab`; nomes sintéticos de série; NAP do AKS
-  inobservável; preço do nó só no EKS (e sem `capacitystatus`, sem página oficial); storage/network 0 no modo nativo;
-  escritas só no EKS; modo Prometheus recusado pelo anti-SSRF do produto na HML; sem logs/exec.
+  inobservável; preço do nó só no EKS — o `capacitystatus` do Price List é documentado (dicionário do CUR) e passou a ser
+  emitido em 2026-12-07, então o EKS resolve preço; AKS/GKE não, porque o produto só precifica pelo Price List da AWS;
+  storage/network 0 no modo nativo; escritas só no EKS; modo Prometheus recusado pelo anti-SSRF do produto na HML; sem
+  logs/exec.
 
 ### Deploy na vps-02 e validação por aba (medido 2026-12-04/05)
 

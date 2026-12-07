@@ -56,7 +56,7 @@ A13; nada foi alterado no repositório do CloudPilot.
 | Nodes | métricas do Karpenter por `service_proxy` | **ACHADO**: `_read_service_proxy` usa `call_api(..., _preload_content=False)`, recusado pelo cliente kubernetes 37 (venv 37.0.1, lock 37.0.3) → `service_proxy_unreachable`; o mesmo caminho do apiserver lido pelo cliente e parseado pelo `build_metrics` do produto = estate: OK | LIMITE: AKS sem Service `karpenter` (NAP gerenciado), 404 | igual ao EKS: ACHADO + OK pelo caminho do apiserver |
 | Nodes | modo `prometheus` | LIMITE: `validate_outbound_endpoint` recusa IP privado; com o guard substituído só nesse teste, o scrape real do produto lê o shim: OK | — | — |
 | Nodes | inventário por nodepool/capacity_type/instance_type/zona, `providerID` real dos nós semeados | OK | OK | OK |
-| Nodes | preço do nó (Price List) | LIMITE (decisão 7): o filtro `capacitystatus=Used` não tem página oficial; o tipo tem preço sem esse filtro (provado) | — | — |
+| Nodes | preço do nó (Price List) | OK desde 2026-12-07: o `capacitystatus=Used` que o produto filtra é documentado (dicionário do CUR, `product/capacitystatus`) e o catálogo do `aws-sim` passou a emiti-lo — `t3.medium` resolve o preço do bundle. Sem preço em AKS/GKE (o produto só precifica pelo Price List da AWS) | — | — |
 | Nodes | NAP | — | OK (`nodeProvisioningProfile.mode=Auto`) | OK (`enableNodeAutoprovisioning`, pool `nap-default`) |
 | Operations | nodes, pods, Deployments | OK | OK | OK |
 | Operations | eventos: dedupe por motivo + objeto | OK (janela aberta até o evento mais antigo do estate) | OK | OK |

@@ -87,7 +87,12 @@ def test_catalog_is_documented_and_priced_from_the_estate(estate: CanonicalEstat
     for product in products:
         names = {name for name, _ in product.attributes}
         assert names <= set(catalog.ATTRIBUTE_NAMES[product.service_code])
-        assert not names & {"capacitystatus", "databaseEngine", "deploymentOption"}  # unverified: never emitted
+        # Documented and emitted: the EC2 capacity status of a product with no Capacity Reservation.
+        if product.service_code == "AmazonEC2":
+            assert dict(product.attributes)["capacitystatus"] == "Used"
+        else:
+            assert dict(product.attributes).get("capacitystatus") is None
+        assert not names & {"databaseEngine", "deploymentOption"}  # RDS: unverified, never emitted
         assert re.fullmatch(r"[0-9A-Z]{16}", product.sku) and re.fullmatch(r"[0-9A-Z]{10}", product.offer_term_code)
         assert re.fullmatch(rf"{product.sku}\.{product.offer_term_code}\.[0-9A-Z]{{10}}", product.rate_code)
         assert product.unit == "Hrs" and product.currency == "USD"

@@ -196,35 +196,33 @@ def test_addon_detector_finds_karpenter_or_nap_and_vpa(contract: Contract, cloud
     assert statuses == expected
 
 
-def test_eks_node_price_is_absent_because_of_an_undocumented_filter(contract: Contract) -> None:
-    """Decision 7 (2026-12-04), asserted: the product's Price List filter (tasks/k8s_cluster_management_sync.py
-    ``_ec2_price_filters``) sends ``capacitystatus=Used``, an attribute no official page read documents, so the
-    simulator does not emit it and the price is ABSENT (never zero). Without that filter the same lookup finds the
-    bundle's node price: the absence is the filter, not the catalogue."""
+def test_eks_node_price_resolves_with_the_literal_filter_of_the_product(contract: Contract) -> None:
+    """The sync's own Price List lookup, unchanged, now finds the price.
+
+    ``tasks/k8s_cluster_management_sync.py::_ec2_price_filters`` sends ``capacitystatus=Used``. The attribute is
+    documented (CUR data dictionary, ``product/capacitystatus``, sample values incl. ``Used`` for Amazon EC2), the
+    simulator emits it on the seeded node types, and the price it answers is the bundle's node price — so the
+    inventory stops writing ``NULL`` for every node of the cluster. This test used to assert the opposite (decision
+    7 of 2026-12-04: the price was absent *because of the filter*, never zero).
+    """
+    from decimal import Decimal
+
     from sqlalchemy import select
 
     from app.models.cloud_account import CloudAccount
     from app.services.providers.aws.credential_bridge import get_aws_client_for_account
-    from app.tasks.k8s_cluster_management_sync import (
-        EC2_PRICE_SERVICE_CODE,
-        _ec2_price_filters,
-        _price_list_unit_price,
-    )
+    from app.tasks.k8s_cluster_management_sync import _ec2_price_filters, _price_list_unit_price
 
     content = contract.bundles["aws"]["content"]
     instance_type, region = content["nodes"][0]["instance_type"], content["identity"]["region"]
+    bundle_price = Decimal(str(content["unit_price_usd_per_node_hour"]))
 
-    async def go(db: Any) -> tuple[Any, Any]:
+    async def go(db: Any) -> Any:
         account = (await db.execute(select(CloudAccount).where(CloudAccount.id == contract.seed.accounts["aws"]))).scalar_one()
         pricing = (await get_aws_client_for_account(account, db)).client("pricing", region="us-east-1")
-        product_price = await _price_list_unit_price(pricing, instance_type=instance_type, region=region)
-        filters = {k: v for k, v in _ec2_price_filters(instance_type, region).items() if k != "capacitystatus"}
-        answer = await asyncio.to_thread(
-            pricing.get_products, ServiceCode=EC2_PRICE_SERVICE_CODE,
-            Filters=[{"Type": "TERM_MATCH", "Field": k, "Value": v} for k, v in filters.items()], MaxResults=10,
-        )
-        return product_price, answer
+        return await _price_list_unit_price(pricing, instance_type=instance_type, region=region)
 
-    product_price, answer = contract.run(go)
-    assert product_price is None
-    assert content["unit_price_usd_per_node_hour"].rstrip("0") in str(answer["PriceList"])
+    price = contract.run(go)
+    assert price is not None, f"the Price List answered nothing for {instance_type} in {region}"
+    assert price == bundle_price
+    assert _ec2_price_filters(instance_type, region)["capacitystatus"] == "Used"
