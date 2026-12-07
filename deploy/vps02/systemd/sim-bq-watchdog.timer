@@ -1,0 +1,12 @@
+[Unit]
+Description=BigQuery emulator watchdog every 5 minutes
+Documentation=https://github.com/efcunha/simulador/blob/main/deploy/vps02/README.md
+# First run 5 minutes after boot (the emulator is still loading its DuckDB file); then every 5 min.
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=sim-bq-watchdog.service
+
+[Install]
+WantedBy=timers.target

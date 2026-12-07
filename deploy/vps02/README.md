@@ -319,6 +319,23 @@ synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP
   down. Run `systemctl --user start hml-worker hml-beat` afterwards (measured: about 6 minutes in total).
 * No CloudPilot API sets `external_account_id` on a `static_keys` AWS account, and the CUR promotion
   needs it; `seed-hml-accounts.ps1` writes `911368690069` straight into the HML database.
+* **The BigQuery emulator degrades under months of data, and a watchdog covers it.** With 2026-05..2026-12
+  loaded (11 GB of DuckDB, ~271k billing rows) the emulator sits above 8 GB and, after a while, stops
+  answering: a trivial `SELECT 1` takes > 60 s while the container still says "running" (measured
+  2026-12-06/07). The product then reads 0 rows for the GCP surfaces — the budget card drops to zero even
+  though the data is in the table. `bin/bq-watchdog.sh` probes it every 5 minutes (`sim-bq-watchdog.timer`)
+  and, after two consecutive failures, restarts **only the container** (`podman restart sim-bq`), which does
+  not cascade. The unit/timer live in `deploy/vps02/systemd/` (installed by `deploy.ps1 -Action Units`) and
+  are enabled once with `systemctl --user enable --now sim-bq-watchdog.timer`. Sizing: `sim-bq` runs with
+  `--memory=12g` / `MemoryHigh=10G` (7 months of data does not fit in the old 2g/1700M), and `sim-gcp`
+  with `--memory=1g` / `MemoryHigh=900M` (at 400m/340M the BigQuery proxy made the OAuth stub answer 504).
+* **After a host reboot the Quadlet units can stay `activating`.** The containers run but the podman health
+  checks do not fire, so `Notify=healthy` never completes, the dependants never start and the API answers
+  000. Running `podman healthcheck run <container>` by hand (for `hml-postgres`, `hml-redis`, `hml-frontend`,
+  `sim-gcp`, `sim-azurite`, `sim-k8s`, `sim-k8s-front`, …) flips them to healthy and unblocks the chain.
+  Then start the oneshots in order: `sim-k8s-bundle`, `sim-gcp-provision`, `sim-front`, `hml-migrate`
+  (the migrate unit carries its own `cloudpilot-backend:<tag>`; if the deployed tag moved, align it with the
+  one `hml-backend` uses) and finally `hml-backend hml-worker hml-beat`.
 
 ## Phase C checklist (open review items, not implemented in Phase B)
 

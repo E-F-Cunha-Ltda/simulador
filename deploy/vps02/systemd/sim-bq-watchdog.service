@@ -1,0 +1,11 @@
+[Unit]
+Description=BigQuery emulator watchdog (probes SELECT 1 and restarts sim-bq when it stops answering)
+Documentation=https://github.com/efcunha/simulador/blob/main/deploy/vps02/README.md
+# No Requires= on sim-bq on purpose: a watchdog that the failed unit drags down with it is not a
+# watchdog. It only touches the container (podman restart), never the rest of the stack.
+After=sim-bq.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/deploy/.config/cloudpilot-hml/bin/bq-watchdog.sh
+TimeoutStartSec=300
