@@ -60,6 +60,33 @@ Regras:
   documentação e ficam fora. Segredos nunca entram: nem no AFFiNE, nem no log.
 * Nenhuma entrega fecha com handoff, prompt ou relatório só no disco.
 
+### Publicar não é arquivar — e o índice não se reescreve (medido em 2026-12-07)
+
+**O `publish-doc.ps1` grava o documento e NÃO o coloca na árvore Organizar.** Ele chama o MCP nativo
+(`create_document`/`update_document`), que não conhece pasta: o documento publicado por ele nasce **sem nó de
+pasta** e continua sendo lacuna até alguém arquivá-lo. Medido: quatro documentos publicados em 2026-12-07 (três
+etapas do deploy do Kubernetes e o prompt do preço de nó) ficaram soltos, e publicar de novo não os moveria.
+
+O arquivamento é uma **segunda** chamada, na ponte `affine-bridge`: `add_organize_link` (`folderId` + `type=doc` +
+`targetId`) para documento novo, `move_organize_node` (`nodeId` + `parentId`) para um que já tem nó. E a ponte só
+faz isso se o perfil deixar: `AFFINE_TOOL_PROFILE` (`read_only` | `core` | `authoring` | `full`) e
+`AFFINE_DISABLED_GROUPS`. **O `authoring` não serve para arquivar** — `add_organize_link`, `create_folder` e
+`move_organize_node` estão no grupo `experimental`, que o `authoring` exclui. O perfil que arquiva sem poder apagar
+é **`full` + `AFFINE_DISABLED_GROUPS=destructive,admin,cleanup`**: entra tudo o que escreve, fica de fora
+`delete_doc`, `delete_folder`, `delete_organize_link` e `replace_doc_with_markdown`. Foi o que ficou em
+`~/.dsh/profiles/desktop/cordis.patch.yml` em 2026-12-07; o perfil vale para todas as sessões daquele profile, e
+o rollback é restaurar o backup e reiniciar. O CLI externo `affine-cli`
+(`go install github.com/tomohiro-owada/affine-cli@latest`) **não resolve** este passo: ele não tem comando de
+pasta/organize.
+
+**No índice, acrescente — não substitua o corpo.** As páginas-índice são feitas de referências de página, e o
+export em markdown as achata: as seções de contratos do índice de Specs & Handoffs saem como `-` vazio, e um
+`replace` do corpo inteiro trocaria as referências por texto sem link. O caminho que funciona é `append_block`
+com `placement.afterBlockId` no último item da seção certa, no formato dos vizinhos —
+`- [título](/workspace/<workspace>/<docId>)` —, `move_block` quando o item está na seção errada, e depois acertar
+o `Total nesta base` do parágrafo de abertura. Referência nativa (`LinkedPage`) também funciona, mas sai como id
+no export; numa seção feita de links com título, siga os vizinhos.
+
 ## Rodar
 
 A config de pytest, ruff e mypy **já existe** em `tools/synthetic_clouds/pyproject.toml`. Não
