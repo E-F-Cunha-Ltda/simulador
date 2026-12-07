@@ -167,3 +167,33 @@ Medido (armadilhas):
 3. in/backfill.sh chamava 	ick --date **sem --force**: quando o ledger de estado já conhecia o dia, o tick respondia "nada a gerar", o diretório do dia não existia e a entrega falhava com FileNotFoundError: no render directory. O in/backfill-final.sh (novo) usa --force, 3 tentativas de entrega e **não** monta o volume com :U (o chown recursivo quebrava quando outro run apagava um dia).
 
 **Leitura do GCP**: o produto lê os últimos N meses de fatura em UMA consulta; N=8 não termina no emulador, N=3..5 terminam em ~5-10 min. A ingestão foi feita em escada (3,4,5,6,7,8), idempotente. Ficam buracos históricos de GCP (2026-08 ausente, 09 com 22 dias) porque a entrega de ago-dez de uma sessão anterior deixou dias sem linhas no BigQuery — fechar exige **re-entrega** desses 127 dias (REDELIVER=1 com regeneração) e nova passada da escada.
+
+## 2026-12-07 00:20 — GCP fechado: 3 nuvens x 8 meses, todos os dias
+
+Medido em ocus_cost_records (512 361 linhas, 164 194 no inicio da tarefa):
+
+| nuvem | 2026-05 | 06 | 07 | 08 | 09 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|
+| azure | 31 | 30 | 31 | 31 | 30 | 31 | 30 | 6 |
+| cur (AWS) | 31 | 30 | 31 | 31 | 30 | 31 | 30 | 6 |
+| gcp | 31 | 30 | 31 | 31 | 30 | 31 | 30 | 5 |
+
+Números por mes (linhas): azure 7 347/7 110/...; cur ~29-31 mil; gcp ~33-34 mil.
+
+**Como o GCP fechou**: o BigQuery tinha buracos da entrega de ago-dez de uma sessao anterior (ago com 0 dias,
+jun 22, jul 13, set 22, out 21). Medi os dias faltantes por consulta (invoice.month + DATE(usage_start_time)),
+re-entreguei **75 dias** com 	ick --force + deliver --targets gcp em 3 unidades paralelas, e fechei os ultimos
+7 um a um. Depois, a ingestao GCP rodou com **24 GB no worker** (a de 10 GB morria no meio da promocao de 246 294
+linhas): udgets_synced=3, ecords_processed=246294.
+
+**Causas medidas nesta rodada**: (1) sim-bq acima do MemoryHigh (3,56 GB de 3,4 GB) travava o emulador;
+(2) sim-gcp com 400m/340M dava 504 no OAuth; (3) ackfill.sh sem --force nao regenerava o dia; (4) a
+promocao do GCP nao cabia em 10 GB; (5) **o host reiniciou sozinho as 21:25** (uptime novo, /tmp limpo) e a HML
+ficou com as units presas em ctivating porque os health checks do podman nao dispararam — rodar
+podman healthcheck run <c> a mao destravou; o hml-migrate estava na tag 877730dd (removida) enquanto
+backend/worker ja usavam 877730dd-k8sbf (deploy da outra sessao) — alinhei o migrate para -k8sbf.
+
+**Pendencia unica**: o card do orcamento Azure marca 0. O sync roda (udget_sync_completed success=True,
+udgets_synced=3) mas a leitura per-budget via Cost Management devolve 0 para dezembro; o estate responde
+"window covers today (max 2026-12-07)". As linhas da Azure estao no banco (1 426 em dezembro, ~7 100/mes em mai-nov),
+entao o buraco e o leitor do produto (Cost Management), nao o dado.
