@@ -197,3 +197,17 @@ backend/worker ja usavam 877730dd-k8sbf (deploy da outra sessao) — alinhei o m
 udgets_synced=3) mas a leitura per-budget via Cost Management devolve 0 para dezembro; o estate responde
 "window covers today (max 2026-12-07)". As linhas da Azure estao no banco (1 426 em dezembro, ~7 100/mes em mai-nov),
 entao o buraco e o leitor do produto (Cost Management), nao o dado.
+
+## 2026-12-07 08:10 — pendencia do card Azure fechada
+
+Os tres cards, medidos pela API: AWS **4 747,47** (6,33%), GCP **61 624,63** (16,84%), Azure **28 056,69** (23,48%).
+
+O card Azure estava 0 porque o snapshot era de **antes** do refresh do estate (o sync rodou as 23:49, o refresh as 23:55),
+e o GCP caiu para 0 depois porque o BigQuery emulator parou de responder (consulta de dezembro > 120 s) e a leitura
+per-budget devolveu 0. Remedy aplicado: systemctl --user restart sim-bq + podman healthcheck run nos containers
+presos + send_task do sync_workspace_budget_actuals; os tres valores apareceram no mesmo ciclo.
+
+Para nao repetir, entrou deploy/vps02/bin/bq-watchdog.sh + deploy/vps02/systemd/sim-bq-watchdog.{service,timer}
+(instalados e habilitados na vps-02): probe SELECT 1 a cada 5 min e, apos 2 falhas, podman restart sim-bq
+(sem cascata). O README da vps02 ganhou as duas armadilhas medidas (emulador degradando com meses de dados; units
+presas em ctivating depois de reboot, destravadas com podman healthcheck run).
