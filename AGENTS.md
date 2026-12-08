@@ -46,7 +46,14 @@ Como publicar (o caminho oficial é o script do CloudPilot; ele grava via o MCP 
 pwsh -File D:\Projetos\cloudpilot-deploy\scripts\affine\publish-doc.ps1 -Path <arquivo.md> `
   -Title "Simulador — <título>" -Type <Guide|Spec|Plan|Report|Prompt|Runbook|Reference> `
   -Area "Simulador / <Documentation|Prompt Library|Specs & Handoffs>" -Owner Simulador `
-  -Source "https://github.com/efcunha/simulador/blob/main/<caminho>"        # -DocId <id> atualiza em vez de criar
+  -Source "https://github.com/efcunha/simulador/blob/main/<caminho>" `
+  -FolderId <folderId da base>                                           # -DocId <id> atualiza em vez de criar
+
+# folderId das bases do Simulador (arvore `Equipe - CloudPilot`, workspace
+# 3607fa8c-0a6e-48b7-854c-8de08f2142a1):
+#   Simulador Documentation    l8X8iX4ELYalNCajSMAwa
+#   Simulador Prompt Library   q__KmvGNdbajZSbvPkEoS
+#   Simulador Specs & Handoffs jVCw3JIdKims5oeS4vsms
 ```
 
 Regras:
@@ -546,6 +553,13 @@ A homologação (HML) do CloudPilot lê os dados do simulador **numa instância 
 CloudPilot fica na **`cloudpilot-vps-01`** (`86.48.21.112`; `10.0.0.1` na rede privada) e **não**
 recebe o simulador.
 
+**Os dois ambientes (decisão do dono em 2026-12-08).**
+
+| Ambiente | Host | Papel |
+|---|---|---|
+| **PRODUÇÃO** | **VPS-01** `cloudpilot-vps-01` · `86.48.21.112` (DNS `cloudpilot.app.br`) | a aplicação CloudPilot **e o CIP** |
+| **DESENVOLVIMENTO / HOMOLOGAÇÃO — não é produção** | **VPS-02** `cloudpilot-vps-02` · `85.208.156.93` | observabilidade (Prometheus/Loki/Grafana), Plane, AFFiNE, **simuladores** e o stack `hml-*` do CloudPilot |
+
 **Por que não na vps-01.** O simulador atende o CloudPilot dando **alias de rede a hostnames
 reais** (`management.azure.com`, `login.microsoftonline.com`, `*.googleapis.com`). Na rede da
 produção esses aliases capturam também as contas **reais** — foi o que o sequestro do `sts.*` fez
@@ -587,7 +601,13 @@ simulador a partir da VPS; um túnel reverso para a máquina do operador não é
   `compose*.yaml` são o caminho local, não o da VPS;
 * imagens **construídas no Windows** a partir de um commit limpo. O plano era publicá-las no GHCR; no deploy
   (2026-12-03) elas foram **copiadas por ssh** (`docker save | ssh -C | podman load`, `deploy.ps1 -Action Images`):
-  nada foi publicado no GHCR e **nenhum token do GHCR existe na vps-02**. As units não têm `Pull=`;
+  **as imagens `simulador-*` nunca foram publicadas no GHCR** e as units não têm `Pull=`;
+* **credencial do GHCR na vps-02 (mudou em 2026-12-08):** existe agora um PAT por ambiente em
+  `/etc/cloudpilot/registry.env` (root:root 0600) e o login virou parte do deploy
+  (`/usr/local/bin/registry-auth`, instalado de `infra/contabo/stack/scripts/registry-auth.sh` do repo
+  do CloudPilot). Isso **não** muda o desenho do simulador: as imagens `simulador-*` continuam fora do
+  registry, então o caminho de cópia por ssh segue sendo o das units `sim-*`. O que passa a ser possível é a
+  vps-02 puxar do GHCR as imagens do **CloudPilot** (backend/frontend do stack `hml-*`) em vez de copiá-las;
 * **nenhuma porta do simulador publicada no host**. O acesso do navegador ao CloudPilot de HML é por **túnel SSH** (decisão de 2026-12-03): só hml-backend (127.0.0.1:8020) e hml-frontend (127.0.0.1:3020) publicam, em loopback; nenhuma mudança de Traefik, DNS ou ufw. Traefik da vps-01 só entraria numa decisão futura;
 * **limite de memória por unit**: a vps-02 não tem swap.
 
