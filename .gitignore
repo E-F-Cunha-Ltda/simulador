@@ -45,7 +45,12 @@ desktop.ini
 # Ferramentas/IDE locais (mantidas no disco, fora do controle de versao)
 .kiro/
 .agents/
-.github/
+# .github/ holds local agent memories; only the CI workflow is source.
+# The pattern is '.github/*' (not '.github/'): git cannot re-include a path
+# whose parent directory is excluded.
+.github/*
+!.github/workflows/
+!.github/workflows/**
 .playwright-mcp/
 
 # Artefatos de execucao local (pytest tmp, diretorio temporario do gerador, probes)
