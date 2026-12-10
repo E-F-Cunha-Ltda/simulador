@@ -1,0 +1,76 @@
+# Dedicated GCP FOCUS worker (rootless Podman Quadlet) - VPS-02 (HML) only.
+#
+# WHY THIS UNIT EXISTS
+# The GCP FOCUS promotion reads the whole BigQuery billing export of an
+# account and normalizes it before writing it: 248.556 rows read and
+# 468.363 records normalized on the HML (measured 2026-12-09), which is
+# 8.1 GB resident at the peak. The shared hml-worker runs EVERY queue
+# (default,costs,security,drift,policies,celery,k8s_costs,k8s_verify,
+# appsec) with --concurrency=2, so two of those promotions - or one
+# promotion plus another heavy job - ran side by side in one process and
+# the HOST OOM killer took the worker (dmesg: Killed process 3633518
+# (celery) anon-rss:8137876kB; the container's own limit was 24 GiB, so
+# the killer was the host, not the container).
+#
+# This worker consumes ONE queue, gcp_focus, with --concurrency=1: at most
+# one full-window GCP promotion exists at a time, in its own process, with
+# its own memory ceiling. It never competes with the other queues of the
+# shared worker.
+#
+# The task is routed to this queue by the environment: the task module
+# reads GCP_FOCUS_INGEST_QUEUE (default 'costs'), so the SAME image serves
+# production (vps-01) on the shared 'costs' queue and the HML on
+# 'gcp_focus'. Production is untouched by this unit: it only exists here.
+#
+# The unit is applied to vps-02 only. On vps-01 there is no such unit and
+# no such variable, so the production worker keeps consuming 'costs'.
+[Unit]
+Description=HML dedicated GCP FOCUS worker (queue gcp_focus, concurrency 1)
+After=hml-backend.service hml-worker.service
+Requires=hml-backend.service
+
+[Container]
+ContainerName=hml-gcp-worker
+Network=hml.network
+Image=ghcr.io/efcunha/cloudpilot-backend:44030772-hmlgcpdeadlock1r2
+EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Environment=SERVICE_TYPE=worker
+Environment=CELERY_CONCURRENCY=1
+Environment=GCP_FOCUS_INGEST_QUEUE=gcp_focus
+Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=SSL_CERT_FILE=/certs/ca-bundle.pem
+Environment=CURL_CA_BUNDLE=/certs/ca-bundle.pem
+Environment=HTTPLIB2_CA_CERTS=/certs/ca-bundle.pem
+Environment=GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/certs/ca-bundle.pem
+Entrypoint=/bin/sh
+Exec=-c "exec setpriv --reuid=100 --regid=101 --init-groups -- celery -A app.workers.celery_app worker --loglevel=info --concurrency=1 -Q gcp_focus"
+Volume=%h/.config/cloudpilot-hml/ca:/certs:ro
+DropCapability=ALL
+AddCapability=CHOWN SETUID SETGID
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=512m
+HealthCmd=grep -aq celery /proc/1/cmdline
+HealthInterval=60s
+HealthRetries=3
+# The ceiling is BELOW the host's free memory on purpose: the promotion
+# peaks at ~8.1 GB on a full window, so this container must be stopped by
+# ITS OWN limit before it can push the HOST into the OOM killer that took
+# the shared worker (dmesg: Killed process ... anon-rss:8137876kB).
+# The measured window (2 billing periods) peaks at 1.88 GB, so 3 GiB is
+# enough for the product default and MemoryHigh at 2458M makes the kernel
+# throttle it before the peak. A full-window promotion (8.1 GB) does NOT
+# fit under this ceiling: it is OOM-killed inside this cgroup, on purpose,
+# instead of taking the host down with it.
+PodmanArgs=--memory=3072m --memory-swap=3456m --oom-score-adj=200
+
+[Service]
+OOMScoreAdjust=200
+MemoryHigh=2458M
+MemoryMax=3072M
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+MemorySwapMax=384M
+
+[Install]
+WantedBy=default.target

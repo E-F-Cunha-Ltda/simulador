@@ -15,17 +15,19 @@ Volume=%h/.config/cloudpilot-hml/k8s/front:/etc/nginx/k8s:ro
 DropCapability=ALL
 AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=128m
+PodmanArgs=--memory=192m --memory-swap=256m --oom-score-adj=700
 HealthCmd=wget -qO- http://127.0.0.1/healthz
 HealthInterval=30s
 HealthRetries=3
 HealthStartPeriod=10s
 Notify=healthy
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=108M
+OOMScoreAdjust=700
+MemoryHigh=154M
 Restart=always
 RestartSec=10
 TimeoutStartSec=120
+MemoryMax=192M
+MemorySwapMax=64M
 [Install]
 WantedBy=default.target

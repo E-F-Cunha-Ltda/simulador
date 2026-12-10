@@ -6,23 +6,25 @@ Requires=hml-postgres.service hml-redis.service
 [Container]
 ContainerName=hml-migrate
 Network=hml.network
-Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+Image=ghcr.io/efcunha/cloudpilot-backend:44030772-hmlgcpdeadlock1r2
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
 Entrypoint=/app/.venv/bin/alembic
 Exec=upgrade head
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=1g
+PodmanArgs=--memory=1024m --memory-swap=1024m --oom-score-adj=200
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=850M
+OOMScoreAdjust=200
+MemoryHigh=819M
 Restart=always
 RestartSec=10
 Type=oneshot
 RemainAfterExit=yes
 Restart=no
 TimeoutStartSec=900
+MemoryMax=1024M
+MemorySwapMax=0M
 
 [Install]
 WantedBy=default.target

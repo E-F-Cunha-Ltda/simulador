@@ -13,14 +13,16 @@ Environment=COM_ADOBE_TESTING_S3MOCK_STORE_ROOT=/s3mock-data
 Environment=COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT=true
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=512m
+PodmanArgs=--memory=512m --memory-swap=640m --oom-score-adj=700
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=435M
+OOMScoreAdjust=700
+MemoryHigh=410M
 Restart=always
 RestartSec=10
 TimeoutStartSec=180
+MemoryMax=512M
+MemorySwapMax=128M
 
 [Install]
 WantedBy=default.target

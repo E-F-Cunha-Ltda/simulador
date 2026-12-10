@@ -20,16 +20,19 @@ AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
 NoNewPrivileges=true
 ReadOnly=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=32m
-PodmanArgs=--oom-score-adj=500 --memory=256m
+PodmanArgs=--memory=256m --memory-swap=256m --oom-score-adj=0
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=218M
+OOMScoreAdjust=0
+MemoryHigh=204M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
 TimeoutStopSec=60
+MemoryMax=256M
+MemorySwapMax=0M
+MemoryLow=128M
 
 [Install]
 WantedBy=default.target

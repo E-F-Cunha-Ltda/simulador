@@ -6,7 +6,7 @@ Requires=sim-s3.service sim-render.service sim-k8s-bundle.service
 [Container]
 ContainerName=sim-aws
 Network=hml.network
-Image=ghcr.io/efcunha/simulador-aws-sim:__SIM_TAG__
+Image=ghcr.io/efcunha/simulador-aws-sim:387ede3d
 NetworkAlias=aws-sim
 Volume=sim-render.volume:/render:ro
 Environment=SEED=123
@@ -39,7 +39,7 @@ NoNewPrivileges=true
 # 2026-12-05: 1200m/1020M was not enough once the estate carried four months of CUR plus the k8s projections —
 # memory.current sat at 1.05 GB, the cgroup stayed at memory.high (228 586 throttle events) and every S3 call
 # (ListObjectsV2 for the CUR, /healthz) hung until the client timed out. Measured headroom +50 % over the peak.
-PodmanArgs=--oom-score-adj=500 --memory=1600m
+PodmanArgs=--memory=1792m --memory-swap=2176m --oom-score-adj=400
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8086/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
@@ -47,11 +47,14 @@ HealthStartPeriod=60s
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=1360M
+OOMScoreAdjust=400
+MemoryHigh=1434M
 Restart=always
 RestartSec=10
-TimeoutStartSec=300
+TimeoutStartSec=900
+MemoryMax=1792M
+MemorySwapMax=384M
 
 [Install]
 WantedBy=default.target
+

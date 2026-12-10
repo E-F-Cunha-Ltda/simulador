@@ -5,11 +5,11 @@ After=hml-network.service
 [Container]
 ContainerName=hml-frontend
 Network=hml.network
-Image=ghcr.io/efcunha/cloudpilot-frontend:__CP_TAG__-hml
+Image=ghcr.io/efcunha/cloudpilot-frontend:b84e6f65-hmlfinopsdata1post1
 PublishPort=127.0.0.1:3020:8080
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
-PodmanArgs=--oom-score-adj=500 --memory=128m
+PodmanArgs=--memory=192m --memory-swap=256m --oom-score-adj=200
 HealthCmd=wget -q -O /dev/null http://127.0.0.1:8080/
 HealthInterval=30s
 HealthRetries=3
@@ -18,11 +18,13 @@ HealthTimeout=5s
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=108M
+OOMScoreAdjust=200
+MemoryHigh=154M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
+MemoryMax=192M
+MemorySwapMax=64M
 
 [Install]
 WantedBy=default.target

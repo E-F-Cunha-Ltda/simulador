@@ -6,8 +6,9 @@ Requires=hml-backend.service
 [Container]
 ContainerName=hml-worker
 Network=hml.network
-Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+Image=ghcr.io/efcunha/cloudpilot-backend:44030772-hmlgcpdeadlock1r2
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Environment=K8S_MAX_BACKFILL_DAYS=90
 Environment=SERVICE_TYPE=worker
 Environment=CELERY_CONCURRENCY=2
 Environment=REQUESTS_CA_BUNDLE=/certs/ca-bundle.pem
@@ -38,14 +39,16 @@ HealthRetries=3
 # the 3 GB cap, and podman exec (the healthcheck above) stalled under full memory pressure: the unit
 # reported unhealthy while the worker was still consuming tasks. 4 GB leaves room for one window
 # plus the periodic queues; do not run two full-window ingestions at the same time.
-PodmanArgs=--oom-score-adj=500 --memory=4g
+PodmanArgs=--memory=4096m --memory-swap=4864m --oom-score-adj=200
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=3400M
+OOMScoreAdjust=200
+MemoryHigh=3277M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
+MemoryMax=4096M
+MemorySwapMax=768M
 
 [Install]
 WantedBy=default.target

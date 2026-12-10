@@ -5,21 +5,22 @@ After=hml-network.service sim-k8s-bundle.service
 [Container]
 ContainerName=sim-k8s-seed
 Network=hml.network
-Image=ghcr.io/efcunha/simulador-generator:__SIM_TAG__
+Image=ghcr.io/efcunha/simulador-generator:387ede3d
 Volume=sim-k8s-state.volume:/k8s:ro
 Volume=%h/.config/cloudpilot-hml/k8s:/k8s-secrets:ro
 Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro
 UserNS=keep-id:uid=10001,gid=10001
 Environment=K8S_POD_IP_EKS=10.90.0.201
 Environment=K8S_POD_IP_GKE=10.90.0.203
-Environment=K8S_AS_OF=2026-02-10T12:00:00Z
 Exec=sh /opt/hml-bin/k8s-seed.sh
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=512m
+PodmanArgs=--memory=512m --memory-swap=512m --oom-score-adj=400
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=435M
+OOMScoreAdjust=400
+MemoryHigh=410M
 Type=oneshot
 Restart=no
 TimeoutStartSec=1800
+MemoryMax=512M
+MemorySwapMax=0M

@@ -6,9 +6,10 @@ Requires=hml-migrate.service hml-infisical.service sim-front.service
 [Container]
 ContainerName=hml-backend
 Network=hml.network
-Image=ghcr.io/efcunha/cloudpilot-backend:__CP_TAG__
+Image=ghcr.io/efcunha/cloudpilot-backend:44030772-hmlgcpdeadlock1r2
 NetworkAlias=backend
 EnvironmentFile=%h/.config/cloudpilot-hml/env/hml-app.env
+Environment=K8S_MAX_BACKFILL_DAYS=90
 Environment=SERVICE_TYPE=api
 Environment=CONTAINER_NAME=hml-backend
 Environment=PORT=8000
@@ -26,8 +27,8 @@ Exec=app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwa
 DropCapability=ALL
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=512m
-PodmanArgs=--oom-score-adj=500 --memory=1500m
-HealthCmd=curl -fsS http://localhost:8000/health
+PodmanArgs=--memory=2560m --memory-swap=2944m --oom-score-adj=200
+HealthCmd=curl -fsS http://127.0.0.1:8000/health
 HealthInterval=30s
 HealthRetries=5
 HealthStartPeriod=300s
@@ -35,11 +36,13 @@ HealthTimeout=10s
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=1275M
+OOMScoreAdjust=200
+MemoryHigh=2048M
 Restart=always
 RestartSec=10
 TimeoutStartSec=600
+MemoryMax=2560M
+MemorySwapMax=384M
 
 [Install]
 WantedBy=default.target

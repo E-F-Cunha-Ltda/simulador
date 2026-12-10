@@ -6,7 +6,7 @@ Requires=sim-k8s-bundle.service
 [Container]
 ContainerName=sim-azure
 Network=hml.network
-Image=ghcr.io/efcunha/simulador-azure-sim:__SIM_TAG__
+Image=ghcr.io/efcunha/simulador-azure-sim:3b31dbef
 NetworkAlias=azure-sim
 NetworkAlias=management.azure.com
 NetworkAlias=login.microsoftonline.com
@@ -26,7 +26,7 @@ Exec=python -m azure_sim serve --host 0.0.0.0 --port 8080 --tls-port 443 --tls-c
 Sysctl=net.ipv4.ip_unprivileged_port_start=0
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=3g
+PodmanArgs=--memory=1792m --memory-swap=2176m --oom-score-adj=400
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
@@ -34,11 +34,13 @@ HealthStartPeriod=600s
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=2600M
+OOMScoreAdjust=400
+MemoryHigh=1434M
 Restart=always
 RestartSec=10
 TimeoutStartSec=900
+MemoryMax=1792M
+MemorySwapMax=384M
 
 [Install]
 WantedBy=default.target

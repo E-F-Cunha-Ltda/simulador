@@ -5,22 +5,24 @@ After=k8s-gke-pod.service
 [Container]
 ContainerName=k8s-gke-shim
 Pod=k8s-gke.pod
-Image=ghcr.io/efcunha/simulador-k8s-sim:__SIM_TAG__
+Image=ghcr.io/efcunha/simulador-k8s-sim:387ede3d
 Exec=python -m uvicorn k8s_sim.app:create_app --factory --host 0.0.0.0 --port 8080
 Environment=K8S_SIM_KARPENTER_CLOUD=gcp
 Environment=KARPENTER_SCRAPE_URL=http://127.0.0.1:8082/metrics
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=160m
+PodmanArgs=--memory=192m --memory-swap=256m --oom-score-adj=700
 HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status==200 else 1)"
 HealthInterval=30s
 HealthRetries=3
 HealthStartPeriod=20s
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=136M
+OOMScoreAdjust=700
+MemoryHigh=154M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
+MemoryMax=192M
+MemorySwapMax=64M
 [Install]
 WantedBy=default.target

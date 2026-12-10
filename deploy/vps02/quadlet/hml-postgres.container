@@ -19,7 +19,7 @@ NoNewPrivileges=true
 ReadOnly=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
 Tmpfs=/var/run/postgresql:rw,noexec,nosuid,size=16m
-PodmanArgs=--oom-score-adj=500 --memory=1500m
+PodmanArgs=--memory=2048m --memory-swap=2048m --oom-score-adj=0
 HealthCmd=pg_isready -U cloudpilot
 HealthInterval=15s
 HealthRetries=5
@@ -27,12 +27,15 @@ HealthStartPeriod=60s
 Notify=healthy
 
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=1275M
+OOMScoreAdjust=0
+MemoryHigh=1638M
 Restart=always
 RestartSec=10
 TimeoutStartSec=600
 TimeoutStopSec=120
+MemoryMax=2048M
+MemorySwapMax=0M
+MemoryLow=1024M
 
 [Install]
 WantedBy=default.target

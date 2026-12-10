@@ -6,7 +6,7 @@ Requires=k8s-gke-apiserver.service
 [Container]
 ContainerName=k8s-gke-karpenter
 Pod=k8s-gke.pod
-Image=ghcr.io/efcunha/simulador-karpenter-kwok:__SIM_TAG__
+Image=ghcr.io/efcunha/simulador-karpenter-kwok:387ede3d
 Volume=%h/.config/cloudpilot-hml/k8s/gke/kubeconfig-karpenter:/etc/karpenter/kubeconfig:ro
 Volume=sim-k8s-state.volume:/k8s:ro
 Environment=KUBECONFIG=/etc/karpenter/kubeconfig
@@ -18,12 +18,14 @@ Environment=HEALTH_PROBE_PORT=8083
 Environment=LOG_LEVEL=info
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=128m
+PodmanArgs=--memory=160m --memory-swap=224m --oom-score-adj=700
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=108M
+OOMScoreAdjust=700
+MemoryHigh=128M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
+MemoryMax=160M
+MemorySwapMax=64M
 [Install]
 WantedBy=default.target
