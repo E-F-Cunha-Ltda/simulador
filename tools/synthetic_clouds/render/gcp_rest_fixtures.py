@@ -108,7 +108,6 @@ def _asset_path(resource: Resource) -> str:
 
 def _cai_resources(estate: CanonicalEstate) -> dict[str, Any]:
     """CAI searchAllResources response: one asset per GCP resource (TODO-verificar #7)."""
-    managed = {asset.resource_uuid: asset.managed_by_iac for asset in estate.inventory}
     results = [
         {
             "name": f"//cloudresourcemanager.googleapis.com/{_asset_path(r)}",
@@ -118,11 +117,6 @@ def _cai_resources(estate: CanonicalEstate) -> dict[str, Any]:
             "location": r.region_id,
             "labels": dict(r.tags),
             "resourceUuid": r.identity.uuid,  # synthetic cross-plane join key (P2)
-            # The same IaC-ownership fact the Azure Resource Graph projection exposes
-            # (``managedByIac``): FinOps needs it to classify the account inventory it
-            # collects from CAI. It is a simulator-plane field, like resourceUuid, and
-            # not a claim that the official proto has it (TODO-verificar #7).
-            "managedByIac": bool(managed.get(r.identity.uuid, False)),
         }
         for r in _gcp_resources(estate)
     ]

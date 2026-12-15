@@ -53,7 +53,6 @@ def _asset_row(estate: CanonicalEstate, asset: InventoryAsset, resource: Resourc
     row: dict[str, object] = {
         "id": _asset_id(estate, asset, resource),
         "type": asset.asset_type,
-        "managedByIac": asset.managed_by_iac,
         "properties": {},
     }
     if resource is not None:
