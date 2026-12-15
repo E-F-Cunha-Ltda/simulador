@@ -27,6 +27,13 @@ def test_cai_search_all_resources_ok(client: TestClient) -> None:
     assert "results" in resp.json()
 
 
+def test_cai_does_not_publish_the_simulator_join_flag_as_a_cloud_field(client: TestClient) -> None:
+    resp = client.post("/v1/projects/contoso-prod-01:searchAllResources", headers=_AUTH, json={})
+    results = resp.json()["results"]
+    assert results
+    assert all("managedByIac" not in row for row in results)
+
+
 def test_cai_missing_bearer_401(client: TestClient) -> None:
     resp = client.post("/v1/projects/contoso-prod-01:searchAllResources", json={})
     assert resp.status_code == 401
