@@ -59,3 +59,37 @@ def test_resource_drifts_requires_a_bearer(client: TestClient) -> None:
         f"/v1/projects/{parts[1]}/locations/{parts[3]}/previews/{parts[5]}/resourceDrifts"
     )
     assert response.status_code == 401
+
+
+def test_list_previews_exposes_the_preview_the_drift_rows_name(client: TestClient) -> None:
+    """Discovery reads ``previews.list``; the preview parent must be the one the rows use."""
+    name = _sample_name(client)
+    parts = name.split("/")
+    response = client.get(
+        f"/v1/projects/{parts[1]}/locations/{parts[3]}/previews",
+        headers={"Authorization": "Bearer synthetic"},
+        params={"pageSize": 1000},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"previews", "nextPageToken", "unreachable"}
+    assert {"name": f"projects/{parts[1]}/locations/{parts[3]}/previews/{parts[5]}", "state": "SUCCEEDED"} in body["previews"]
+    assert body["nextPageToken"] == ""
+
+
+def test_list_previews_is_scoped_to_the_requested_location(client: TestClient) -> None:
+    name = _sample_name(client)
+    parts = name.split("/")
+    response = client.get(
+        f"/v1/projects/{parts[1]}/locations/not-a-real-location/previews",
+        headers={"Authorization": "Bearer synthetic"},
+    )
+    assert response.status_code == 200
+    assert response.json()["previews"] == []
+
+
+def test_list_previews_requires_a_bearer(client: TestClient) -> None:
+    name = _sample_name(client)
+    parts = name.split("/")
+    response = client.get(f"/v1/projects/{parts[1]}/locations/{parts[3]}/previews")
+    assert response.status_code == 401
