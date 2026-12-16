@@ -22,16 +22,18 @@ from tools.synthetic_clouds.validate import integrity
 from tools.synthetic_clouds.validate.integrity import IntegrityError
 
 #: seed -> (resources, billing lines, metric series, signals) digests taken on the Block 3 commit.
+#: SIM-K8S-F1 updated only the billing lines digest: the EKS node t3.medium on-demand price moved from $0.1632/h
+#: to the AWS Price List $0.0416/h (resources, metric series and signals unchanged).
 PRE_EXISTING_DIGESTS = {
     42: (
         "3085fdedc7f96914e7b8cad3cf3cba33a7a437b246855ec68ea6f6cf4a0c1ad3",
-        "2ff2d1626194cf7b642b2af3545a7c7b68474ac97e9d537627eac39a93a20452",
+        "cd487eb3e386eaced2aba114bf0bbeae6b7db8cf41e93f1b0081818b8c672caa",
         "10828670e68bb74f7a0b545ce5bc60a340fbd9f12caeddf8a188e41c88c87205",
         "b014f385c430516205092ea99a5212967dfde8e60fe351fc7a6fb3fd2969bac1",
     ),
     123: (
         "dd43f5be2312288601a21518bb27ff25c398a0b5271fa890a1e2923c8dca6fd6",
-        "78a07dc161b3782ee917f5e9346cc4487002e9d990a14fa0c060e6b0b7684dfe",
+        "3c7de307ea4b2c0fdd46504357c921627a18e5a64365651868512bc144866ea3",
         "f3c7f9732a6570225603f91c02b19746e37c7591a9c8e15391408e9abb101e49",
         "9229f9575f8cea1fe8be9517bc5e0e0eaf3fd2d0386ab4d2854a12b0ecd1983b",
     ),
