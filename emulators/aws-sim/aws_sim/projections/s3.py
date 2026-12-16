@@ -17,11 +17,10 @@ Five decisions, each one a place a plausible-looking alternative is wrong:
   already publishes for an ``s3_bucket`` (``arn:aws:s3:::bucket-…``, region and account
   empty because the name is global). Answering the id therefore makes the name
   ``list_buckets`` reports and the ARN the tagging API reports ONE value, which is the
-  discipline :mod:`aws_sim.ids` exists to hold. It is also the only addressable choice:
-  ``resource_name`` is off-standard by design (FR-D3 — ``s3_bucket-0019 (do not delete)``
-  is a real name in the estate), and ``boto3`` refuses that name outright
-  (``botocore.handlers.validate_bucket_name``, regex ``^[a-zA-Z0-9.\\-_]{1,255}$``), so a
-  caller handed it could not even issue the follow-up call.
+  discipline :mod:`aws_sim.ids` exists to hold. It is also the only addressable choice: ``resource_name`` is the estate's name for the
+  bucket (now a valid S3 bucket name — FR-D3 was retired on 2026-12-16), and the id is
+  globally unique across scopes, whereas the estate reuses names across accounts. ``boto3``
+  refuses any name outside ``^[a-zA-Z0-9.\\-_]{1,255}$`` (``botocore.handlers.validate_bucket_name``).
 * **``CreationDate`` is the earliest day the estate billed the bucket**, when it billed it
   at all. The canonical model carries no creation instant for a resource, and
   ``scope.first_charge`` exists for precisely this projection (its docstring names

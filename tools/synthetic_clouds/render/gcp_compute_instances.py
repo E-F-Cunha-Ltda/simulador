@@ -23,7 +23,7 @@ client parser can be handed the documented shape.
 documented field            canonical source
 ==========================  ==================================================
 ``kind``                    the documented constant ``compute#instance``
-``name``                    ``Resource.resource_name`` (verbatim, FR-D3 included)
+``name``                    ``Resource.resource_name`` (verbatim)
 ``labels``                  ``Resource.tags`` (the documented ``map<string,string>``)
 ``id``                      ``InstanceProfile.native_id`` (the uint64 the API assigns)
 ``zone``                    ``InstanceProfile.zone``, in the partial-URL form
@@ -95,7 +95,7 @@ _STATE_LITERALS: dict[str, str] = {STATE_RUNNING: "RUNNING", STATE_STOPPED: "TER
 
 #: O padrao publicado para ``name`` ("regex [a-z]([-a-z0-9]*[a-z0-9])?, 1-63 chars, RFC1035").
 #: Nao e usado para CORRIGIR nome nenhum -- so para contar, na proveniencia, quantos nomes
-#: fora do padrao o gerador produz (FR-D3 e deliberado).
+#: fora do padrao o gerador produz (esperado zero desde 2026-12-16).
 _NAME_PATTERN = re.compile(r"[a-z]([-a-z0-9]*[a-z0-9])?")
 
 #: Tipos cujo vazio e um objeto sem campos; todo tipo NAO escalar cai aqui.
@@ -339,8 +339,8 @@ class GcpComputeInstancesRenderer:
                 "pattern": "[a-z]([-a-z0-9]*[a-z0-9])?, 1-63 chars (RFC1035)",
                 "count": len(violations),
                 "note": (
-                    "the generator produces deliberately off-standard names (FR-D3); they are emitted "
-                    "verbatim -- mangling them would be its own infidelity -- and counted here"
+                    "the generator produces cloud-valid names (FR-D3 retired, 2026-12-16); names "
+                    "are emitted verbatim, and any that fail the pattern are counted here"
                 ),
                 "examples": violations[:5],
             },

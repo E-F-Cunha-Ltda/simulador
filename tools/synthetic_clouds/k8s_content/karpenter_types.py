@@ -14,9 +14,9 @@ CONTENT, from the bundle only (no new fact is invented):
   e2-standard-2): ``resources`` are the captured node ``capacity`` (cpu, memory, ephemeral-storage, pods);
 * the zones are the zones the estate gives the cluster (``generate.k8s_content._zone``, the real region + the
   captured suffix pattern);
-* only ``on-demand`` offerings exist. The price is ``unit_price_usd_per_node_hour`` of the bundle, i.e. the price
-  of the estate node SKU (``estate.contracted_prices`` else ``estate.list_prices``, the same ListPrice source that
-  ``model/price_catalog.py`` publishes; the catalog itself only prices ``m5.large``). A SPOT price has no source in
+* only ``on-demand`` offerings exist. The price is ``unit_price_usd_per_node_hour`` of the bundle: for AWS it is
+  the official Price List public on-demand price of the node type (t3.medium, Linux, Shared, us-east-1, USD 0.0416/Hrs;
+  source in ``specs/k8s-cluster/cluster-content.aws.contract.json``, pricing.eks_node). A SPOT price has no source in
   the estate, so no spot offering is emitted;
 * the provider labels the real nodes carry (``karpenter.k8s.aws/instance-*``, ``karpenter.k8s.gcp/instance-*``,
   ``cloud.google.com/machine-family``) are added to EVERY offering as extra single-valued ``Requirements``: the

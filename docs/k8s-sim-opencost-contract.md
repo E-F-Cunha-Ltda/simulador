@@ -51,7 +51,7 @@ seguinte —: a URL que o **consumidor** usa é **`https://opencost.synthetic-cl
 igual — o que mudou é que agora ele chega ao consumidor por **HTTPS**, num nome do front
 (**`opencost.synthetic-clouds.test`**, §2.1), com o certificado na folha do front e a mesma CA
 de sempre. O provider `opencost` do CloudPilot foi apontado para essa URL na conta de
-homologação e a leitura de custo responde por ela (5 linhas para `TEMP-aks_cluster-0025`, tanto
+homologação e a leitura de custo responde por ela (5 linhas para o cluster então semeado, tanto
 pelo nome quanto pelo id nativo). A pendência de TLS saiu do §9; o que continua aberto é o
 restante da S4b2 (API server do Kubernetes, Prometheus, Kubecost, UI e migration) e um defeito
 **pré-existente do CloudPilot** que impede o botão "Verificar Conexão" da UI de funcionar com
@@ -630,7 +630,7 @@ trouxe.
 
 | Alias | O que é | Quem o manda |
 |---|---|---|
-| **nome** | o `resource_name` do estate — `aks_cluster-0133`, `TEMP-gke_cluster-0037`, `eks_cluster-0291` | o consumidor de 2026-10-28 (F14) e o `DiscoveryResult.name` |
+| **nome** | o `resource_name` do estate — `aks-cluster-0133`, `gke-cluster-0037`, `eks-cluster-0291` | o consumidor de 2026-10-28 (F14) e o `DiscoveryResult.name` |
 | **`cluster_id`** | o `uuid` canônico do estate (o campo `cluster_id` do fixture) | rastreabilidade; aceito desde a S4b1-C |
 | **id nativo** | o id que a descoberta publica: ARN do EKS, ARM id do AKS, `selfLink` do GKE (o campo `native_id` do fixture) | o consumidor pós-C-IDENT (§1.2) |
 
@@ -656,8 +656,8 @@ sintético padrão (§6.1). Um `filter` **malformado** (termo sem aspas, aspas n
 valor vazio, chave repetida) ou com uma **chave que esta fase não lê** (`pod`, `node`,
 `label:…`, `service`, …) → **400**.
 
-**Os nomes com espaço** (`aks_cluster-0160 (do not delete)`) são servidos: o valor do termo é
-lido até a aspa de fechamento, e o nome viaja intacto pela query string até o `filter` (§6.1).
+**Os nomes são cloud-valid** (FR-D3 retirada em 2026-12-16): só letras, dígitos e hífen (mais `_` no BigQuery) — sem
+espaço nem parênteses. O valor do termo é lido até a aspa de fechamento e viaja intacto pela query string até o `filter` (§6.1).
 **Os ids nativos também viajam intactos**: nenhum deles contém `"` nem `+` — os dois caracteres
 que a gramática usa como separadores (§6.1). Eles **contêm** `:` e `/`, que a gramática aceita
 como parte do valor.
@@ -704,7 +704,7 @@ HTTP, exatamente como `WriteData` e `WriteError` o escrevem.
 array; cada set é um **mapa** chave→allocation, F7:197). Cada set tem **uma** entrada, indexada
 pela chave da agregação — `payments` para `aggregate=namespace`, `payments/api` para
 `aggregate=namespace,controller` (§7). O exemplo abaixo é o pedido do consumidor (F14):
-`aggregate=namespace,controller&filter=cluster:"aks_cluster-0133"&step=1d&accumulate=false`:
+`aggregate=namespace,controller&filter=cluster:"aks-cluster-0133"&step=1d&accumulate=false`:
 
 ```json
 {
@@ -714,7 +714,7 @@ pela chave da agregação — `payments` para `aggregate=namespace`, `payments/a
       "payments/api": {
         "name": "payments/api",
         "properties": {
-          "cluster": "aks_cluster-0133",
+          "cluster": "aks-cluster-0133",
           "namespace": "payments",
           "controller": "api"
         },
@@ -868,20 +868,18 @@ ninguém veria.
 > profile="medium", currency="USD")` + `apply_all`), comparados um a um por `uuid`: 309/309 iguais.
 > São **309 valores distintos**, e nenhum deles colide com um nome ou com um `uuid` do estate.
 
-**O nome não é único no estate, e isso é medido, não suposto.** Os 309 clusters carregam **160**
-nomes distintos: o gerador reusa um nome entre scopes (o mesmo `aks_cluster-0133` aparece em
-`sub-01`, `sub-02` e `sub-03`, com três `uuid` diferentes). Medido em 2026-10-28 e reconferido em
-2026-10-29 sobre o snapshot `2026-10-27` do `resources.parquet` canônico:
-`unique (nome, scope) == 309`, `unique (nome, região) == 160`, nenhum nome atravessa dois
+**O nome não é único no estate, e isso é medido, não suposto.** Os 309 clusters carregam **103**
+nomes distintos (25 EKS, 41 AKS, 37 GKE): o gerador reusa um nome entre scopes (o mesmo `aks-cluster-0133` aparece em
+`sub-01`, `sub-02` e `sub-03`, com três `uuid` diferentes). Medido em 2026-12-16 sobre o fixture
+regenerado com os nomes cloud-valid: `unique (nome, scope) == 309`, `unique (nome) == 103`, nenhum nome atravessa dois
 provedores ou duas regiões, e os 309 `uuid` são distintos. Por isso o catálogo guarda **todos os
 309 clusters** — um registro por cluster do estate — e o nome identifica o cluster **dentro do
-seu scope**. Nenhum nome é inventado: os 160 são os que o estate publica.
+seu scope**. Nenhum nome é inventado: os 103 são os que o estate publica.
 
-**Os nomes são ruidosos, e o ruído é contrato.** O gerador escreve `TEMP-gke_cluster-0037`,
-`aks_cluster-0160 (do not delete)`, `*_FINAL_v2`, `*COPY` — **15** nomes distintos carregam
-espaço (17 registros, porque dois deles se repetem entre scopes). O simulador carrega o nome
-**verbatim**: é esse o valor que o consumidor tem em mãos, e um nome "corrigido" seria um cluster
-que o consumidor não reconhece. Nenhum nome do estate contém `"`, `+` ou `/` — os três caracteres
+**Os nomes são cloud-valid e publicados verbatim.** FR-D3 foi retirada em 2026-12-16: o gerador
+publica nomes como `eks-cluster-0171`, `aks-cluster-0043` e `gke-cluster-0077` — todos aceitos pela
+nuvem para o tipo (`specs/<provedor>/resource-naming.contract.json`). O simulador carrega o nome
+**verbatim**: é esse o valor que o consumidor tem em mãos. Nenhum nome do estate contém `"`, `+` ou `/` — os três caracteres
 que a gramática do `filter` usa como separadores (§3.3). **O mesmo vale para o `native_id`**:
 nenhum dos 309 contém `"` nem `+`, de modo que o id nativo atravessa o `filter` sem precisar de
 escape. Eles **contêm** `:` e `/` (o ARN, o ARM id e o `selfLink` têm os dois), e a gramática os
@@ -1150,8 +1148,8 @@ da S4b2-G, **122 passed** em 14,9 s: a contagem subiu, nenhuma medição antiga 
 | `includeIdle` não muda o payload |
 | **o fixture tem 309 clusters — 75 EKS, 111 GKE, 123 AKS — ordenados por nome e sem repetição de id** |
 | **todo registro do fixture traz `cluster_id`, `cluster_name`, `native_id`, `provider` e `region_id`** |
-| **os 309 clusters carregam 160 nomes distintos — o estate reusa o nome entre scopes** |
-| **o fixture traz o nome que a descoberta devolve, com o provedor certo (`aks_cluster-0133`/azure, `TEMP-gke_cluster-0037`/gcp, `eks_cluster-0291`/aws)** |
+| **os 309 clusters carregam 103 nomes distintos — o estate reusa o nome entre scopes** |
+| **o fixture traz o nome que a descoberta devolve, com o provedor certo (`aks-cluster-0133`/azure, `gke-cluster-0037`/gcp, `eks-cluster-0291`/aws)** |
 | **o `native_id` de cada cluster tem a forma que a descoberta daquele provedor publica (`arn:aws:eks:` / `projects/` / `/subscriptions/`)** |
 | **os 309 `native_id` são distintos e não colidem com nenhum nome nem com nenhum `uuid` do estate** |
 | `aggregate=namespace,controller` + `filter=cluster:"<nome>"` + `step=1d` → chave `payments/api`, com `properties.namespace` e `properties.controller` |
@@ -1168,7 +1166,7 @@ da S4b2-G, **122 passed** em 14,9 s: a contagem subiu, nenhuma medição antiga 
 | **`aggregate=cluster` pelo `native_id` também chaveia pelo nome** |
 | **dois clusters que compartilham o nome são clusters diferentes: cada `native_id` resolve para o seu próprio registro** |
 | **um nome que o estate não tem → 200 com `data: []`** |
-| **um nome com espaço no meio (`aks_cluster-0160 (do not delete)`) viaja intacto pelo `filter`** |
+| **todo nome do fixture é cloud-valid (só letras, dígitos e hífen) e viaja intacto pelo `filter`** |
 | um cluster que o estate não tem → **200 com `data: []`** |
 | duas chamadas iguais **com** `filter` devolvem o mesmo payload |
 | `step=1d` é aceito; `1h`, `24h`, `2d`, `1w`, `month` → 400 |
@@ -1267,8 +1265,8 @@ Em `emulators/k8s-sim/k8s_sim/tests/test_kubecost.py` — **26** testes. O que e
 
 Medido e testado em 2026-12-04; nada disto foi implantado na vps-02.
 
-* **Mudou.** Para o **cluster semeado de cada nuvem** (EKS `eks_cluster-0171`, AKS `aks_cluster-0043_FINAL_v2`, GKE
-  `gke_cluster-0077 (do not delete)`; estate seed 123, `as_of` 2026-02-10), o allocation, a consulta Prometheus e o plano
+* **Mudou.** Para o **cluster semeado de cada nuvem** (EKS `eks-cluster-0171`, AKS `aks-cluster-0043`, GKE
+  `gke-cluster-0077`; estate seed 123, `as_of` 2026-02-10), o allocation, a consulta Prometheus e o plano
   Kubecost passam a ser servidos a partir dos fixtures `k8s_sim/fixtures/cluster_content.<cloud>.json`, exportados do
   bundle por `emulators/k8s-sim/scripts/export_cluster_content.py` (o k8s-sim **não** importa o gerador). O uso é o de
   `usage_at(t)`; uma cópia da função vive em `projections/cluster_content.py` e `tests/test_cluster_content.py` a fixa

@@ -775,7 +775,7 @@ encontradas: `deploy/vps02/README.md` ("Kubernetes simulators").
   (`_merge_clusters_of_other_clouds`), então a limpeza exige `DELETE /config` e re-semear. 773 linhas órfãs apagadas.
 * **Matriz medida na HML por túnel SSH + Playwright (2026-12-05):** Overview/Allocation/Chargeback/Governance/Config/Nós &
   Autoscaling/Operações **OK nas três nuvens**, com duas exceções medidas: **AKS sem custo** (o `Cost Management` do produto
-  consulta o node resource group `MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`, que só o bundle alimenta — e o bundle tem
+  consulta o node resource group `MC_sub-01_aks-cluster-0043_westeurope`, que só o bundle alimenta — e o bundle tem
   `cost_days` de 2026-01-01 a 2026-02-10, fora da janela do relógio; é o **limite 16** do `docs/k8s-kwok-clusters.md`), e
   **Rightsizing bloqueado** em EKS/AKS (`409`, exige 7 dias consecutivos de uso medido; os clusters nasceram em 2026-12-04,
   então só destrava em 2026-12-11) e sem recomendações no GKE (`200`, mesma razão). `service_proxy_unreachable` no Karpenter

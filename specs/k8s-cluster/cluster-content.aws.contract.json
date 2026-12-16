@@ -1028,6 +1028,25 @@
       "status": "unverified"
     }
   },
+  "pricing": {
+    "eks_node": {
+      "capacitystatus": "Used",
+      "consulted_at": "2026-12-16",
+      "effective_date": "2026-12-01",
+      "instance_type": "t3.medium",
+      "location": "US East (N. Virginia)",
+      "offer_term_code": "JRTCKXETXF",
+      "operating_system": "Linux",
+      "pre_installed_sw": "NA",
+      "price_usd_per_hour": "0.0416",
+      "region": "us-east-1",
+      "sku": "NN4EGUUQRWVYP98C",
+      "source_url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.csv",
+      "tenancy": "Shared",
+      "term_type": "OnDemand",
+      "unit": "Hrs"
+    }
+  },
   "read_date": "2026-12-04",
   "scope": "Cluster content emitted by tools/synthetic_clouds/generate/k8s_content.py. NOT a *.schema.json surface: the 49/60 export surfaces do not move.",
   "status_legend": {

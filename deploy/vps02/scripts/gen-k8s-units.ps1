@@ -42,12 +42,12 @@ $Clusters = [ordered]@{
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.5@sha256:2d717af134451db77ea053c3426bc82edc0e55415eb36e1260313c636ebe9a4d'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.5@sha256:3804f66442962cefbe11fcd5330d5e7a797bfb3dc8535c322d005637b404a85f'
         hosts = @('aks-nodepool1-64325254-vmss000000', 'default-b6cwd')
-        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-final-v2-16342b3f68.westeurope.azmk8s.io' }
+        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-3d216905be.westeurope.azmk8s.io' }
     gke = @{ cloud = 'gcp'; version = 'v1.36.4'; ip = '10.90.0.203'; ns = 'karpenter-system'; shim = $true
         apiserver = 'registry.k8s.io/kube-apiserver:v1.36.4@sha256:cfcdb01653308b975d589b528bfafe54011dfae925d85059177d95963a622748'
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.4@sha256:232878d552ad5395562c8a9091a6c963f897ffbcf08f39be8f57ba8776bb3821'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.4@sha256:7d84d58f091f16399673c87ccf579de50ac6ede39a2d6b82946c2dd5d7838ffc'
-        hosts = @('gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
+        hosts = @('gke-gke-cluster-0077-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
         server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com' }
 }
 # Memory per container (MiB) = peak of the `docker stats` samples on the local harness + 30 %, rounded up: FEAT-005 idle peaks,
@@ -126,7 +126,9 @@ foreach ($c in $Clusters.Keys) {
         @('User=root', "Volume=$kubeconfig", "Volume=$pki") -Requires @("k8s-$c-kwok.service") -Entrypoint '/metrics-server' `
         -Exec '--kubelet-preferred-address-types=Hostname --kubelet-use-node-status-port --kubelet-insecure-tls --metric-resolution=15s --bind-address=127.0.0.1 --secure-port=4443 --kubeconfig=/root/.kube/config --authentication-kubeconfig=/root/.kube/config --authorization-kubeconfig=/root/.kube/config --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key'
 
-    # Karpenter KWOK runs for every cloud (the kwok-lab pool); only EKS/GKE have the karpenter Service/Pod the shim answers for.
+    # Karpenter KWOK runs for every cloud; only EKS/GKE have the karpenter Service/Pod the shim answers for. HML never
+    # seeds the kwok-lab pool (bin/k8s-seed.sh --no-lab), so the shim does not scrape the lab controller: no
+    # nodepool="kwok-lab" series can reach CloudPilot. The local harness (deploy/k8s-kwok) still sets KARPENTER_SCRAPE_URL.
     # Its metrics move to 8082 (probes 8083): 8080 belongs to the shim, the port the apiserver proxy dials on the pod address.
     New-PodContainer $c 'karpenter' "Karpenter KWOK v1.15.1 for the kwok $c cluster (outside the cluster, kubeconfig)" 'ghcr.io/efcunha/simulador-karpenter-kwok:__SIM_TAG__' `
         @("Volume=$state/kubeconfig-karpenter:/etc/karpenter/kubeconfig:ro", 'Volume=sim-k8s-state.volume:/k8s:ro',
@@ -137,7 +139,7 @@ foreach ($c in $Clusters.Keys) {
     if ($k.shim) {
         $probe = 'HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(''http://127.0.0.1:8080/healthz'', timeout=3).status==200 else 1)"'
         New-PodContainer $c 'shim' "Karpenter metrics shim ($($k.cloud)) of the kwok $c cluster: the apiserver Service proxy dials this pod address" 'ghcr.io/efcunha/simulador-k8s-sim:__SIM_TAG__' `
-            @("Environment=K8S_SIM_KARPENTER_CLOUD=$($k.cloud)", 'Environment=KARPENTER_SCRAPE_URL=http://127.0.0.1:8082/metrics') `
+            @("Environment=K8S_SIM_KARPENTER_CLOUD=$($k.cloud)") `
             -Health @($probe, 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=20s') `
             -Exec 'python -m uvicorn k8s_sim.app:create_app --factory --host 0.0.0.0 --port 8080'
     }

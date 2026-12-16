@@ -117,7 +117,7 @@ def seeded(tmp_path: Path):
                 "region": cluster.region_id,
                 "kubernetes_version": "v1.37.1-eks-91f89a9",
             },
-            "unit_price_usd_per_node_hour": "0.1632",
+            "unit_price_usd_per_node_hour": "0.0416",
             "nodes": nodes,
         }
     }
@@ -221,7 +221,17 @@ def test_price_list_covers_the_seeded_instance_type(seeded) -> None:
     assert len(products) == 1
     dimension = next(iter(next(iter(products[0]["terms"]["OnDemand"].values()))["priceDimensions"].values()))
     assert dimension["unit"] == "Hrs"
-    assert dimension["pricePerUnit"]["USD"].startswith("0.1632")
+    attributes = products[0]["product"]["attributes"]
+    assert attributes["instanceType"] == "t3.medium"
+    assert attributes["regionCode"] == cluster.region_id
+    assert attributes["operatingSystem"] == "Linux"
+    assert attributes["tenancy"] == "Shared"
+    assert attributes["preInstalledSw"] == "NA"
+    assert attributes["capacitystatus"] == "Used"
+    # Official AWS Price List (offer file AmazonEC2, us-east-1): t3.medium
+    # Linux / Shared / NA / capacitystatus=Used, OnDemand = USD 0.0416 per Hrs.
+    # See specs/k8s-cluster/cluster-content.aws.contract.json (pricing.eks_node).
+    assert dimension["pricePerUnit"]["USD"] == "0.0416000000"
 
 
 def test_ssm_registry_lists_every_node_online(seeded) -> None:

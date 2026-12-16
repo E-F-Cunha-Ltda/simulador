@@ -357,7 +357,7 @@ import ssl
 import urllib.request
 
 BASE = "https://opencost.synthetic-clouds.test"
-CLUSTER = "TEMP-aks_cluster-0025"
+CLUSTER = "aks-cluster-0025"
 BEARER = {"Authorization": "Bearer ensure-cloudpilot-probe"}
 ROUTES = {
     "opencost": (
@@ -451,7 +451,7 @@ import urllib.request
 
 HTTPS_BASE = "https://opencost.synthetic-clouds.test"
 HTTP_BASE = "http://k8s-sim:8089"
-CLUSTER = "TEMP-aks_cluster-0025"
+CLUSTER = "aks-cluster-0025"
 PATHS = {
     "healthz": "/healthz",
     "clusterInfo": "/clusterInfo?filter=cluster%3A%22" + CLUSTER + "%22",

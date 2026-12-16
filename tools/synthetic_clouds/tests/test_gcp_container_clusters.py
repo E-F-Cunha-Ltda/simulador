@@ -242,7 +242,7 @@ def test_os_valores_vem_do_estado(clusters: list[dict[str, Any]], estate: Canoni
 
 
 def test_o_nome_do_cluster_e_publicado_verbatim(clusters: list[dict[str, Any]], estate: CanonicalEstate) -> None:
-    """The estate's names may be off-standard; the contract publishes them as they are.
+    """The estate's names are cloud-valid; the contract publishes them as they are.
 
     Mangling them would be its own infidelity, and the artifact would stop matching the route.
     """

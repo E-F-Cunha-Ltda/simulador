@@ -1,0 +1,105 @@
+{
+  "contract": "resource-naming",
+  "provider": "aws",
+  "consulted_at": "2026-12-16",
+  "note": "FR-D3 (off-standard names) was retired on 2026-12-16: every resource_name the generator publishes must be a name the provider accepts for that resource type. Rules without a source read in this session are unverified and the name follows the strictest documented shape.",
+  "rules": {
+    "ec2_instance": {
+      "status": "unverified",
+      "reason": "EC2 instance names are the Name tag value; the EC2 tagging restrictions page was not read in this session, so the strictest lowercase/hyphen shape is used",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "ebs_volume": {
+      "status": "unverified",
+      "reason": "EBS volume names are the Name tag value; the EC2 tagging restrictions page was not read in this session",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "nat_gateway": {
+      "status": "unverified",
+      "reason": "NAT gateways have no user name; the estate's name is a Name tag value and follows the strictest shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "rds_instance": {
+      "status": "verified",
+      "source_url": "https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html",
+      "consulted_at": "2026-12-16",
+      "rule": "DBInstanceIdentifier: 1-63 letters, numbers or hyphens; first character a letter; cannot end with a hyphen or contain two consecutive hyphens",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "max_length": 63
+    },
+    "s3_bucket": {
+      "status": "verified",
+      "source_url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html",
+      "consulted_at": "2026-12-16",
+      "rule": "Bucket names: 3-63 characters, only lowercase letters, numbers, dots and hyphens, begin and end with a letter or number",
+      "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    },
+    "data_transfer": {
+      "status": "unverified",
+      "reason": "Data transfer is a billing-only construct, not a named cloud resource; the estate's type token is kept in the strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "eks_cluster": {
+      "status": "verified",
+      "source_url": "https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateCluster.html",
+      "consulted_at": "2026-12-16",
+      "rule": "Cluster name: alphanumeric (case-sensitive), hyphens and underscores; must start with an alphanumeric character; at most 100 characters",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$",
+      "max_length": 100
+    },
+    "cloudwatch_logs": {
+      "status": "unverified",
+      "reason": "CloudWatch Logs log group name rules were not read in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "lambda_function": {
+      "status": "unverified",
+      "reason": "Lambda function name rules were not read in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "elastic_ip": {
+      "status": "unverified",
+      "reason": "Elastic IP has no user name (the allocation id is AWS-assigned); the estate's name is a Name tag value",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "application_lb": {
+      "status": "verified",
+      "source_url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-application-load-balancer.html",
+      "consulted_at": "2026-12-16",
+      "rule": "Load balancer name: at most 32 characters, only alphanumeric characters and hyphens; cannot begin or end with a hyphen or with internal-",
+      "pattern": "^(?!internal-)(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?$",
+      "max_length": 32
+    },
+    "vpc": {
+      "status": "unverified",
+      "reason": "VPC has no user name; the estate's name is a Name tag value and follows the strictest shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "security_group": {
+      "status": "unverified",
+      "reason": "Security group name rules were not read in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "dynamodb_table": {
+      "status": "unverified",
+      "reason": "DynamoDB table name rules were not read in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "ecs_cluster": {
+      "status": "unverified",
+      "reason": "ECS cluster name rules were not read in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    }
+  }
+}

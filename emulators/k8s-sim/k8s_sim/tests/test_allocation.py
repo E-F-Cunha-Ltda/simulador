@@ -51,9 +51,9 @@ _COST_FIELDS = ("cpuCost", "ramCost", "pvCost", "networkCost", "totalCost")
 #: The cluster names the CloudPilot discovery returns -- one per provider. The name
 #: is the identity the consumer sends (``filter=cluster:"<name>"``, F14), and these
 #: are the estate's real names, read from its canonical ``resources.parquet``.
-_AKS_CLUSTER_NAME = "aks_cluster-0133"
-_GKE_CLUSTER_NAME = "TEMP-gke_cluster-0037"
-_EKS_CLUSTER_NAME = "eks_cluster-0291"
+_AKS_CLUSTER_NAME = "aks-cluster-0133"
+_GKE_CLUSTER_NAME = "gke-cluster-0037"
+_EKS_CLUSTER_NAME = "eks-cluster-0291"
 
 
 @pytest.fixture(scope="module")
@@ -368,16 +368,16 @@ def test_the_fixture_is_sorted_by_name_and_holds_no_cluster_twice(
 def test_the_names_repeat_across_scopes_and_the_catalog_keeps_every_cluster(
     estate_clusters: list[dict[str, str]],
 ) -> None:
-    """309 clusters carrying 160 distinct names: the estate reuses a name.
+    """309 clusters carrying 103 distinct names: the estate reuses a name.
 
-    Measured over the canonical estate of 2026-10-28: the 309 clusters of the
-    ``123-medium-USD`` profile carry 160 distinct ``resource_name`` values -- a
-    name is unique within a scope, not across the estate. The catalog therefore
-    keeps **every** cluster (309, split 75/111/123), and the name is the identity
-    the payload publishes.
+    Measured over the regenerated estate of 2026-12-16 (cloud-valid names): the
+    309 clusters of the ``123-medium-USD`` profile carry 103 distinct
+    ``resource_name`` values (25 EKS, 41 AKS, 37 GKE) -- a name is unique within
+    a scope, not across the estate. The catalog therefore keeps **every** cluster
+    (309, split 75/111/123), and the name is the identity the payload publishes.
     """
     names = [cluster["cluster_name"] for cluster in estate_clusters]
-    assert len(set(names)) == 160
+    assert len(set(names)) == 103
 
 
 def test_the_fixture_carries_every_field_the_catalog_publishes(
@@ -555,7 +555,7 @@ def test_two_clusters_that_share_a_name_are_told_apart_by_their_native_id(
 ) -> None:
     """A name is unique within a scope; the native id is unique across the estate.
 
-    The estate reuses names across scopes (the 309 clusters carry 160 distinct
+    The estate reuses names across scopes (the 309 clusters carry 103 distinct
     names), so the name alone cannot say WHICH cluster the caller meant. The native
     id can -- and it is the identity the consumer holds.
     """
@@ -888,7 +888,7 @@ def test_a_name_the_estate_does_not_have_answers_no_data(client: Any) -> None:
         client,
         window=_WINDOW,
         aggregate="namespace,controller",
-        filter='cluster:"aks_cluster-9999"',
+        filter='cluster:"aks-cluster-9999"',
         step="1d",
         accumulate="false",
     )
@@ -896,23 +896,26 @@ def test_a_name_the_estate_does_not_have_answers_no_data(client: Any) -> None:
     assert response.json()["data"] == []
 
 
-def test_a_name_carrying_a_space_travels_through_the_filter(
+def test_every_served_cluster_name_is_a_name_the_cloud_accepts(
     client: Any, estate_clusters: list[dict[str, str]]
 ) -> None:
-    """The estate carries names with spaces in them -- they are served, not mangled."""
-    spaced = [cluster["cluster_name"] for cluster in estate_clusters if " " in cluster["cluster_name"]]
-    assert spaced, "the estate carries names with spaces"
+    """The estate carries only cloud-valid names (FR-D3 retired, 2026-12-16), served verbatim."""
+    names = [cluster["cluster_name"] for cluster in estate_clusters]
+    assert names, "the estate fixture carries clusters"
+    assert all(" " not in name and "(" not in name and ")" not in name for name in names)
+    assert all(name == name.lower() and name[0].isalpha() and name[-1].isalnum() for name in names)
+    assert all(ch.isalnum() or ch == "-" for name in names for ch in name)
 
     response = _get(
         client,
         window=_WINDOW,
         aggregate="cluster",
-        filter=f'cluster:"{spaced[0]}"',
+        filter=f'cluster:"{names[0]}"',
     )
     assert response.status_code == 200
 
     data = response.json()["data"]
-    assert list(data[0].keys()) == [spaced[0]]
+    assert list(data[0].keys()) == [names[0]]
 
 
 # ── /clusterInfo ──────────────────────────────────────────────────────────────

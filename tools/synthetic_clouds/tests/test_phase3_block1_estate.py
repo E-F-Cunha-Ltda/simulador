@@ -24,16 +24,17 @@ from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.validate import integrity
 
 #: (seed) -> (resources digest, pre-existing billing lines digest, pre-existing commitments digest),
-#: measured on ``06134728`` (small profile, USD).
+#: measured on ``06134728`` (small profile, USD). SIM-K8S-F1 updated only the billing lines digest: the EKS node
+#: t3.medium on-demand price moved from $0.1632/h to the AWS Price List $0.0416/h (resources and commitments unchanged).
 _BASELINE = {
     42: (
         "3082dae8d4a779c64fe9aae46661a1d6eabad282871fe9cedeef95fc794e337c",
-        "97c624e8ad1662507ca5680a90c56551de5a5ce455301a3ba0869135997a027c",
+        "c1efe02399bdc350dffcd96751614deb96ae9356aeaf77ad33def60da206693c",
         "d6eba84120bf04b3da917fcd5b9af5cb5082ad4e691aed4ede24652d9bf4fba4",
     ),
     123: (
         "33d7b2bacf726284bf7be783f2e7d5321797eb994faa38496670b601938a5d43",
-        "8e37b4be23c5877a14ac24af9cb69f256ee39656bd41fc457eb886e71a8c01c6",
+        "5e035cad160027ccd0d3115fa87c1c1fdd75bc2d2faeaffde3c0c7f215102afa",
         "ed18eb03409cdb266ae9652834c208842c6328f9a33c9fff16e756ddcf535f44",
     ),
 }

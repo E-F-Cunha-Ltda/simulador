@@ -6,7 +6,7 @@
   "version": "1.15.3"
  },
  "cloud": "aws",
- "cluster": "eks_cluster-0171",
+ "cluster": "eks-cluster-0171",
  "nodepools": [
   {
    "limits": {
@@ -78,12 +78,12 @@
  "offerings": [
   {
    "instance_type": "t3.medium",
-   "price": 0.1632,
+   "price": 0.0416,
    "zone": "us-east-1a"
   },
   {
    "instance_type": "t3.medium",
-   "price": 0.1632,
+   "price": 0.0416,
    "zone": "us-east-1b"
   }
  ],

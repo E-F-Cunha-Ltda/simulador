@@ -34,9 +34,9 @@ WHAT THE QUERY RESPONSE CAN AND CANNOT CARRY
   ``model/identity.py`` records for ``aws_resource_id``/``capacity_reservation_id``.
 * The estate models no provisioning state and no OS/disk/image detail, so
   ``properties.provisioningState`` and ``properties.storageProfile.*`` (except the shape
-  itself) are emitted empty. The model's off-standard resource names (FR-D3) are deliberately
-  NOT reused as ``properties.osProfile.computerName``: a computer name has a charset/length
-  contract that ``virtual_machine-0007 (do not delete)`` breaks.
+  itself) are emitted empty. The model's resource names are deliberately NOT reused as
+  ``properties.osProfile.computerName``: a computer name has a charset/length contract of its
+  own (15 characters on Windows) that a generated resource name does not satisfy.
 * ``properties.networkProfile.networkInterfaces[].id`` and ``[].resourceGroup`` DID acquire a
   source when the network model bound each ``NetworkInterface`` to the resource it belongs to:
   the row names the VM's NIC and its resource group. The member paths exist for every row (ONE

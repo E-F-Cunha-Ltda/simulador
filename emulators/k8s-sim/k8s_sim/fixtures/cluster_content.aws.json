@@ -3,257 +3,257 @@
  "cloud": "aws",
  "cluster": {
   "cloud": "aws",
-  "cluster_id": "arn:aws:eks:us-east-1:911368690069:cluster/eks_cluster-0171",
-  "name": "eks_cluster-0171",
+  "cluster_id": "arn:aws:eks:us-east-1:911368690069:cluster/eks-cluster-0171",
+  "name": "eks-cluster-0171",
   "region": "us-east-1",
   "resource_uuid": "2aef227f-4be1-54ea-aa12-4ad71645377c"
  },
  "cost_days": [
   {
-   "billed_cost": "4.187954",
+   "billed_cost": "1.067518",
    "day": "2026-01-01",
    "node_hours": "25.661481",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.036190",
+   "billed_cost": "1.028833",
    "day": "2026-01-02",
    "node_hours": "24.731556",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.831913",
+   "billed_cost": "0.721860",
    "day": "2026-01-03",
    "node_hours": "17.352409",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.351914",
+   "billed_cost": "0.599507",
    "day": "2026-01-04",
    "node_hours": "14.411235",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.245561",
+   "billed_cost": "1.082202",
    "day": "2026-01-05",
    "node_hours": "26.014464",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.977571",
+   "billed_cost": "1.013891",
    "day": "2026-01-06",
    "node_hours": "24.372371",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.733356",
+   "billed_cost": "1.206542",
    "day": "2026-01-07",
    "node_hours": "29.003407",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.563780",
+   "billed_cost": "1.163316",
    "day": "2026-01-08",
    "node_hours": "27.964336",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.222069",
+   "billed_cost": "1.076214",
    "day": "2026-01-09",
    "node_hours": "25.870523",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.062321",
+   "billed_cost": "0.780592",
    "day": "2026-01-10",
    "node_hours": "18.764219",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.436426",
+   "billed_cost": "0.621050",
    "day": "2026-01-11",
    "node_hours": "14.929081",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.886495",
+   "billed_cost": "0.990675",
    "day": "2026-01-12",
    "node_hours": "23.814305",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.662309",
+   "billed_cost": "1.188432",
    "day": "2026-01-13",
    "node_hours": "28.568072",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.049468",
+   "billed_cost": "1.032217",
    "day": "2026-01-14",
    "node_hours": "24.812916",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.393679",
+   "billed_cost": "1.119957",
    "day": "2026-01-15",
    "node_hours": "26.922050",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.771486",
+   "billed_cost": "0.961359",
    "day": "2026-01-16",
    "node_hours": "23.109594",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.990595",
+   "billed_cost": "0.762309",
    "day": "2026-01-17",
    "node_hours": "18.324726",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.676571",
+   "billed_cost": "0.682263",
    "day": "2026-01-18",
    "node_hours": "16.400558",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.202160",
+   "billed_cost": "1.071139",
    "day": "2026-01-19",
    "node_hours": "25.748532",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.484673",
+   "billed_cost": "1.143152",
    "day": "2026-01-20",
    "node_hours": "27.479613",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.869632",
+   "billed_cost": "1.241279",
    "day": "2026-01-21",
    "node_hours": "29.838434",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.552636",
+   "billed_cost": "1.160476",
    "day": "2026-01-22",
    "node_hours": "27.896053",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.679730",
+   "billed_cost": "1.192872",
    "day": "2026-01-23",
    "node_hours": "28.674814",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.072193",
+   "billed_cost": "0.783108",
    "day": "2026-01-24",
    "node_hours": "18.824714",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.963030",
+   "billed_cost": "0.755282",
    "day": "2026-01-25",
    "node_hours": "18.155822",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.954657",
+   "billed_cost": "1.262952",
    "day": "2026-01-26",
    "node_hours": "30.359415",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "5.138999",
+   "billed_cost": "1.309941",
    "day": "2026-01-27",
    "node_hours": "31.488965",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.968004",
+   "billed_cost": "1.266354",
    "day": "2026-01-28",
    "node_hours": "30.441201",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.169271",
+   "billed_cost": "1.062755",
    "day": "2026-01-29",
    "node_hours": "25.547002",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.284845",
+   "billed_cost": "1.092215",
    "day": "2026-01-30",
    "node_hours": "26.255177",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.266484",
+   "billed_cost": "0.832633",
    "day": "2026-01-31",
    "node_hours": "20.015219",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.708692",
+   "billed_cost": "0.690451",
    "day": "2026-02-01",
    "node_hours": "16.597379",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.917954",
+   "billed_cost": "1.253596",
    "day": "2026-02-02",
    "node_hours": "30.134519",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.702044",
+   "billed_cost": "1.198560",
    "day": "2026-02-03",
    "node_hours": "28.811547",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.663227",
+   "billed_cost": "1.188666",
    "day": "2026-02-04",
    "node_hours": "28.573692",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.907943",
+   "billed_cost": "1.251044",
    "day": "2026-02-05",
    "node_hours": "30.073180",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.217320",
+   "billed_cost": "1.075003",
    "day": "2026-02-06",
    "node_hours": "25.841422",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "3.385205",
+   "billed_cost": "0.862895",
    "day": "2026-02-07",
    "node_hours": "20.742677",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "2.974157",
+   "billed_cost": "0.758118",
    "day": "2026-02-08",
    "node_hours": "18.224001",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "4.612432",
+   "billed_cost": "1.175718",
    "day": "2026-02-09",
    "node_hours": "28.262449",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   },
   {
-   "billed_cost": "5.322871",
+   "billed_cost": "1.356810",
    "day": "2026-02-10",
    "node_hours": "32.615632",
-   "unit_price": "0.163200"
+   "unit_price": "0.041600"
   }
  ],
  "expected": {
@@ -262,7 +262,7 @@
   "by_namespace": {
    "analytics": {
     "cost_share": "0.061207",
-    "cost_usd_last_day": "0.3258",
+    "cost_usd_last_day": "0.0830",
     "cpu_request_m": 150,
     "cpu_usage_m": 170,
     "memory_request_mi": 320,
@@ -271,7 +271,7 @@
    },
    "batch": {
     "cost_share": "0.033339",
-    "cost_usd_last_day": "0.1775",
+    "cost_usd_last_day": "0.0452",
     "cpu_request_m": 100,
     "cpu_usage_m": 21,
     "memory_request_mi": 128,
@@ -280,7 +280,7 @@
    },
    "catalog": {
     "cost_share": "0.055608",
-    "cost_usd_last_day": "0.2960",
+    "cost_usd_last_day": "0.0754",
     "cpu_request_m": 150,
     "cpu_usage_m": 31,
     "memory_request_mi": 256,
@@ -289,7 +289,7 @@
    },
    "checkout": {
     "cost_share": "0.127884",
-    "cost_usd_last_day": "0.6807",
+    "cost_usd_last_day": "0.1735",
     "cpu_request_m": 350,
     "cpu_usage_m": 323,
     "memory_request_mi": 576,
@@ -298,7 +298,7 @@
    },
    "data-services": {
     "cost_share": "0.089075",
-    "cost_usd_last_day": "0.4741",
+    "cost_usd_last_day": "0.1209",
     "cpu_request_m": 200,
     "cpu_usage_m": 151,
     "memory_request_mi": 512,
@@ -307,7 +307,7 @@
    },
    "identity": {
     "cost_share": "0.066678",
-    "cost_usd_last_day": "0.3549",
+    "cost_usd_last_day": "0.0905",
     "cpu_request_m": 200,
     "cpu_usage_m": 152,
     "memory_request_mi": 256,
@@ -316,7 +316,7 @@
    },
    "kube-system": {
     "cost_share": "0.223580",
-    "cost_usd_last_day": "1.1901",
+    "cost_usd_last_day": "0.3034",
     "cpu_request_m": 670,
     "cpu_usage_m": 399,
     "memory_request_mi": 860,
@@ -325,7 +325,7 @@
    },
    "ml-serving": {
     "cost_share": "0.100145",
-    "cost_usd_last_day": "0.5331",
+    "cost_usd_last_day": "0.1359",
     "cpu_request_m": 250,
     "cpu_usage_m": 55,
     "memory_request_mi": 512,
@@ -334,7 +334,7 @@
    },
    "notifications": {
     "cost_share": "0.016669",
-    "cost_usd_last_day": "0.0887",
+    "cost_usd_last_day": "0.0226",
     "cpu_request_m": 50,
     "cpu_usage_m": 11,
     "memory_request_mi": 64,
@@ -343,7 +343,7 @@
    },
    "observability-apps": {
     "cost_share": "0.014455",
-    "cost_usd_last_day": "0.0769",
+    "cost_usd_last_day": "0.0196",
     "cpu_request_m": 40,
     "cpu_usage_m": 31,
     "memory_request_mi": 64,
@@ -352,7 +352,7 @@
    },
    "payments": {
     "cost_share": "0.150153",
-    "cost_usd_last_day": "0.7992",
+    "cost_usd_last_day": "0.2037",
     "cpu_request_m": 400,
     "cpu_usage_m": 143,
     "memory_request_mi": 704,
@@ -361,7 +361,7 @@
    },
    "platform-tools": {
     "cost_share": "0.016669",
-    "cost_usd_last_day": "0.0887",
+    "cost_usd_last_day": "0.0226",
     "cpu_request_m": 50,
     "cpu_usage_m": 32,
     "memory_request_mi": 64,
@@ -370,7 +370,7 @@
    },
    "search": {
     "cost_share": "0.044537",
-    "cost_usd_last_day": "0.2371",
+    "cost_usd_last_day": "0.0604",
     "cpu_request_m": 100,
     "cpu_usage_m": 75,
     "memory_request_mi": 256,
@@ -379,7 +379,7 @@
    }
   },
   "last_billed_day": "2026-02-10",
-  "last_billed_day_cost_usd": "5.322871",
+  "last_billed_day_cost_usd": "1.356810",
   "node_names": [
    "ip-10-77-100-79.ec2.internal",
    "ip-10-77-235-233.ec2.internal"
@@ -774,7 +774,7 @@
  ],
  "schema_version": 1,
  "source_bundle_schema_version": 1,
- "unit_price_usd_per_node_hour": "0.163200",
+ "unit_price_usd_per_node_hour": "0.041600",
  "workloads": [
   {
    "containers": [
