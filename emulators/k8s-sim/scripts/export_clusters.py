@@ -16,10 +16,9 @@ Kubernetes cluster resource types. Each record carries three identities:
 
 - ``cluster_name`` -- the estate's ``resource_name``. This is the **published
   identity**: it is what the simulator publishes in ``properties.cluster`` and keys
-  ``aggregate=cluster`` by. The generator writes noise into names
-  (``TEMP-gke_cluster-0037``, ``gke_cluster-0357 (do not delete)``), but that noise
-  is part of the name the consumer really holds, so the simulator has to carry it
-  verbatim.
+  ``aggregate=cluster`` by. Every name is cloud-valid for its type (FR-D3 retired,
+  2026-12-16), e.g. ``eks-cluster-0171``, ``aks-cluster-0043``, ``gke-cluster-0077``,
+  and the simulator carries it verbatim.
 - ``cluster_id`` -- the estate's canonical ``uuid``. It is the **auxiliary**
   identity: unique across the estate, and accepted as an *alias* of the name in
   the filter, never published as the identity.
@@ -43,9 +42,9 @@ fixture byte for byte the value the discovery publishes -- a reimplementation of
 three formats here could drift from them, and a drifted id is an id the consumer
 does not hold. The rule the export follows is therefore: **ask the discovery**.
 
-**A name is not unique across the estate**: the 309 clusters carry 160 distinct
-names, because the estate reuses a name across scopes (measured on the canonical
-parquet of 2026-10-28). The catalog therefore keeps **every** cluster -- one
+**A name is not unique across the estate**: the 309 clusters carry 103 distinct
+names, because the estate reuses a name across scopes (measured on the regenerated
+fixture of 2026-12-16). The catalog therefore keeps **every** cluster -- one
 record per cluster of the estate -- and the name identifies the cluster within
 its scope, while the native id identifies it across the estate.
 

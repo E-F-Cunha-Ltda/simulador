@@ -3,8 +3,8 @@
  "cloud": "gcp",
  "cluster": {
   "cloud": "gcp",
-  "cluster_id": "projects/contoso-prod-01/locations/southamerica-east1/clusters/gke_cluster-0077 (do not delete)",
-  "name": "gke_cluster-0077 (do not delete)",
+  "cluster_id": "projects/contoso-prod-01/locations/southamerica-east1/clusters/gke-cluster-0077",
+  "name": "gke-cluster-0077",
   "region": "southamerica-east1",
   "resource_uuid": "7d60cd54-8c70-5ec0-b90f-5a716f946b3f"
  },
@@ -327,9 +327,9 @@
     "cost_share": "0.205513",
     "cost_usd_last_day": "0.7157",
     "cpu_request_m": 592,
-    "cpu_usage_m": 353,
+    "cpu_usage_m": 358,
     "memory_request_mi": 830,
-    "memory_usage_mi": 510,
+    "memory_usage_mi": 513,
     "pods": 15
    },
    "ml-serving": {
@@ -390,7 +390,7 @@
   "last_billed_day": "2026-02-10",
   "last_billed_day_cost_usd": "3.482726",
   "node_names": [
-   "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "karpenter-default-m4xrd"
   ],
   "workloads_by_namespace": {
@@ -603,7 +603,7 @@
     "pods": "110"
    },
    "instance_type": "e2-standard-2",
-   "name": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "name": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "origin": "managed-pool",
    "pool": "default-pool",
    "zone": "southamerica-east1-a"
@@ -633,7 +633,7 @@
   {
    "name": "report-builder-fcdfdxktwf-j662l",
    "namespace": "analytics",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "76e1d825-b622-53b8-96b1-e4238760c9e6",
    "workload": "report-builder"
   },
@@ -647,43 +647,43 @@
   {
    "name": "catalog-api-j7qvp6tzv4-82czk",
    "namespace": "catalog",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "e1ac7779-4f49-5834-ac7b-b144f4997b80",
    "workload": "catalog-api"
   },
   {
    "name": "cart-service-wlbltgp8s4-ttdx4",
    "namespace": "checkout",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "b46a6a23-8098-5f7c-8738-71625c1f3fff",
    "workload": "cart-service"
   },
   {
    "name": "checkout-web-qddwkzcrdv-r52j8",
    "namespace": "checkout",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "1335035b-1708-53fb-9459-1fb334b856ad",
    "workload": "checkout-web"
   },
   {
    "name": "checkout-web-qddwkzcrdv-vvhv4",
    "namespace": "checkout",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "6efe429c-808c-5432-beab-54d192856a9d",
    "workload": "checkout-web"
   },
   {
    "name": "orders-db-0",
    "namespace": "data-services",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "50aa018a-bf02-5de5-a91c-5a33968e0d37",
    "workload": "orders-db"
   },
   {
-   "name": "collector-fsnxp",
+   "name": "collector-5vwg9",
    "namespace": "gmp-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "b2534556-2115-51f5-bfa7-e935b3cf4ecb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "749fdf68-217d-5dab-85bb-c09291f83060",
    "workload": "collector"
   },
   {
@@ -710,7 +710,7 @@
   {
    "name": "auth-service-6zjvvspg7f-hpslj",
    "namespace": "identity",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "ab8c1066-8006-5a65-97f2-a27afb38c5d9",
    "workload": "auth-service"
   },
@@ -724,15 +724,15 @@
   {
    "name": "event-exporter-gke-rfvvp7hzbf-9jtzs",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "40366ede-f3c7-50b2-a942-b23def4c7e98",
    "workload": "event-exporter-gke"
   },
   {
-   "name": "fluentbit-gke-hmjv7",
+   "name": "fluentbit-gke-dfblx",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "ece42cb7-ca6e-5abf-8913-ba8dba28fe89",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "c3645fc7-14e2-5d5a-bb53-9ae00f688fb6",
    "workload": "fluentbit-gke"
   },
   {
@@ -743,10 +743,10 @@
    "workload": "fluentbit-gke"
   },
   {
-   "name": "gke-metrics-agent-k8s7m",
+   "name": "gke-metrics-agent-5mztq",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "2ac56685-cfab-507f-875e-f19050319514",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "e86299ad-8c1f-5438-8b2d-a5f090bc723b",
    "workload": "gke-metrics-agent"
   },
   {
@@ -766,14 +766,14 @@
   {
    "name": "kube-dns-z5fvtv52nc-8mtmx",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "69ff20b1-b180-52ba-bbef-eb4bbdcd2b31",
    "workload": "kube-dns"
   },
   {
    "name": "kube-dns-z5fvtv52nc-nnldx",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "04344f1f-6ab4-5c09-b454-f81cb2bb3703",
    "workload": "kube-dns"
   },
@@ -799,10 +799,10 @@
    "workload": "metrics-server-v1.36.0"
   },
   {
-   "name": "node-local-dns-gdp2v",
+   "name": "node-local-dns-ktr7d",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "baadd3da-d2c8-5da8-83a5-ce4e989c1b85",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "b23a8497-29d7-50a0-9863-ed755d691181",
    "workload": "node-local-dns"
   },
   {
@@ -813,10 +813,10 @@
    "workload": "node-local-dns"
   },
   {
-   "name": "pdcsi-node-2z7q5",
+   "name": "pdcsi-node-fcxkz",
    "namespace": "kube-system",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "f2623dc4-1e8d-5a9a-a5e9-9dba22a48551",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "c8405291-9106-55d9-97f2-5dc2273124d3",
    "workload": "pdcsi-node"
   },
   {
@@ -829,7 +829,7 @@
   {
    "name": "model-server-dk69csf7wm-sgq84",
    "namespace": "ml-serving",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "813fedae-2e15-5e93-9262-6e2ebdcec191",
    "workload": "model-server"
   },
@@ -841,10 +841,10 @@
    "workload": "notifier"
   },
   {
-   "name": "metrics-agent-mbr2l",
+   "name": "metrics-agent-k49h7",
    "namespace": "observability-apps",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
-   "uid": "1b5ed015-92d3-5930-93ad-1057a8a94b16",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
+   "uid": "0cec6ccb-4d38-5eb4-8898-ae237029670a",
    "workload": "metrics-agent"
   },
   {
@@ -857,21 +857,21 @@
   {
    "name": "payments-api-4k987w44n8-9tq2c",
    "namespace": "payments",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "f8c4a0ba-da01-5ad2-940e-ea975cb6b954",
    "workload": "payments-api"
   },
   {
    "name": "payments-api-4k987w44n8-n9bf6",
    "namespace": "payments",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "d8d6eb3e-47f9-55b4-a44d-05a197917f9d",
    "workload": "payments-api"
   },
   {
    "name": "payments-worker-hkjxtmw9bg-2s7mj",
    "namespace": "payments",
-   "node": "gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb",
+   "node": "gke-gke-cluster-0077-default-pool-f6a8479a-2lhb",
    "uid": "701a172f-d7aa-5a0b-b6ad-449fdc53ec27",
    "workload": "payments-worker"
   },
@@ -1348,7 +1348,7 @@
      "cpu_request_m": 50,
      "mem_limit_mi": null,
      "mem_request_mi": 100,
-     "name": "metrics-server-v1.36.0"
+     "name": "metrics-server"
     }
    ],
    "kind": "Deployment",

@@ -1,0 +1,74 @@
+{
+  "contract": "resource-naming",
+  "provider": "gcp",
+  "consulted_at": "2026-12-16",
+  "note": "GCS and BigQuery rules were read from the official pages (consulted 2026-12-16). Compute Engine, GKE, Cloud SQL, Cloud Run and Cloud Functions pages did not render readable text in this session, so those rules are unverified and the names follow the strictest lowercase/hyphen shape documented for those types.",
+  "rules": {
+    "compute_instance": {
+      "status": "unverified",
+      "reason": "Compute Engine instance naming page did not render readable text in this session; strictest documented shape (1-63 lowercase letters, digits, hyphens; start with a letter, end with a letter or digit)",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "persistent_disk": {
+      "status": "unverified",
+      "reason": "Compute Engine disk naming page did not render readable text in this session; strictest documented shape (1-63 lowercase letters, digits, hyphens)",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "external_ip": {
+      "status": "unverified",
+      "reason": "Compute Engine address naming page did not render readable text in this session; strictest documented shape (1-63 lowercase letters, digits, hyphens)",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "cloud_sql": {
+      "status": "unverified",
+      "reason": "Cloud SQL instance naming page was not readable in this session; strictest documented shape (lowercase letters, digits, hyphens; start with a letter, end with a letter or digit; at most 98 characters)",
+      "pattern": "^[a-z][a-z0-9-]{0,96}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)",
+      "max_length": 98
+    },
+    "gcs_bucket": {
+      "status": "verified",
+      "source_url": "https://docs.cloud.google.com/storage/docs/buckets",
+      "consulted_at": "2026-12-16",
+      "rule": "Bucket names: only lowercase letters, numeric characters, dashes, underscores and dots; start and end with a number or letter; 3-63 characters; cannot begin with goog or contain google",
+      "pattern": "^(?!goog)(?![^.]*google)[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"
+    },
+    "bigquery": {
+      "status": "verified",
+      "source_url": "https://docs.cloud.google.com/bigquery/docs/datasets",
+      "consulted_at": "2026-12-16",
+      "rule": "Dataset name: up to 1,024 characters; letters (uppercase or lowercase), numbers and underscores",
+      "pattern": "^[A-Za-z0-9_]{1,1024}$",
+      "max_length": 1024
+    },
+    "egress": {
+      "status": "unverified",
+      "reason": "Egress is a billing-only construct, not a named cloud resource; the estate's type token is kept in the strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "gke_cluster": {
+      "status": "unverified",
+      "reason": "GKE cluster naming page did not render readable text in this session; strictest documented shape (at most 40 characters, lowercase letters, digits and hyphens, starting with a letter)",
+      "pattern": "^[a-z](?:[a-z0-9-]{0,38}[a-z0-9])?$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)",
+      "max_length": 40
+    },
+    "cloud_function": {
+      "status": "unverified",
+      "reason": "Cloud Functions naming page did not render readable text in this session; strictest lowercase/hyphen shape",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    },
+    "cloud_run_service": {
+      "status": "unverified",
+      "reason": "Cloud Run service naming page did not render readable text in this session; strictest documented shape (lowercase letters, digits and hyphens, at most 49 characters)",
+      "pattern": "^[a-z](?:[a-z0-9-]{0,47}[a-z0-9])?$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)",
+      "max_length": 49
+    }
+  }
+}

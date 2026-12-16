@@ -31,7 +31,7 @@ kept in the fixture as an auxiliary ``cluster_id``. All three are *aliases*: the
 so it is indistinguishable from a request answered through the name itself.
 
 **Only the native id tells homonyms apart.** A name is unique within a scope, not across
-the estate: the 309 clusters carry 160 distinct names. The native id is unique across
+the estate: the 309 clusters carry 103 distinct names. The native id is unique across
 the estate (309 ids for 309 clusters), so it is what selects one of two clusters that
 share a name in different accounts.
 
@@ -206,8 +206,8 @@ def estate_clusters_by_name() -> dict[str, dict[str, str]]:
     """The estate's clusters, indexed by the name the discovery returns.
 
     The name is the **published** identity, and the estate **reuses names across
-    scopes**: the 309 clusters carry 160 distinct names (measured on the canonical
-    estate of 2026-10-28), so a name is unique within a scope, not across the
+    scopes**: the 309 clusters carry 103 distinct names (measured on the regenerated
+    estate of 2026-12-16), so a name is unique within a scope, not across the
     estate. The index therefore keeps the first record of each name -- the catalog is
     sorted deterministically, so "first" is well defined -- and the payload publishes
     the name, which is the same for every cluster that shares it.

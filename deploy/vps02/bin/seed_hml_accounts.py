@@ -50,13 +50,13 @@ K8S_OPENCOST_URL = "https://opencost.synthetic-clouds.test"
 # cluster_id is the native id CloudPilot keys everything by; discovery (below) confirms it before it is used.
 AWS_WRITE_ROLE_ARN = f"arn:aws:iam::{AWS_ACCOUNT_ID}:role/cloudpilot-hml-write"
 K8S_CLUSTERS = {
-    "aws": {"name": "eks_cluster-0171", "cluster_id": f"arn:aws:eks:us-east-1:{AWS_ACCOUNT_ID}:cluster/eks_cluster-0171",
+    "aws": {"name": "eks-cluster-0171", "cluster_id": f"arn:aws:eks:us-east-1:{AWS_ACCOUNT_ID}:cluster/eks-cluster-0171",
             "metrics_source": "service_proxy", "karpenter_service_ref": "kube-system/karpenter"},
-    "azure": {"name": "aks_cluster-0043_FINAL_v2",
-              "cluster_id": f"/subscriptions/{AZURE_SUBSCRIPTION}/resourceGroups/sub-01/providers/Microsoft.ContainerService/managedClusters/aks_cluster-0043_FINAL_v2",
+    "azure": {"name": "aks-cluster-0043",
+              "cluster_id": f"/subscriptions/{AZURE_SUBSCRIPTION}/resourceGroups/sub-01/providers/Microsoft.ContainerService/managedClusters/aks-cluster-0043",
               "metrics_source": "disabled", "karpenter_service_ref": None},  # AKS NAP: no karpenter Service/Pod
-    "gcp": {"name": "gke_cluster-0077 (do not delete)",
-            "cluster_id": "projects/contoso-prod-01/locations/southamerica-east1/clusters/gke_cluster-0077 (do not delete)",
+    "gcp": {"name": "gke-cluster-0077",
+            "cluster_id": "projects/contoso-prod-01/locations/southamerica-east1/clusters/gke-cluster-0077",
             "metrics_source": "service_proxy", "karpenter_service_ref": "karpenter-system/karpenter"},
 }
 # Example budgets (one per cluster, cluster scope): the Governance tab needs rows to show.

@@ -468,9 +468,9 @@ def _bucket_name(estate: CanonicalEstate) -> tuple[str, int]:
 
     O destino e escolha do operador; usar um bucket que existe no proprio estado evita
     inventar um nome de bucket, e o prefixo/shard e a forma publicada. O gerador produz
-    nomes deliberadamente fora do padrao (FR-D3) e um nome com maiusculas/underscore nao e
-    um nome de bucket GCS valido, entao os que nao satisfazem a classe de caracteres
-    publicada sao PULADOS (e contados no manifesto, nunca corrigidos).
+    nomes validos para o tipo (FR-D3 retirada em 2026-12-16); a classe de caracteres
+    publicada continua como guarda, e um nome que nao a satisfaca e PULADO (e contado no
+    manifesto, nunca corrigido).
     """
     buckets = sorted(
         r.resource_name for r in estate.resources if r.identity.provider == _GCP and r.resource_type == "gcs_bucket"
@@ -623,7 +623,7 @@ class GcpAssetInventoryRenderer:
                 "cloud_storage_bucket": bucket,
                 "cloud_storage_bucket_source": (
                     "an estate gcs_bucket whose name satisfies the Cloud Storage bucket-name character "
-                    f"class; {skipped_buckets} off-standard name(s) skipped (FR-D3), never rewritten"
+                    f"class; {skipped_buckets} name(s) failing it skipped, never rewritten"
                 ),
                 "bigquery_table_created_by": "the ExportAssets service creates the table; no customer DDL",
                 "bigquery_per_asset_type_table": _bigquery_table_for_asset_type(self.table),
@@ -751,8 +751,7 @@ class GcpAssetInventoryRenderer:
                 "the CREATE TABLE of the asset table is NOT emitted here: the ExportAssets service creates "
                 "that table in the real cloud, and in the estate the DDL is the provisioning's own "
                 "(gcp_bigquery_topology's 02_tables.sql), which is a different actor from the customer",
-                "the estate's off-standard resource names (FR-D3) are projected verbatim and may not satisfy "
-                "the RFC1035 pattern the cloud documents for a resource name",
+                "the estate's resource names follow the provider's naming rule and are projected verbatim",
                 f"ancestors derived from estate.gcp_orgs for {len(instances)} instances across "
                 f"{len({r.parent_scope_id for r in instances})} projects; folder/org from the estate hierarchy",
                 f"resource.data is empty on every asset: {len(rows)} rows checked by the fidelity test",

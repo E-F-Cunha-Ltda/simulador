@@ -1132,7 +1132,10 @@ AWS_SERVICES = (
     ("rds_instance", "Amazon Relational Database Service", "Databases", "aws-rds-db-m5-lg", "Hours", Decimal("0.340000")),
     ("s3_bucket", "Amazon Simple Storage Service", "Storage", "aws-s3-standard", "GB-Month", Decimal("0.023000")),
     ("data_transfer", "Amazon Virtual Private Cloud", "Networking", "aws-dt-cross-az", "GB", Decimal("0.010000")),
-    ("eks_cluster", "Amazon Elastic Kubernetes Service", "Compute", "aws-eks-node-m5lg", "Hours", Decimal("0.192000")),
+    # EKS node (t3.medium, us-east-1) billed at the AWS Price List public on-demand price:
+    # USD 0.0416/Hrs (offer file AmazonEC2 us-east-1, SKU NN4EGUUQRWVYP98C, consulted
+    # 2026-12-16; specs/k8s-cluster/cluster-content.aws.contract.json pricing.eks_node).
+    ("eks_cluster", "Amazon Elastic Kubernetes Service", "Compute", "aws-eks-node-m5lg", "Hours", Decimal("0.041600")),
     ("cloudwatch_logs", "Amazon CloudWatch", "Management", "aws-cw-logs-ingest", "GB", Decimal("0.500000")),
     # ── Added to close the FR-21 reverse gaps (design sec. 23) ──────────────────
     # These five are resource types FinOps AWS inventory already collects
@@ -1343,6 +1346,11 @@ CAPACITY_RESERVATION_USED_SHARE = 0.8
 
 # Contracted price discount factor relative to list (<= 1.0; FR-A3, FR-E flows).
 CONTRACTED_DISCOUNT = Decimal("0.850000")
+
+# SKUs billed at their published on-demand list price: the AWS Price List public price of
+# the EKS node type (t3.medium, us-east-1 = 0.0416) is what the simulator publishes, so no
+# contracted discount is invented on top of it.
+PUBLIC_PRICE_SKUS = frozenset({"aws-eks-node-m5lg"})
 
 # Fixed BRL conversion rate for the BRL profile (seed-independent, informational).
 BRL_CONVERSION_RATE = Decimal("5.400000")

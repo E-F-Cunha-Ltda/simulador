@@ -1,10 +1,11 @@
-"""Realism injectors: untagged, off-standard names, duplicate lines, null line.
+"""Realism injectors: untagged, duplicate lines, null line.
 
-FR-D2 ~15% untagged; FR-D3 off-standard names; FR-D4 benign duplicate export
+FR-D2 ~15% untagged; FR-D4 benign duplicate export
 lines; FR-D5 one billing-only null-resource line (``resource_uuid=None``, empty
 FOCUS ``ResourceId``). Per F2 the null-resource line has NO backing consumption,
 inventory, finding, recommendation, metric, or IaC — it is a pure billing
-construct (tax/marketplace/fee).
+construct (tax/marketplace/fee). FR-D3 (off-standard names) was retired on
+2026-12-16: every published name must be accepted by the cloud for its type.
 
 All functions are deterministic given the passed RNG stream (NFR-1).
 """
@@ -24,24 +25,7 @@ from tools.synthetic_clouds.render.markers import source_fingerprint
 
 _UNTAGGED_FRACTION = 0.15
 _DUPLICATE_FRACTION = 0.02
-_OFF_STANDARD_FRACTION = 0.20
 _MIDDAY = time(12, 0, 0)
-
-# A few off-standard name templates (FR-D3): names that break the convention.
-_OFF_STANDARD_TEMPLATES = (
-    "{base}_FINAL_v2",
-    "TEMP-{base}",
-    "{base} (do not delete)",
-    "prod{base}COPY",
-)
-
-
-def off_standard_name(base_name: str, rng: random.Random) -> str:
-    """Return ``base_name`` or, for ~20% (seeded), an off-standard variant (FR-D3)."""
-    if rng.random() >= _OFF_STANDARD_FRACTION:
-        return base_name
-    template = rng.choice(_OFF_STANDARD_TEMPLATES)
-    return template.format(base=base_name)
 
 
 def apply_untagged(resources: list[Resource], rng: random.Random) -> list[Resource]:

@@ -42,12 +42,12 @@ $Clusters = [ordered]@{
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.5@sha256:2d717af134451db77ea053c3426bc82edc0e55415eb36e1260313c636ebe9a4d'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.5@sha256:3804f66442962cefbe11fcd5330d5e7a797bfb3dc8535c322d005637b404a85f'
         hosts = @('aks-nodepool1-64325254-vmss000000', 'default-b6cwd')
-        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-final-v2-16342b3f68.westeurope.azmk8s.io' }
+        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-3d216905be.westeurope.azmk8s.io' }
     gke = @{ cloud = 'gcp'; version = 'v1.36.4'; ip = '10.90.0.203'; ns = 'karpenter-system'; shim = $true
         apiserver = 'registry.k8s.io/kube-apiserver:v1.36.4@sha256:cfcdb01653308b975d589b528bfafe54011dfae925d85059177d95963a622748'
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.4@sha256:232878d552ad5395562c8a9091a6c963f897ffbcf08f39be8f57ba8776bb3821'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.4@sha256:7d84d58f091f16399673c87ccf579de50ac6ede39a2d6b82946c2dd5d7838ffc'
-        hosts = @('gke-gke-cluster-0077-do-not-delete-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
+        hosts = @('gke-gke-cluster-0077-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
         server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com' }
 }
 # Memory per container (MiB) = peak of the `docker stats` samples on the local harness + 30 %, rounded up: FEAT-005 idle peaks,

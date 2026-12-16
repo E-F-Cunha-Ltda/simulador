@@ -28,11 +28,11 @@ from tools.synthetic_clouds.generate import aws_extension as ext_series
 from tools.synthetic_clouds.generate import constants as const
 from tools.synthetic_clouds.generate.constants import S3RegionalAccessSpec
 from tools.synthetic_clouds.generate.consumption import daily_quantity
+from tools.synthetic_clouds.generate.naming import resource_name
 from tools.synthetic_clouds.generate.realism import (
     apply_untagged,
     duplicate_billing_lines,
     make_null_resource_line,
-    off_standard_name,
 )
 from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
 from tools.synthetic_clouds.model.audit import (
@@ -497,6 +497,13 @@ def _memory_utilization_band(rng: random.Random) -> tuple[float, float]:
 def _q(value: Decimal) -> Decimal:
     """Quantize to FOCUS 6-dp (banker's rounding)."""
     return value.quantize(const.SIX_DP)
+
+
+def _contracted_unit_price(sku_id: str, list_unit_price: Decimal) -> Decimal:
+    """Contracted price of a SKU: the published public price for PUBLIC_PRICE_SKUS."""
+    if sku_id in const.PUBLIC_PRICE_SKUS:
+        return _q(list_unit_price)
+    return _q(list_unit_price * const.CONTRACTED_DISCOUNT)
 
 
 def _month_end(day: date) -> date:
@@ -1954,7 +1961,6 @@ class EstateBuilder:
 
     def _build_resources(self, scopes: list[tuple[str, str, str]]) -> list[_ScopedResource]:
         per_scope = _resources_per_scope(self.profile)
-        name_rng = stream_rng(self.seed, "off-standard-names")
         scoped: list[_ScopedResource] = []
         for provider, scope_id, ba in scopes:
             services = const.PROVIDER_SERVICES[provider]
@@ -1962,7 +1968,7 @@ class EstateBuilder:
             for n in range(per_scope):
                 resource_type, service_name, service_category, sku_id, unit, list_price = services[n % len(services)]
                 region_id, region_name = regions[_region_index(provider, services, n, len(regions))]
-                res_name = off_standard_name(f"{resource_type}-{n:04d}", name_rng)
+                res_name = resource_name(resource_type, n)
                 ident = self._path(f"{provider}/{scope_id}/{resource_type}/{n:04d}", provider)
                 tags = tuple((k, f"{k}-{scope_id}") for k in const.STANDARD_TAG_KEYS)
                 scoped.append(
@@ -2066,7 +2072,7 @@ class EstateBuilder:
         for sku_id, sr in sorted(seen.items()):
             list_prices.append(ListPrice(sku_id, sr.unit, _q(sr.list_unit_price), self.currency))
             contracted.append(
-                ContractedPrice(sku_id, sr.unit, _q(sr.list_unit_price * const.CONTRACTED_DISCOUNT), self.currency, None)
+                ContractedPrice(sku_id, sr.unit, _contracted_unit_price(sku_id, sr.list_unit_price), self.currency, None)
             )
         return list_prices, contracted
 
@@ -2125,7 +2131,7 @@ class EstateBuilder:
         covered_quantity: dict[str, Decimal] = {}
         jitter_rng = stream_rng(self.seed, "consumption-jitter")
         for sr in scoped:
-            contracted_unit = _q(sr.list_unit_price * const.CONTRACTED_DISCOUNT)
+            contracted_unit = _contracted_unit_price(sr.sku_id, sr.list_unit_price)
             billable = sr.list_unit_price != 0
             commitment = self._covering_commitment(sr, commitments)
             for day_index, day in enumerate(days):
@@ -2852,7 +2858,7 @@ class EstateBuilder:
             duration = const.AWS_RESERVATION_DURATIONS[digest[0] % len(const.AWS_RESERVATION_DURATIONS)]
             offering_class = AWS_RESERVATION_OFFERING_CLASSES[digest[1] % len(AWS_RESERVATION_OFFERING_CLASSES)]
             first = members[0]
-            hourly = _q(first.list_unit_price * const.CONTRACTED_DISCOUNT)
+            hourly = _contracted_unit_price(sku_id, first.list_unit_price)
             count = len(members)
             identity = self._path(f"aws/reservation/{service}/{scope_id}/{region_id}/{sku_id}/{_member}", "aws")
             hours = Decimal(count * 24) * Decimal(len(self.clock.days()))
@@ -3117,7 +3123,7 @@ class EstateBuilder:
         lines: list[BillingLine] = []
         for sr in scoped:
             uuid = sr.resource.identity.uuid
-            contracted_unit = _q(sr.list_unit_price * const.CONTRACTED_DISCOUNT)
+            contracted_unit = _contracted_unit_price(sr.sku_id, sr.list_unit_price)
             for day_index, day in enumerate(days):
                 if sr.resource.resource_type == "sns_topic":
                     qty = sns_daily[uuid][day_index]

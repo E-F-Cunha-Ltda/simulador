@@ -23,9 +23,10 @@ with — the list and the document say the same thing, and a name the estate reu
 accounts names one cluster per account.
 
 **What does NOT follow the name.** The node group name and the IAM role name stay on the
-derived id, because neither an estate name nor anything derived from it is a name AWS
-accepts: ``eks_cluster-0021 (do not delete)`` is not an IAM role name and not a node
-group name. Deriving a "clean" name from it would be inventing one.
+derived id: they are AWS-assigned conventions of their own (``<id>-ng``,
+``<id>-cluster-role``), stable across accounts that reuse an estate name. Since
+2026-12-16 (FR-D3 retired) the estate name is itself a name AWS accepts; the derived
+names remain the contract already published.
 """
 
 from __future__ import annotations
@@ -274,9 +275,9 @@ def test_a_name_the_estate_reuses_across_accounts_names_one_cluster_per_account(
 def test_node_groups_and_addons(api_client) -> None:
     """The node group and the add-ons keep their own contract.
 
-    The node group's NAME stays on the derived id: an estate name is not a node
-    group name AWS would accept (``eks_cluster-0021 (do not delete)``), and
-    renaming it would mean inventing one.
+    The node group's NAME stays on the derived id (``<id>-ng``): it is the stable
+    convention already published, and two accounts that reuse an estate name keep
+    distinct derived names.
     """
     client, app = api_client
     resource = _cluster(app)

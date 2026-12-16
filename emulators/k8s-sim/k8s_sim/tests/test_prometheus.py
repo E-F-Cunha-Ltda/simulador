@@ -43,7 +43,7 @@ _MEMORY_BYTES = "4294967296"
 
 #: The cluster the estate's first record carries -- the name is what the contract
 #: publishes, and it is the label the answer carries.
-_CLUSTER_NAME = "TEMP-aks_cluster-0025"
+_CLUSTER_NAME = "aks-cluster-0025"
 
 
 @pytest.fixture(scope="module")

@@ -88,9 +88,9 @@ def _dns_label(value: str) -> str:
     """Normalize ``value`` into a DNS label.
 
     Lower-case, only ``[a-z0-9-]``, no leading or trailing hyphen, at most 63
-    characters. The estate's names are GENERATOR names, not hostnames --
-    ``aks_cluster-0043_FINAL_v2`` carries an underscore and upper-case characters --
-    and a host cannot carry them, so the name is normalized rather than rejected.
+    characters. Estate cluster names are cloud-valid since 2026-12-16 (FR-D3 retired),
+    so this is a guard for callers that hold older data: a name that is already a DNS
+    label (e.g. ``aks-cluster-0043``) passes through unchanged.
     """
     label = _NOT_DNS.sub("-", value.strip().lower()).strip("-")
     # The truncation can cut a hyphen in half, so the label is stripped again after it.

@@ -37,8 +37,8 @@ def identity_for(seed: int, logical_path: str) -> str:
 def stream_rng(seed: int, stream: str) -> random.Random:
     """Return a ``random.Random`` deterministically seeded for a named stream.
 
-    Each logical concern (seasonality jitter, untagged selection, off-standard
-    names, ...) gets its own named stream so adding a new realism feature cannot
+    Each logical concern (seasonality jitter, untagged selection, duplicate
+    lines, ...) gets its own named stream so adding a new realism feature cannot
     perturb an existing stream's sequence (idempotency across versions, NFR-2).
     The integer seed is derived via ``hashlib.sha256`` so it is reproducible
     across processes — ``hash()`` is never used.

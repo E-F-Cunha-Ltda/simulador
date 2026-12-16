@@ -1,0 +1,78 @@
+{
+  "contract": "resource-naming",
+  "provider": "azure",
+  "consulted_at": "2026-12-16",
+  "note": "Rules read from the Azure resource naming rules page (consulted 2026-12-16). Types whose section was not read are unverified and follow the strictest lowercase/hyphen shape.",
+  "rules": {
+    "virtual_machine": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.Compute virtualMachines: 1-64 (Linux); cannot use spaces, control characters or the listed specials (~ ! @ # $ % ^ & * ( ) = + _ [ ] { } \\ | ; : . ' \" , < > / ?); Linux cannot end with a period or hyphen. Strictest documented: letters, digits and hyphens, start/end alphanumeric",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$",
+      "max_length": 64
+    },
+    "managed_disk": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.Compute disks: 1-80, alphanumerics, underscores and hyphens",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+      "max_length": 80
+    },
+    "public_ip": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.Network publicIPAddresses: 1-80, alphanumerics, underscores, periods and hyphens; start with alphanumeric; end with alphanumeric or underscore",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,79})$",
+      "max_length": 80
+    },
+    "sql_database": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.Sql servers/databases: 1-128; cannot use < > * % & : \\ / ? or control characters; cannot end with a period or space",
+      "pattern": "^[^<>*%&:\\\\/?\\x00-\\x1f]{1,128}$",
+      "max_length": 128
+    },
+    "storage_account": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.Storage storageAccounts: 3-24, lowercase letters and numbers only",
+      "pattern": "^[a-z0-9]{3,24}$",
+      "max_length": 24
+    },
+    "log_analytics": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.OperationalInsights workspaces: 4-63, alphanumerics and hyphens; start and end with alphanumeric",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{2,61}[A-Za-z0-9])?$",
+      "max_length": 63
+    },
+    "openai": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.CognitiveServices accounts: 2-64, alphanumerics and hyphens; start and end with alphanumeric",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$",
+      "max_length": 64
+    },
+    "aks_cluster": {
+      "status": "verified",
+      "source_url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules",
+      "consulted_at": "2026-12-16",
+      "rule": "Microsoft.ContainerService managedClusters: 1-63, alphanumerics, underscores and hyphens; start and end with alphanumeric",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,61}[A-Za-z0-9]$",
+      "max_length": 63
+    },
+    "app_service": {
+      "status": "unverified",
+      "reason": "Microsoft.Web sites section was not present in the fetched naming-rules page; strictest lowercase/hyphen shape (App Service names are alphanumeric and hyphens, 2-60)",
+      "pattern": "^[a-z][a-z0-9-]{0,61}[a-z0-9]$",
+      "strictest_format": "lowercase letters, digits and hyphens (start with a letter, end with a letter or digit)"
+    }
+  }
+}

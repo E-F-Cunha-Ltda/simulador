@@ -478,7 +478,7 @@ class GcpContainerClustersRenderer:
                 "requests": len(requests),
             },
             "value_domains": {
-                "name": "Resource.resource_name, published verbatim (the estate's names may be off-standard)",
+                "name": "Resource.resource_name, published verbatim (cloud-valid name for the type)",
                 "selfLink": (
                     "the canonical resource NAME (projects/<project>/locations/<region>/clusters/"
                     "<name>), built from Resource.parent_scope_id, Resource.region_id and "

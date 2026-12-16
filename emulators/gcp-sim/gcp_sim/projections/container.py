@@ -20,7 +20,7 @@ on ``Cluster``; the estate answers for five of them:
   cluster's trust, base64-encoded.
 
 **The path is what identifies a cluster; the name alone does not.** The estate reuses
-a name across projects, so ``gke_cluster-0017`` names three clusters of three
+a name across projects, so ``gke-cluster-0017`` names three clusters of three
 projects; the path carries the project and the location, which is what makes it the
 unique key the CloudPilot needs (C-IDENT).
 

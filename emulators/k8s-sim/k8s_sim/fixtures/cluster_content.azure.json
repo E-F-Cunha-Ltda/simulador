@@ -3,8 +3,8 @@
  "cloud": "azure",
  "cluster": {
   "cloud": "azure",
-  "cluster_id": "/subscriptions/61a34ffc-2128-56dd-b7ac-46c52a64fb77/resourceGroups/sub-01/providers/Microsoft.ContainerService/managedClusters/aks_cluster-0043_FINAL_v2",
-  "name": "aks_cluster-0043_FINAL_v2",
+  "cluster_id": "/subscriptions/61a34ffc-2128-56dd-b7ac-46c52a64fb77/resourceGroups/sub-01/providers/Microsoft.ContainerService/managedClusters/aks-cluster-0043",
+  "name": "aks-cluster-0043",
   "region": "westeurope",
   "resource_uuid": "ed21e185-8ff1-5241-b41f-a4df21d60631"
  },

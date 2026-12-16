@@ -56,9 +56,9 @@ own name, so a caller that stored either resolves: an alias is accepted, never p
 already follow. The alias resolves inside the account too, because a name does.
 
 **What does NOT follow the name.** The node group name and the IAM role name stay on the
-derived id: neither an IAM role name nor a node group name can carry the estate's names
-(``eks_cluster-0021 (do not delete)`` is neither), and normalizing one into something AWS
-would accept would be inventing a name. Everything else derived from the cluster — the
+derived id: they are AWS-assigned conventions of their own (the node group name carries the
+``-ng`` suffix, the role name the ``KarpenterNodeRole-``/``eksClusterRole`` shape), and
+deriving them from the cluster name would make two clusters in different accounts collide. Everything else derived from the cluster — the
 endpoint, the OIDC issuer, the tags — hangs off the resource's own identity and is
 untouched.
 """

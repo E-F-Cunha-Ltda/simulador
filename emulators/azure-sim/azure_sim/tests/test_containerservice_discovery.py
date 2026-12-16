@@ -389,31 +389,24 @@ def test_the_fqdn_has_the_published_shape(deploy_client) -> None:
         assert digest and set(digest) <= _HEX, f"the hash is not hex in {fqdn!r}"
 
 
-def test_a_name_that_is_not_a_dns_label_is_normalized(deploy_client) -> None:
-    """``aks_cluster-0187 (do not delete)`` is published as a DNS-valid host.
+def test_every_cluster_name_is_already_a_dns_label(deploy_client) -> None:
+    """Cluster names are cloud-valid DNS labels (FR-D3 retired, 2026-12-16).
 
-    The estate's cluster names are generator names, not DNS labels: they carry
-    underscores, upper-case characters, spaces and parentheses. The published host is
-    the normalized reading of that name, so the field stays a hostname a client can be
-    handed -- and the name's CONTENT survives the normalization, so the host still
-    names the cluster.
+    The published host carries the cluster name as the prefix of its first label:
+    the deployed estate needs no normalization, and every run of letters and digits
+    of the name survives in the host that names the cluster.
     """
     client, app = deploy_client
     rows = _resources_list(client, _guid(app)).json()["value"]
     by_name = {row["name"]: row["properties"]["fqdn"] for row in rows}
 
-    awkward = [name for name in by_name if "_" in name or name != name.lower()]
-    assert awkward, "the deployed estate carries a name that needs normalizing"
-
-    for name in awkward:
-        fqdn = by_name[name]
+    assert by_name, "the deployed estate carries clusters"
+    for name, fqdn in by_name.items():
+        assert name == name.lower() and "_" not in name and " " not in name and "(" not in name
         _assert_dns_hostname(fqdn)
-        assert "_" not in fqdn
-        assert "(" not in fqdn and " " not in fqdn
-        # Every run of letters and digits of the name survives the normalization: the
-        # host still NAMES the cluster, it is not a hash of nothing.
         cluster_label = fqdn.split(".")[0]
-        for run in re.findall(r"[a-z0-9]+", name.lower()):
+        assert cluster_label.startswith(f"{name}-"), f"{fqdn!r} does not start with {name!r}"
+        for run in re.findall(r"[a-z0-9]+", name):
             assert run in cluster_label, f"{run!r} of {name!r} is missing from {fqdn!r}"
 
 

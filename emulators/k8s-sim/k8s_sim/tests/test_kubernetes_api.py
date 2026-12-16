@@ -349,7 +349,7 @@ def test_the_allocation_contract_still_answers_without_a_token(client: Any) -> N
             "window": _WINDOW,
             "aggregate": "namespace",
             "step": "1d",
-            "filter": 'cluster:"TEMP-aks_cluster-0025"',
+            "filter": 'cluster:"aks-cluster-0025"',
         },
     )
 
@@ -361,7 +361,7 @@ def test_the_cluster_info_route_still_answers_without_a_token(client: Any) -> No
     """The OpenCost plane does not ask for a token -- it never did."""
     response = client.get(
         "/clusterInfo",
-        params={"filter": 'cluster:"TEMP-aks_cluster-0025"'},
+        params={"filter": 'cluster:"aks-cluster-0025"'},
     )
 
     assert response.status_code == 200

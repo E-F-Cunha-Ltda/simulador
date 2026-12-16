@@ -100,9 +100,10 @@ def _matches(product: catalog.Product, kind: str, field: str, value: str) -> boo
 def _seeded_products(estate: CanonicalEstate) -> list[catalog.Product]:
     """EC2 products for the instance types of the seeded cluster that the estate catalog does not price.
 
-    The price is the one the bundle carries (``unit_price_usd_per_node_hour``, the estate's contracted price of
-    the node SKU the cluster bills), so the Price List and the cost lines agree. Attributes are the documented
-    ones the catalog already emits, plus ``capacitystatus=Used``: the CUR data dictionary defines the column
+    The price is the one the bundle carries (``unit_price_usd_per_node_hour``, which for the EKS cluster is the
+    AWS Price List public on-demand price recorded in the cluster-content contract: t3.medium Linux Shared
+    us-east-1, USD 0.0416/Hrs, ``capacitystatus=Used``). Attributes are the documented ones the catalog already
+    emits, plus ``capacitystatus=Used``: the CUR data dictionary defines the column
     (``product/capacitystatus``, "Describes the status of your capacity reservations", sample values
     ``UnusedCapacityReservation``/``AllocatedCapacityReservation``/``Used``, service Amazon EC2) and the seeded
     cluster has no Capacity Reservation, so its capacity is the ``Used`` one. That is the literal filter CloudPilot
