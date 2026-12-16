@@ -6,6 +6,8 @@
 #   stage 2           after kube-controller-manager started: wait for the StatefulSet revisions, seed again (settles
 #                     the StatefulSet), point the EKS/GKE karpenter add-on pod at the pod address (the shim listens
 #                     there) and tick the usage at the current instant.
+# HML never seeds the kwok-lab pool (--no-lab): the lab NodePool/KWOKNodeClass and the kwok:// nodes are local
+# harness only (the governed-write contract tests). --prune removes the objects a previous seed left behind.
 # The clock is read here (date -u) and passed to the seeder; the generator never reads it.
 # AKS has no karpenter Service/Pod (managed NAP): its pod-ip step does not exist.
 set -eu
@@ -40,10 +42,10 @@ for pair in eks:aws aks:azure gke:gcp; do
   wait_ready "$c"
   if [ "$STAGE" = "1" ]; then
     seed "$c" "$cloud" --harness
-    seed "$c" "$cloud" --karpenter
+    seed "$c" "$cloud" --karpenter --no-lab --prune
   else
     seed "$c" "$cloud" --wait-statefulsets 150
-    seed "$c" "$cloud" --karpenter
+    seed "$c" "$cloud" --karpenter --no-lab --prune
     case "$c" in
       eks) seed "$c" "$cloud" --karpenter-pod-ip "${K8S_POD_IP_EKS:?}" ;;
       gke) seed "$c" "$cloud" --karpenter-pod-ip "${K8S_POD_IP_GKE:?}" ;;

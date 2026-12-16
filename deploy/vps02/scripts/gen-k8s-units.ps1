@@ -126,7 +126,9 @@ foreach ($c in $Clusters.Keys) {
         @('User=root', "Volume=$kubeconfig", "Volume=$pki") -Requires @("k8s-$c-kwok.service") -Entrypoint '/metrics-server' `
         -Exec '--kubelet-preferred-address-types=Hostname --kubelet-use-node-status-port --kubelet-insecure-tls --metric-resolution=15s --bind-address=127.0.0.1 --secure-port=4443 --kubeconfig=/root/.kube/config --authentication-kubeconfig=/root/.kube/config --authorization-kubeconfig=/root/.kube/config --tls-cert-file=/etc/kubernetes/pki/admin.crt --tls-private-key-file=/etc/kubernetes/pki/admin.key'
 
-    # Karpenter KWOK runs for every cloud (the kwok-lab pool); only EKS/GKE have the karpenter Service/Pod the shim answers for.
+    # Karpenter KWOK runs for every cloud; only EKS/GKE have the karpenter Service/Pod the shim answers for. HML never
+    # seeds the kwok-lab pool (bin/k8s-seed.sh --no-lab), so the shim does not scrape the lab controller: no
+    # nodepool="kwok-lab" series can reach CloudPilot. The local harness (deploy/k8s-kwok) still sets KARPENTER_SCRAPE_URL.
     # Its metrics move to 8082 (probes 8083): 8080 belongs to the shim, the port the apiserver proxy dials on the pod address.
     New-PodContainer $c 'karpenter' "Karpenter KWOK v1.15.1 for the kwok $c cluster (outside the cluster, kubeconfig)" 'ghcr.io/efcunha/simulador-karpenter-kwok:__SIM_TAG__' `
         @("Volume=$state/kubeconfig-karpenter:/etc/karpenter/kubeconfig:ro", 'Volume=sim-k8s-state.volume:/k8s:ro',
@@ -137,7 +139,7 @@ foreach ($c in $Clusters.Keys) {
     if ($k.shim) {
         $probe = 'HealthCmd=python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(''http://127.0.0.1:8080/healthz'', timeout=3).status==200 else 1)"'
         New-PodContainer $c 'shim' "Karpenter metrics shim ($($k.cloud)) of the kwok $c cluster: the apiserver Service proxy dials this pod address" 'ghcr.io/efcunha/simulador-k8s-sim:__SIM_TAG__' `
-            @("Environment=K8S_SIM_KARPENTER_CLOUD=$($k.cloud)", 'Environment=KARPENTER_SCRAPE_URL=http://127.0.0.1:8082/metrics') `
+            @("Environment=K8S_SIM_KARPENTER_CLOUD=$($k.cloud)") `
             -Health @($probe, 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=20s') `
             -Exec 'python -m uvicorn k8s_sim.app:create_app --factory --host 0.0.0.0 --port 8080'
     }

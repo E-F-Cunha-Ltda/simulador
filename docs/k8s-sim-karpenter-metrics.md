@@ -9,7 +9,7 @@ simulados (EKS, AKS e GKE), o que é real e o que é sintético.
 | Objeto | Origem | Quem escreve |
 |---|---|---|
 | `EC2NodeClass` / `AKSNodeClass` / `GCENodeClass` `default`, `NodePool` `default`, `NodeClaim` do nó do Karpenter | bundle do cluster (FEAT-001), com `status` pelo subrecurso | semeador (`k8s_seed/karpenter.py`), field manager `sim-seed` |
-| `NodePool` `kwok-lab` + `KWOKNodeClass` `default` | laboratório (desligável com `K8S_SEED_KARPENTER_LAB=0`) | semeador cria; o Karpenter KWOK real opera |
+| `NodePool` `kwok-lab` + `KWOKNodeClass` `default` | laboratório **local** (harness; desligável com `K8S_SEED_KARPENTER_LAB=0` ou `--no-lab`) | semeador cria; o Karpenter KWOK real opera. A HML não semeia (`deploy/vps02/bin/k8s-seed.sh --no-lab --prune`, SIM-K8S-F1) |
 
 O Karpenter KWOK só administra `KWOKNodeClass` (`GetSupportedNodeClasses`; `nodeclaimutils.ListManaged`). Os objetos
 fiéis (NodeClass da nuvem) ficam fora da gestão dele: medido por 10 minutos em cada cluster, `resourceVersion` e `uid`
@@ -67,4 +67,6 @@ famílias existe (ausentes no provedor real). No AKS não há rota.
 ### Série real do laboratório
 
 Com `KARPENTER_SCRAPE_URL` apontando para o Karpenter KWOK do cluster, o shim acrescenta as amostras do pool `kwok-lab`
-(`nodepool="kwok-lab"`) e soma os nós dele em `cluster_state_node_count`.
+(`nodepool="kwok-lab"`) e soma os nós dele em `cluster_state_node_count`. Isso é **só do harness local**
+(`deploy/k8s-kwok/cluster.ps1`): as units da HML não definem `KARPENTER_SCRAPE_URL` e a HML não semeia o lab
+(`--no-lab --prune`), então nenhuma série `nodepool="kwok-lab"` chega ao CloudPilot.

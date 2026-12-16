@@ -12,9 +12,9 @@ kube-scheduler, KWOK, metrics-server) e o conteúdo gerado do estate, para que o
 
 | Cloud | Cluster semeado (estate seed 123, `as_of` 2026-02-10) | Versão do apiserver | Porta local |
 |---|---|---|---|
-| EKS | `eks_cluster-0171` (conta 911368690069, us-east-1) | v1.37.1 | 127.0.0.1:16443 |
-| AKS | `aks_cluster-0043_FINAL_v2` (sub-01, westeurope) | v1.36.5 | 127.0.0.1:16444 |
-| GKE | `gke_cluster-0077 (do not delete)` (contoso-prod-01, southamerica-east1) | v1.36.4 | 127.0.0.1:16445 |
+| EKS | `eks-cluster-0171` (conta 911368690069, us-east-1) | v1.37.1 | 127.0.0.1:16443 |
+| AKS | `aks-cluster-0043` (sub-01, westeurope) | v1.36.5 | 127.0.0.1:16444 |
+| GKE | `gke-cluster-0077` (contoso-prod-01, southamerica-east1) | v1.36.4 | 127.0.0.1:16445 |
 
 - Versões: `registry.k8s.io` publica `v1.37.1`, `v1.36.5` e `v1.36.4`, o mesmo patch dos clusters reais capturados em
   2026-12-03. O sufixo de fornecedor (`-eks-91f89a9`, `-gke.2377000`) **não pode** vir de um binário upstream: o
@@ -45,7 +45,7 @@ k8s-sim                       : OpenCost/Prometheus/Kubecost do cluster semeado 
   Na vps-02 o token é o do usuário `cloudpilot` (grupo `cloudpilot-hml`), com o ClusterRole `cloudpilot-hml`
   (leitura `*/*`; patch/update só em deployments, statefulsets, `/scale`, cronjobs e grupos Karpenter; sem
   create/delete). Localmente o harness usa `sim-seed` em `system:masters`. Roteia pelo `Host`: os três hostnames reais
-  (`ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com`, `aks-cluster-0043-final-v2-16342b3f68.westeurope.azmk8s.io`,
+  (`ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com`, `aks-cluster-0043-3d216905be.westeurope.azmk8s.io`,
   `7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com`) têm alias **só** no `sim-k8s-front`. `kubectl`
   com `--server https://127.0.0.1` não alcança a nuvem certa (o nginx roteia por `Host`): use o hostname real ou
   `curl --resolve`.
@@ -76,11 +76,15 @@ k8s-sim                       : OpenCost/Prometheus/Kubecost do cluster semeado 
   GCENodeClass) ficaram inalterados, nenhum foi apagado (o `ListManaged` só trata `KWOKNodeClass`). O plano B **não foi
   necessário**. O NodePool extra `kwok-lab` (`KWOKNodeClass`, on-demand, limite 4 cpu, `WhenEmptyOrUnderutilized` em 30 s)
   prova o ciclo vivo: 2 pods de 1 cpu criaram 2 NodeClaims `Ready` em ~5 s; com 0 réplicas, consolidaram em 75 s e
-  `karpenter_nodeclaims_disrupted_total{reason="empty"}` = 2.
+  `karpenter_nodeclaims_disrupted_total{reason="empty"}` = 2. **Desde a SIM-K8S-F1 o `kwok-lab` é só do harness local:**
+  a HML semeia com `--no-lab --prune` (`deploy/vps02/bin/k8s-seed.sh`) e os objetos do lab (NodePool, KWOKNodeClass,
+  NodeClaims/nós `kwok://`) não existem nos apiserveres da vps-02; os testes de escrita governada continuam usando o lab.
 - **Frota e custo.** Nós = `max(2, ceil(horas faturadas/dia ÷ 24))`; as horas por dia dos clusters escolhidos são 14–33,
-  então a frota é 2 nós (nó 0 do pool gerenciado, nó 1 NodeClaim `default`). O preço unitário é o do SKU contratado
-  no estate (0,1632 USD/h AWS/Azure, 0,1139 GCP), não o preço real do tipo capturado (t3.medium, Standard_D2s_v4,
-  e2-standard-2). Fee do control plane: 0 (o estate não tem linha própria).
+  então a frota é 2 nós (nó 0 do pool gerenciado, nó 1 NodeClaim `default`). Fee do control plane: 0 (o estate não
+  tem linha própria). Preço unitário: **AWS = o Price List público on-demand** do `t3.medium` Linux us-east-1
+  `0,0416 USD/h` (SKU `NN4EGUUQRWVYP98C`, `capacitystatus=Used`; fonte e data em
+  `specs/k8s-cluster/cluster-content.aws.contract.json`, SIM-K8S-F1). Azure e GCP seguem o SKU contratado do estate
+  (0,1632 USD/h Azure, 0,1139 GCP), não o preço real do tipo capturado.
 - **Tick.** `cluster.ps1 -Action tick [-At <iso>]` (e `sim-k8s-tick.timer` por hora na vps-02) reaplica `usage_at(now)` e
   redata os eventos semeados (`event_stamp = at - (as_of - created_at)`, field manager `sim-tick`). O relógio é lido pela
   CLI, nunca pelo gerador. O CronJob `nightly-aggregate` do cluster cria **um Job por dia** (0 2 * * * UTC, `successfulJobsHistoryLimit=3`):
@@ -124,7 +128,8 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
 
 ## 5. Limites que não se fecham (decididos, asseridos por teste)
 
-1. Os nós `kwok-lab` têm `providerID` `kwok://…` e capacidade aproximada (KWOK não emula o instance type de verdade).
+1. Os nós `kwok-lab` (só no harness local; a HML não semeia o lab) têm `providerID` `kwok://…` e capacidade
+   aproximada (KWOK não emula o instance type de verdade).
 2. `price_estimate`, `interruption_received`, `interruption_deleted` do EKS são séries **sintéticas** com o sufixo
    `(synthetic: simulador)` no HELP e `simulador_synthetic_series{family}=1`; o GKE não as tem.
 3. AKS NAP é um controller **não observável**: sem Service/Pod `karpenter`; o produto lê só CRDs e `nodeProvisioningProfile`.
@@ -140,7 +145,7 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
 9. O front serve **um** apiserver por nuvem: outros clusters da mesma família de hostname mostrariam o cluster semeado
    (o CloudPilot de HML só tem o semeado configurado).
 10. Os nós que o Karpenter cria (`kwok-lab`) não têm entrada `AddHost` no pod da vps-02, então o uso `metrics.k8s.io`
-    deles fica ausente na HML (igual ao local).
+    deles fica ausente (igual ao local); a HML não semeia o lab (SIM-K8S-F1), então esses nós não existem lá.
 11. Capturado, não documentado: rótulos `observed` do contrato (`official_url_missing_reason`); não emitidos por falta
     de fonte: `topology.k8s.aws/zone-id`, `karpenter.azure.com/sku-*`, `kubernetes.azure.com/scalesetpriority`,
     nome de nó do NAP.
@@ -156,7 +161,7 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     caminho ExternalName→localhost das métricas) e a memória dos one-shots passarem na primeira implantação (README de `deploy/vps02`).
     *(Resolvido em 2026-12-04/05: as chaves funcionaram e os one-shots foram medidos. Ver `deploy/vps02/README.md`.)*
 16. **Custo do AKS fora da janela de wall-clock** (medido em 2026-12-05 na vps-02). O `azure.py::get_cluster_costs` do produto
-    consulta o Cost Management no escopo do *node resource group* (`…/resourceGroups/MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`).
+    consulta o Cost Management no escopo do *node resource group* (`…/resourceGroups/MC_sub-01_aks-cluster-0043_westeurope`).
     O `azure-sim` casa esse escopo com `seeded_for_node_resource_group` e responde as linhas de
     `bundle.content.cost_days` — que vão de **2026-01-01 a 2026-02-10** (o `as_of` do bundle, seed 123). O produto pede a janela do
     relógio (2026-12-01..05), então `POST …/CostManagement/query` responde **200 com 0 linhas**, `get_cluster_costs` cai em
