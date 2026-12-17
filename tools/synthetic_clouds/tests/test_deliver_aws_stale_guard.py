@@ -128,6 +128,25 @@ def test_the_published_cluster_name_has_no_problem(tmp_path: Path) -> None:
     assert core.aws_artifact_problems(_render_root(tmp_path, PUBLISHED)) == []
 
 
+def test_an_unreadable_artifact_does_not_stop_the_judgement(tmp_path: Path) -> None:
+    """A file the guard cannot read is skipped, not fatal.
+
+    The guard refuses a NAME, not a file it cannot parse: a surface directory
+    may hold a file that is not a readable parquet (the delivery of a surface
+    uploads bytes, it does not validate them). Such a file carries no cluster
+    name to judge, so the guard moves on -- and the stale name in the OTHER
+    artifact of the same day is still refused.
+    """
+    root = _render_root(tmp_path, PUBLISHED)
+    lixo = root / "cur2_aws" / "cur2-full" / "cur2" / "data" / "BILLING_PERIOD=2026-12" / "run" / "lixo.parquet"
+    lixo.write_bytes(b"cur")
+    stale = _render_root(tmp_path, "eks_cluster-0171")
+    problemas = core.aws_artifact_problems(stale)
+    assert problemas, "the stale name of the other artifact must still be refused"
+    assert "eks_cluster-0171" in problemas[0]
+    assert lixo.exists()
+
+
 def test_a_stale_artifact_is_not_published(s3: str, tmp_path: Path) -> None:
     """Nothing reaches the S3 store: the day is refused, not published half-way."""
     daily = tmp_path

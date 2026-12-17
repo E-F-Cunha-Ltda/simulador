@@ -385,10 +385,19 @@ _AWS_BILLING_DIRS: tuple[tuple[str, str], ...] = (
 
 
 def _parquet_column(path: Path, column: str) -> list[str]:
-    """One column of a parquet file, as strings (empty for a null)."""
+    """One column of a parquet file, as strings (empty for a null).
+
+    A file that is not a readable parquet, or that has no such column, yields
+    nothing: the artifact carries no cluster name the guard could judge. The
+    guard refuses a NAME, not a file it cannot read -- the delivery of the day
+    is what decides whether the file itself is acceptable.
+    """
     import pyarrow.parquet as pq
 
-    table = pq.read_table(path, columns=[column])
+    try:
+        table = pq.read_table(path, columns=[column])
+    except (OSError, ValueError, KeyError):
+        return []
     return ["" if value is None else str(value) for value in table.column(column).to_pylist()]
 
 
@@ -402,11 +411,14 @@ def _aws_cluster_names(path: Path, kind: str) -> Iterator[str]:
     tag = cluster_names.EKS_CLUSTER_NAME_TAG
     if kind == "legacy":
         column = f"resourceTags/{tag}"
-        with gzip.open(path, "rt", encoding="utf-8", newline="") as handle:
-            for row in csv.DictReader(handle):
-                value = row.get(column)
-                if value:
-                    yield value
+        try:
+            with gzip.open(path, "rt", encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    value = row.get(column)
+                    if value:
+                        yield value
+        except (OSError, UnicodeDecodeError, csv.Error):
+            return
         return
     if kind == "focus":
         for raw in _parquet_column(path, "Tags"):
