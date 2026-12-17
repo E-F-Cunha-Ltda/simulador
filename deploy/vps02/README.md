@@ -154,18 +154,19 @@ Report: `.agents/tasks/k8s-kwok-coverage/deploy-vps02-report.md`; runbook and ro
    the CUR ingestion failed with *"S3 discovery failed: Read timeout"* and the AWS cluster discovery returned **504** (the endpoint
    enforces a 30 s ceiling). Raised to `1600m`/`1360M`; peak headroom is now +50 %.
 
-**Backfilling daily history (`bin/backfill.sh`, measured 2026-12-06).** The daily run generates one day; a day from
-the past is generated with `schedule tick --date <D>`, which renders the whole artifact set (386 MB, ~3.5 min on this
-VPS). `bin/backfill.sh <from> <to> [state-suffix]` loops that day by day: generate → `deliver --day` → delete the day
-directory → append it to `_state/delivered.txt`. Three things matter:
+**Backfilling daily history (`bin/backfill-days.sh`; first measured 2026-12-06 with its predecessor `backfill.sh`).**
+The daily run generates one day; a day from the past is generated with `schedule tick --date <D>`, which renders the
+whole artifact set (386 MB, ~3.5 min on this VPS). `bin/backfill-days.sh <from> <to>` loops that day by day, oldest
+first: generate → `deliver --day` → record it in `_state/delivered.txt` only on success. What matters (the script header
+is the reference):
 
-* **Delivery is retried three times.** The emulators restart under you (the `sim-bq` restarted during another deploy
-  and the day 2026-09-13 died with *Name or service not known*), and a failed delivery used to abort the loop.
-* **Each parallel worker needs its own `--state`.** `tick` writes a JSON state; four workers sharing one file corrupt
-  it. The script takes a third argument that becomes `_state/backfill-<suffix>.json`.
-* **The `tick` prune does not reach another worker's day.** It keeps ~60 days before the target day and deletes the
-  rest of `out/daily`; workers whose dates are inside that window are safe, and days already delivered are meant to be
-  pruned.
+* **A failed delivery is not retried inside the run.** The day stays out of the ledger and the next run picks it up
+  (the emulators can restart under you: on 2026-12-06 the `sim-bq` restarted and the day 2026-09-13 died with *Name or
+  service not known*). A delivery refused by the stale-artifact guard triggers one regeneration of the day.
+* **Run it in series.** `SUBDIR=<name>` gives a run its own scratch root and scheduler state for a disjoint month range,
+  but two backfills on the same `sim-out` volume fought over the day directory (chown/removal) and `sim-backfill-f2c`
+  died with 127/EXEC (SIM-K8S-F2, 2026-12-17).
+* `REGENERATE=1` regenerates days with the current code; `REDELIVER=1` delivers ledgered days again (see the header).
 
 Run it in a detached container with the same env and volumes as `sim-generate` (`--network cloudpilot-hml`,
 `-v sim-out:...`, `-v ~/.config/cloudpilot-hml/bin:/opt/hml-bin:ro`, the `DELIVERY_*` variables). **Pause

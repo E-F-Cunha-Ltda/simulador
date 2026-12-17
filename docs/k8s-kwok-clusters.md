@@ -210,11 +210,12 @@ eram profundas:
 **Três peças destravam sete meses, e cada uma é de um dono diferente:**
 
 1. **Gerador (esta entrega):** `schedule tick --date <D>` gera um dia passado (medido: 386 MB e ~3,5 min por dia na
-   VPS). `bin/backfill.sh` gera → entrega → apaga o dia, marcando o ledger (`_state/delivered.txt`), com 3 tentativas
-   de entrega porque os emuladores podem reiniciar no meio (o `sim-bq` reiniciou em 2026-12-06 e o dia 2026-09-13
-   falhou com *Name or service not known*). Os dias podem ser gerados **em paralelo em fatias disjuntas** — cada
-   worker precisa de `--state` próprio (`backfill-wN.json`), senão quatro escritores corrompem o mesmo JSON — e o
-   *prune* do `tick` (retenção ~60 dias) não alcança o diretório de outro worker.
+   VPS). Hoje o script é `bin/backfill-days.sh <de> <até>` (substituiu o `bin/backfill.sh` medido em 2026-12-06):
+   gera → entrega → marca o ledger (`_state/delivered.txt`) só quando a entrega dá certo. A entrega **não** é
+   repetida dentro da execução: o dia fica fora do ledger e a próxima execução o refaz (o `sim-bq` reiniciou em
+   2026-12-06 e o dia 2026-09-13 falhou com *Name or service not known*). Rode **em série**: dois backfills no mesmo
+   volume `sim-out` disputaram o diretório do dia e o `sim-backfill-f2c` morreu com 127/EXEC (SIM-K8S-F2,
+   2026-12-17); `SUBDIR` isola estado e diretório de uma fatia disjunta, mas não remove essa disputa.
 2. **Bundle (esta entrega):** `k8s_content --sim-start --window-days` faz o bundle carregar um `cost_days` por dia
    da janela pedida (medido: 213 dias em 10 s, 106 KB) em vez dos 41 do perfil. Sem isso, o AKS responde sete meses
    **enrolando** o perfil de 45 dias — repetição, não histórico.

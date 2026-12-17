@@ -849,7 +849,7 @@ em HTTP puro. Os testes dele rodam a partir de `emulators/k8s-sim`, que tem `pyp
 ### Série diária longa: 90 dias (piloto) e 213 dias (medido 2026-12-06)
 
 A tela precisa de série longa; o produto tinha 31 dias no GKE, 2 no AKS e 1 no EKS. Três peças destravam sete meses, uma
-de cada dono: **gerador** (`schedule tick --date <D>` + `bin/backfill.sh`, com *um `--state` por worker paralelo*),
+de cada dono: **gerador** (`schedule tick --date <D>` + `bin/backfill-days.sh`, sempre em série — ver `deploy/vps02/README.md`),
 **bundle** (`k8s_content --sim-start/--window-days`, 213 `cost_days` em 10 s) e **produto** (`K8S_MAX_BACKFILL_DAYS`,
 setting no lugar da constante de 30 dias).
 

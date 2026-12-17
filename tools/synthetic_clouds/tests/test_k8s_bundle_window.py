@@ -43,15 +43,16 @@ def test_the_pin_keeps_the_bundle_on_the_cluster_the_workspace_knows() -> None:
 
     Measured on vps-02 on 2026-12-06: widening the window to 213 days made the bundle describe aks_cluster-0016
     while CloudPilot asked about aks_cluster-0043_FINAL_v2, and every Cost Management query answered zero rows.
+    The cluster is published as aks-cluster-0043 since SIM-K8S-F1 removed the off-standard names.
     """
     pinned = build_bundle(
         "azure",
         "2026-12-06T12:00:00Z",
         sim_start=date(2026, 5, 8),
         window_days=213,
-        cluster_pin="aks_cluster-0043_FINAL_v2",
+        cluster_pin="aks-cluster-0043",
     )
-    assert pinned["content"]["identity"]["name"] == "aks_cluster-0043_FINAL_v2"
+    assert pinned["content"]["identity"]["name"] == "aks-cluster-0043"
     assert len(pinned["content"]["cost_days"]) == 213
 
     free = build_bundle("azure", "2026-12-06T12:00:00Z", sim_start=date(2026, 5, 8), window_days=213)
