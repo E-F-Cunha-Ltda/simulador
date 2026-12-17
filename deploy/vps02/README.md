@@ -220,6 +220,13 @@ Limits: EKS 1400 MiB, AKS 1240 MiB, GKE 1400 MiB = **4040 MiB <= 4 GiB** (measur
 bundle's real peak is **not measured**. **Podman rootless 6.1.4 was never run with these units**: `Pod=`/`IP=`/`AddHost=` in `.pod` and `Entrypoint=` are
 assumptions to check at the first start (the deploy aborts if `MemAvailable` < 6 GiB).
 
+**Recalibrated on vps-02 (caps phases of 2026-12-09..13; generator updated 2026-12-17).** The host was raised to
+apiserver 640, etcd/karpenter 160, kcm/scheduler/kwok/metrics-server 128 and shim 192 MiB, each with its own swap
+allowance (`--memory-swap`, `MemorySwapMax`), `MemoryMax` equal to the limit, `MemoryHigh` at 80 % and `oom-score-adj`
+700 (one-shots 400). Limits: EKS 1664, AKS 1472, GKE 1664 MiB = **4800 MiB**, the budget the test now holds. Measured on
+2026-12-17: vps-02 has 48 181 MiB of RAM and `MemAvailable` 25 688 MB with the whole HML stack running, so the 4 GiB
+ceiling written above (sized for the 13-14 GiB of the previous machine) no longer applies.
+
 **Measured on vps-02 in regime (2026-12-05 17:40Z, `podman stats --no-stream`):** apiservers 331-357 MB each, etcd 83-90,
 Karpenter 93-98, shims 64/80, kcm 53-67, kwok 63-65, metrics-server 49-64, scheduler 28-60 — **≈2,4 GB** for the Kubernetes part,
 inside the 4040 MiB budget. `MemAvailable` was **9 886 MiB** (24 038 total, 0 swap) after the two fixes, and no unit was killed by
