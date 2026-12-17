@@ -356,6 +356,7 @@ documentacao de deploy. Os que se leem primeiro:
 
 | Documento | Para que |
 |---|---|
+| [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | **Por onde começar.** O checklist de 15 minutos: validar os contratos, subir os emuladores, provar uma superfície de ponta a ponta, e o estado medido com o comando de cada número. |
 | [`docs/README.md`](docs/README.md) | **O indice do acervo.** Comece por aqui para saber qual documento responde o que. |
 | [`AGENTS.md`](AGENTS.md) | Contrato operacional para agentes: como rodar, o que nunca editar a mao, o que fazer quando a evidencia nao existe. |
 | [`docs/ESTADO.md`](docs/ESTADO.md) | Estado do simulador: o que esta pronto, o que esta bloqueado e por que, o que mudou em cada onda, e a **secao consolidada de pendencias**. |

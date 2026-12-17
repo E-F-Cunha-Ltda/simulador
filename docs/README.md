@@ -12,12 +12,19 @@ não é índice: é uma lista de favoritos.
 
 | Grupo | Quantos | O que são |
 |---|---|---|
+| **Comece aqui** | 1 | O caminho de entrada para quem chega agora. |
 | **Estado e decisões** | 4 | Onde o projeto está, o que ficou pendente e por quê. |
 | **Contratos** | 5 | O formato de cada superfície, o que o consumidor lê e a integração. |
 | **Referência técnica** | 2 | A rede e o contrato do OpenCost. |
 | **Operação** | 2 | A geração diária e a automação com o CloudPilot. |
 | **Evidências** | 14 | Um mapa de impacto por onda, com o que foi medido. |
 | **Gêmeas em inglês** | 8 | Tradução de parte do acervo. |
+
+## 0. Comece aqui
+
+| Documento | Para que |
+|---|---|
+| [`GETTING_STARTED.md`](GETTING_STARTED.md) | **O checklist de 15 minutos:** clonar, preparar o `.venv`, validar os contratos, subir os emuladores, provar uma superfície de ponta a ponta e saber onde continuar lendo. Traz o estado medido (com o comando de cada número) e o troubleshooting rápido. **Não tem gêmea em inglês** — ausência declarada, não esquecida. |
 
 ## 1. Estado e decisões
 
