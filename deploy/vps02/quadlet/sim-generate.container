@@ -22,10 +22,12 @@ Environment=TZ=America/Sao_Paulo
 Exec=sh /opt/hml-bin/generate-day.sh
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=4g
+PodmanArgs=--memory=4096m --memory-swap=4608m --oom-score-adj=400
 
 [Service]
 Type=oneshot
-OOMScoreAdjust=500
-MemoryHigh=3400M
+OOMScoreAdjust=400
+MemoryHigh=3277M
 TimeoutStartSec=7200
+MemoryMax=4096M
+MemorySwapMax=512M

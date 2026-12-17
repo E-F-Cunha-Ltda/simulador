@@ -14,12 +14,14 @@ Volume=%h/.config/cloudpilot-hml/k8s/aks/pki:/etc/kubernetes/pki:ro
 Volume=%h/.config/cloudpilot-hml/k8s/kwok.yaml:/root/.kwok/kwok.yaml:ro
 DropCapability=ALL
 NoNewPrivileges=true
-PodmanArgs=--oom-score-adj=500 --memory=96m
+PodmanArgs=--memory=128m --memory-swap=128m --oom-score-adj=700
 [Service]
-OOMScoreAdjust=500
-MemoryHigh=81M
+OOMScoreAdjust=700
+MemoryHigh=102M
 Restart=always
 RestartSec=10
 TimeoutStartSec=300
+MemoryMax=128M
+MemorySwapMax=0M
 [Install]
 WantedBy=default.target
