@@ -9,6 +9,7 @@ the dedicated network, no secret literal, third-party images pinned by digest, a
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -170,3 +171,36 @@ def test_hml_env_selects_valid_environment_and_loopback_origin() -> None:
     assert "\nENVIRONMENT=staging\n" in init_env  # config.py: Literal development|staging|production|test
     assert "ALLOWED_ORIGINS=[\"http://localhost:3020\"" in init_env
     assert "ADMIN_BOOTSTRAP_SECRET=" in init_env
+
+
+def _git_index_mode(path: Path) -> str | None:
+    repo = VPS02.parents[1]
+    proc = subprocess.run(
+        ["git", "ls-files", "-s", "--", path.relative_to(repo).as_posix()],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return proc.stdout.split()[0]
+
+
+def test_scripts_run_by_a_systemd_execstart_are_tracked_as_executable() -> None:
+    # systemd ExecStart= runs the file itself, so the x bit has to survive the deploy: the tar based
+    # Send-Tree copies the mode recorded in the git index and a script without it dies with 203/EXEC.
+    # The BigQuery watchdog was silent for 11 days because of exactly that.
+    for service in sorted(VPS02.rglob("*.service")):
+        for line in _lines(service):
+            if not line.startswith("ExecStart="):
+                continue
+            target = line.split("=", 1)[1].strip()
+            script = VPS02 / "bin" / Path(target).name
+            if not script.exists():
+                continue
+            mode = _git_index_mode(script)
+            assert mode == "100755", (
+                f"{service.name}: ExecStart={target} runs {script.name} directly, so the git index "
+                f"must carry the x bit (found {mode})"
+            )
