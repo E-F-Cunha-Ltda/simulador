@@ -14,6 +14,10 @@
 # DELIVERY_TARGETS=aws it rewrites only the S3 month-to-date objects. Needed when two runs delivered days of
 # the same month out of order: the CUR/FOCUS objects of a month are month-to-date and the last writer wins.
 # In a SUBDIR run each day directory is removed after its delivery succeeds (scratch only, never the stores).
+# REGENERATE=1 regenerates every day with the current code, even when its directory already exists: an
+# artifact rendered by an older build wins over the code otherwise (the day is never regenerated, and the
+# delivery refuses such an artifact). A delivery refused by the stale-artifact guard also triggers one
+# regeneration of the day before the run gives up on it.
 # Aborts before a day when MemAvailable is below FLOOR_KB (default 6 GiB).
 set -u
 FROM=${1:?from date}
@@ -46,16 +50,26 @@ while [ "$day" \< "$TO" ] || [ "$day" = "$TO" ]; do
     echo "[backfill] $day already delivered"
   else
     t0=$(date +%s)
-    if [ ! -d "$OUT/$day" ]; then
+    if [ ! -d "$OUT/$day" ] || [ "${REGENERATE:-0}" = 1 ]; then
+      [ "${REGENERATE:-0}" = 1 ] && rm -rf "${OUT:?}/$day"
       python -m tools.synthetic_clouds.schedule tick $TICK_ARGS --date "$day" --force || { echo "[backfill] FAIL generate $day"; rc=1; break; }
     fi
     t1=$(date +%s)
-    if python -m tools.synthetic_clouds.deliver --day "$day" --out "$OUT"; then
-      [ "$delivered" = 1 ] || echo "$day" >>"$LEDGER"
-      [ -n "${SUBDIR:-}" ] && rm -rf "${OUT:?}/$day"
-    else
-      echo "[backfill] FAIL deliver $day"; rc=1; break
+    if ! python -m tools.synthetic_clouds.deliver --day "$day" --out "$OUT"; then
+      # The artifact on disk may predate the current renderer: the delivery refuses a
+      # stale GCP export (deliver/core.py). A failure can also be the transport (the
+      # emulator stops answering). Either way, regenerate the day with the current code
+      # and deliver it once more before giving up on the day.
+      echo "[backfill] $day delivery failed (stale artifact or transport error): regenerating the day with the current code and delivering it once more"
+      rm -rf "${OUT:?}/$day"
+      python -m tools.synthetic_clouds.schedule tick $TICK_ARGS --date "$day" --force || { echo "[backfill] FAIL regenerate $day"; rc=1; break; }
+      t1=$(date +%s)
+      if ! python -m tools.synthetic_clouds.deliver --day "$day" --out "$OUT"; then
+        echo "[backfill] FAIL deliver $day"; rc=1; break
+      fi
     fi
+    [ "$delivered" = 1 ] || echo "$day" >>"$LEDGER"
+    [ -n "${SUBDIR:-}" ] && rm -rf "${OUT:?}/$day"
     t2=$(date +%s)
     echo "[backfill] $day gen=$((t1-t0))s deliver=$((t2-t1))s memavail_kb=${avail} $(df -k "$OUT" | awk 'NR==2 {print "out_free_kb=" $4}')"
   fi

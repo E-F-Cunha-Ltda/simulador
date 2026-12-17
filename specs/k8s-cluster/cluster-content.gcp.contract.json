@@ -1048,7 +1048,7 @@
     "no spot offering (the estate has no spot price): Karpenter offerings are on-demand only",
     "instance types limited to those with captured allocatable (aws t3.medium, azure Standard_D2s_v4 2 vCPU/8 GiB, gcp e2-standard-2)",
     "control plane fee is 0: the estate bills no separate control plane line",
-    "billed node SKU price is the estate's generic node SKU, not the real instance price of the captured type"
+    "billed node price is the official on-demand price of the captured instance type (e2-standard-2, southamerica-east1); the catalog sku label (gcp-gke-node-e2-std4) is the simulator's own and does not name the machine type"
   ],
   "not_emitted": {
     "cloud.google.com/gke-provisioning": {
@@ -1078,6 +1078,46 @@
     "topology.k8s.aws/zone-id": {
       "reason": "varies per account (real-clusters-report 3.1); no mapping source",
       "status": "unverified"
+    }
+  },
+  "pricing": {
+    "gke_control_plane": {
+      "billed": false,
+      "consulted_at": "2026-12-17",
+      "note": "flat cluster management fee charged per cluster per hour, for every GKE cluster (zonal, regional, Autopilot); the estate bills no separate control plane line",
+      "price_usd_per_cluster_hour": "0.10",
+      "source_url": "https://cloud.google.com/kubernetes-engine/pricing",
+      "status": "verified"
+    },
+    "gke_node": {
+      "billed_price_usd_per_hour": "0.106370",
+      "catalog_effective_at": "2026-12-16",
+      "catalog_skus": {
+        "core": "0442-C445-D66A",
+        "ram": "C3E6-8086-831A"
+      },
+      "catalog_source_url": "https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus",
+      "consulted_at": "2026-12-17",
+      "currency": "USD",
+      "instance_type": "e2-standard-2",
+      "price_components": [
+        {
+          "catalog_sku": "0442-C445-D66A",
+          "description": "E2 Instance Core running in Sao Paulo",
+          "price_usd_per_hour": "0.0346242",
+          "quantity": "2 vCPU"
+        },
+        {
+          "catalog_sku": "C3E6-8086-831A",
+          "description": "E2 Instance Ram running in Sao Paulo",
+          "price_usd_per_hour": "0.00464025",
+          "quantity": "8 GiB"
+        }
+      ],
+      "price_usd_per_hour": "0.1063704",
+      "region": "southamerica-east1",
+      "source_url": "https://cloud.google.com/products/compute/pricing/general-purpose",
+      "unit": "1 hour"
     }
   },
   "read_date": "2026-12-04",

@@ -12,6 +12,7 @@ NetworkAlias=oauth2.googleapis.com
 NetworkAlias=cloudresourcemanager.googleapis.com
 NetworkAlias=compute.googleapis.com
 NetworkAlias=config.googleapis.com
+NetworkAlias=cloudasset.googleapis.com
 NetworkAlias=container.googleapis.com
 NetworkAlias=securitycenter.googleapis.com
 NetworkAlias=opencost.synthetic-clouds.test

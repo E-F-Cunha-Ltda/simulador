@@ -1030,6 +1030,7 @@
   },
   "pricing": {
     "eks_node": {
+      "billed_price_usd_per_hour": "0.041600",
       "capacitystatus": "Used",
       "consulted_at": "2026-12-16",
       "effective_date": "2026-12-01",

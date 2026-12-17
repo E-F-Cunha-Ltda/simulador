@@ -19,7 +19,10 @@ param(
     # AWS account reads (sim-generate.service uses the same endpoint). s3mock is NOT read by the
     # product; delivering there would produce days that the ingestion never sees.
     [string]$AwsEndpoint = 'http://aws-sim:8086',
-    [switch]$Redeliver
+    [switch]$Redeliver,
+    # Regenerates every day with the current code, even when its directory already exists: an artifact
+    # rendered by an older build wins over the code otherwise (SIM-K8S-F2: ten days of the HML window).
+    [switch]$Regenerate
 )
 . "$PSScriptRoot\_common.ps1"
 $log = if ($Unit -eq 'sim-backfill') { '/home/deploy/backfill.log' } else { "/home/deploy/$Unit.log" }
@@ -30,7 +33,7 @@ switch ($Action) {
         Send-Tree -LocalDir (Join-Path $script:Vps02Dir 'bin') -RemoteDest "$script:RemoteBase/bin"
         $run = "podman run --rm --name $Unit --network cloudpilot-hml --memory=4g --oom-score-adj=500 --cap-drop=ALL --security-opt no-new-privileges " +
             "-v sim-out:/app/tools/synthetic_clouds/out/daily:U -v $script:RemoteBase/bin:/opt/hml-bin:ro --env-file $script:RemoteBase/env/sim.env " +
-            "-e SUBDIR=$SubDir -e DELIVERY_TARGETS=$Targets -e REDELIVER=$(if ($Redeliver) { 1 } else { 0 }) -e DELIVERY_AWS_ENDPOINT=$AwsEndpoint -e DELIVERY_AWS_BUCKET=synthetic-focus12-daily-full -e DELIVERY_GCP_ENDPOINT=http://bigquery-emulator:9050 " +
+            "-e SUBDIR=$SubDir -e DELIVERY_TARGETS=$Targets -e REDELIVER=$(if ($Redeliver) { 1 } else { 0 }) -e REGENERATE=$(if ($Regenerate) { 1 } else { 0 }) -e DELIVERY_AWS_ENDPOINT=$AwsEndpoint -e DELIVERY_AWS_BUCKET=synthetic-focus12-daily-full -e DELIVERY_GCP_ENDPOINT=http://bigquery-emulator:9050 " +
             "-e DELIVERY_GCP_PROJECT=synthetic -e DELIVERY_AZURE_ENDPOINT=http://azure-sim:8080 -e DELIVERY_AZURITE_ENDPOINT=http://azurite:10000 " +
             "-e AZURE_SIM_URL=http://azure-sim:8080 -e TZ=America/Sao_Paulo --entrypoint sh $script:Registry/simulador-generator:$Tag /opt/hml-bin/backfill-days.sh $From $To"
         Invoke-Vps02 "systemd-run --user --unit=$Unit --collect -p StandardOutput=append:$log -p StandardError=append:$log $run"
