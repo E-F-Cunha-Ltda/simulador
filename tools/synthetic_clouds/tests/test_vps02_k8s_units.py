@@ -24,7 +24,7 @@ CLOUDS = ("eks", "aks", "gke")
 COMPONENTS = ("etcd", "apiserver", "kcm", "scheduler", "kwok", "metrics-server", "karpenter")
 #: Decision D3 of the plan: the controllers kube-controller-manager runs. No HPA, nodelifecycle, podgc, garbage-collector.
 D3_CONTROLLERS = "deployment,replicaset,statefulset,daemonset,job,cronjob,endpointslice,endpoint,namespace,serviceaccount,disruption"
-K8S_BUDGET_MIB = 4096  # the Kubernetes part of the vps-02 budget (README, "Memory sizing")
+K8S_BUDGET_MIB = 4800  # the Kubernetes part of the vps-02 budget (README, "Memory sizing": 4800 MiB since the 2026-12 recalibration)
 
 
 def _lines(path: Path) -> list[str]:
