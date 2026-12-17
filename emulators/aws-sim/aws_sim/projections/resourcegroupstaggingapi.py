@@ -45,7 +45,7 @@ def tag_pairs(
     return [{"Key": key, "Value": value} for key, value in (*resource.tags, *extra)]
 
 
-def _cloudformation_management_tags(
+def cloudformation_management_tags(
     estate: CanonicalEstate,
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """``resource uuid -> (logical-id, stack-id, stack-name)`` for CFN-managed resources.
@@ -77,7 +77,7 @@ def resources(estate: CanonicalEstate) -> tuple[dict[str, Any], ...]:
     object) is left out: the mapping is keyed by ARN, so there is no honest way to
     include it.
     """
-    management_tags = _cloudformation_management_tags(estate)
+    management_tags = cloudformation_management_tags(estate)
     rows: list[dict[str, Any]] = []
     for resource in scope.resources(estate):
         arn = arns.resource_arn(resource)

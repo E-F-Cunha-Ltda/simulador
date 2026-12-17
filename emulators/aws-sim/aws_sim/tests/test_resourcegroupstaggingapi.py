@@ -33,7 +33,7 @@ def _parse(client, operation: str, body: dict | None = None):
 
 def _expected_tags(app) -> dict[str, list[list[tuple[str, str]]]]:
     rows: dict[str, list[list[tuple[str, str]]]] = {}
-    management = rgta._cloudformation_management_tags(app.state.estate)
+    management = rgta.cloudformation_management_tags(app.state.estate)
     for resource in scope.resources(app.state.estate):
         arn = arns.resource_arn(resource)
         if arn is not None:
@@ -97,7 +97,7 @@ def test_cfn_managed_resources_carry_the_three_cloudformation_tags(api_client) -
     """The account-inventory classifier reads the provider's own management marker."""
     client, app = api_client
     rows = _parse(client, "GetResources")["ResourceTagMappingList"]
-    management = rgta._cloudformation_management_tags(app.state.estate)
+    management = rgta.cloudformation_management_tags(app.state.estate)
     assert management, "the estate has CloudFormation-managed resources"
     by_arn = {row["ResourceARN"]: row["Tags"] for row in rows}
     for resource in scope.resources(app.state.estate):

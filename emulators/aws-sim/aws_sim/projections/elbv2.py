@@ -134,6 +134,11 @@ def tag_descriptions(
     about a balancer this account does not own, and an empty tag set would claim it
     exists and is untagged.
     """
+    # A balancer CloudFormation created carries the three aws:cloudformation:* tags in every API that returns its
+    # tags, so DescribeTags answers the same set the Resource Groups Tagging API does (one source for both).
+    from aws_sim.projections.resourcegroupstaggingapi import cloudformation_management_tags, tag_pairs
+
+    management = cloudformation_management_tags(estate)
     wanted = None if resource_arns is None else {value.strip() for value in resource_arns if value.strip()}
     descriptions: list[dict[str, Any]] = []
     for resource in sorted(_load_balancer_resources(estate), key=lambda r: r.resource_name):
@@ -143,7 +148,7 @@ def tag_descriptions(
         descriptions.append(
             {
                 "ResourceArn": arn,
-                "Tags": [{"Key": key, "Value": value} for key, value in resource.tags],
+                "Tags": tag_pairs(resource, management.get(resource.identity.uuid, ())),
             },
         )
     return tuple(descriptions)
