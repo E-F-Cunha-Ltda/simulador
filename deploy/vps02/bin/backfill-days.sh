@@ -57,9 +57,10 @@ while [ "$day" \< "$TO" ] || [ "$day" = "$TO" ]; do
     t1=$(date +%s)
     if ! python -m tools.synthetic_clouds.deliver --day "$day" --out "$OUT"; then
       # The artifact on disk may predate the current renderer: the delivery refuses a
-      # stale GCP export (deliver/core.py). Regenerate the day with the current code and
-      # deliver it once more before giving up on the day.
-      echo "[backfill] $day delivery refused: regenerating the day with the current code"
+      # stale GCP export (deliver/core.py). A failure can also be the transport (the
+      # emulator stops answering). Either way, regenerate the day with the current code
+      # and deliver it once more before giving up on the day.
+      echo "[backfill] $day delivery failed (stale artifact or transport error): regenerating the day with the current code and delivering it once more"
       rm -rf "${OUT:?}/$day"
       python -m tools.synthetic_clouds.schedule tick $TICK_ARGS --date "$day" --force || { echo "[backfill] FAIL regenerate $day"; rc=1; break; }
       t1=$(date +%s)
