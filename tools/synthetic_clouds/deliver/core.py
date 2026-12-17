@@ -30,6 +30,8 @@ package. Every call is a plain HTTP request against the emulator endpoint.
 
 from __future__ import annotations
 
+import csv
+import gzip
 import json
 import re
 import urllib.error
@@ -41,6 +43,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from tools.synthetic_clouds.deliver import cluster_names
 from tools.synthetic_clouds.deliver import surfaces as _tabela
 
 #: Canonical first day of the simulated estate (the generator's epoch).
@@ -227,7 +230,9 @@ def deliver_aws(
     export_name: str,
 ) -> int:
     """Upload the day's FOCUS 1.2 export to the S3 store; return objects written."""
-    focus_root = _run_render_dir(daily_root, day) / "aws_focus" / "focus12-full"
+    render_root = _run_render_dir(daily_root, day)
+    _refuse_stale_aws(render_root)
+    focus_root = render_root / "aws_focus" / "focus12-full"
     source = _source_export_dir(focus_root)
     written = 0
     for path in sorted(source.rglob("*"), key=lambda item: item.as_posix()):
@@ -370,6 +375,108 @@ def deliver_gcp(
     return written
 
 
+#: The AWS billing surfaces of a day: the directory each renderer writes into
+#: the render tree, and which reader of the cluster name that surface carries.
+_AWS_BILLING_DIRS: tuple[tuple[str, str], ...] = (
+    ("cur_legacy_aws", "legacy"),
+    ("aws_focus", "focus"),
+    ("cur2_aws", "cur2"),
+)
+
+
+def _parquet_column(path: Path, column: str) -> list[str]:
+    """One column of a parquet file, as strings (empty for a null).
+
+    A file that is not a readable parquet, or that has no such column, yields
+    nothing: the artifact carries no cluster name the guard could judge. The
+    guard refuses a NAME, not a file it cannot read -- the delivery of the day
+    is what decides whether the file itself is acceptable.
+    """
+    import pyarrow.parquet as pq
+
+    try:
+        table = pq.read_table(path, columns=[column])
+    except (OSError, ValueError, KeyError):
+        return []
+    return ["" if value is None else str(value) for value in table.column(column).to_pylist()]
+
+
+def _aws_cluster_names(path: Path, kind: str) -> Iterator[str]:
+    """Every ``aws:eks:cluster-name`` value the AWS billing artifact carries.
+
+    The three AWS billing surfaces carry the tag in three shapes: a column of the
+    legacy CUR (``resourceTags/aws:eks:cluster-name``), the FOCUS ``Tags`` list of
+    pairs, and the CUR 2.0 ``resource_tags`` / ``tags`` maps.
+    """
+    tag = cluster_names.EKS_CLUSTER_NAME_TAG
+    if kind == "legacy":
+        column = f"resourceTags/{tag}"
+        try:
+            with gzip.open(path, "rt", encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    value = row.get(column)
+                    if value:
+                        yield value
+        except (OSError, UnicodeDecodeError, csv.Error):
+            return
+        return
+    if kind == "focus":
+        for raw in _parquet_column(path, "Tags"):
+            for key, value in cluster_names.tag_pairs(raw):
+                if key == tag:
+                    yield value
+        return
+    for column in ("resource_tags", "tags"):
+        for raw in _parquet_column(path, column):
+            try:
+                decoded = json.loads(raw or "{}")
+            except ValueError:
+                continue
+            if not isinstance(decoded, dict):
+                continue
+            for key, value in decoded.items():
+                if key in (tag, f"resourceTags/{tag}"):
+                    yield value
+
+
+def aws_artifact_problems(render_root: Path) -> list[str]:
+    """Why the AWS billing artifacts of a day must not be delivered (empty: deliverable).
+
+    SIM-K8S-F3: the artifact on disk wins over the code (the day directory already
+    existed, so the day was never regenerated), so the delivery CHECKS the artifact it
+    is about to publish. A cluster name the estate does not publish -- the legacy
+    underscore form, a decorated off-standard name, or the name of a cluster that does
+    not exist -- would deliver a cost the CloudPilot cannot attribute to a cluster, so
+    the day is regenerated instead of published.
+    """
+    problems: list[str] = []
+    for directory, kind in _AWS_BILLING_DIRS:
+        base = render_root / directory
+        if not base.is_dir():
+            continue
+        paths = sorted(base.rglob("*.csv.gz")) if kind == "legacy" else sorted(base.rglob("*.parquet"))
+        for path in paths:
+            for value in _aws_cluster_names(path, kind):
+                if not cluster_names.is_published_cluster_name(cluster_names.EKS_CLUSTER_TYPE, value):
+                    relative = path.relative_to(render_root).as_posix()
+                    problems.append(
+                        f"{relative}: {cluster_names.EKS_CLUSTER_NAME_TAG} {value!r} "
+                        "is not a published EKS cluster name"
+                    )
+    return problems
+
+
+def _refuse_stale_aws(render_root: Path) -> None:
+    """Refuse to publish a day whose AWS billing artifact a stale renderer produced."""
+    problems = aws_artifact_problems(render_root)
+    if problems:
+        detail = "; ".join(problems[:5])
+        raise ValueError(
+            f"refusing to deliver a stale AWS artifact ({detail}); "
+            "regenerate the day with the current renderer"
+        )
+
+
 def deliver_azure(day: date, *, endpoint: str) -> int:
     """Extend the azure-sim estate window through ``day`` (never below today).
 
@@ -495,6 +602,7 @@ def deliver_aws_surfaces(
     from tools.synthetic_clouds.deliver import surfaces_delivery
 
     raiz = _run_render_dir(daily_root, day)
+    _refuse_stale_aws(raiz)
     escritos = 0
     for entrada in tabela.AWS_SURFACES:
         if entrada.surface == "aws/bcm-data-exports-focus12":

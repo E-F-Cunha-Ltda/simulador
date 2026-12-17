@@ -838,6 +838,10 @@
       "aws_proprietary": true
     }
   ],
+  "notes": [
+    "SYNTHETIC VALUE -- the negotiated price of this estate. ContractedCost, ContractedUnitPrice and PricingCurrencyContractedUnitPrice carry the simulator's negotiated price: the published list price with the simulator's discount factor (CONTRACTED_DISCOUNT = 0.85, tools/synthetic_clouds/generate/constants.py) applied to every SKU except the three whose price a cloud publishes (PUBLIC_PRICE_SKUS: the EKS, AKS and GKE node types). No cloud publishes a negotiated price for this account, so the value is simulator-chosen and is DECLARED here as synthetic. The discount exists only in the billing (estate.contracted_prices). The surfaces a cloud publishes at list price -- the AWS Price List (model/price_catalog.py), the Azure Retail Prices (azure_sim/projections/prices.py) and the list_price of the GCP pricing export -- serve the LIST price (estate.list_prices), never the discounted one. The Azure Cost Management Price Sheet is the one surface that keeps the negotiated price, because that is what Azure publishes there.",
+    "The columns themselves are the provider's: the column page cited by each entry documents the type, the nullability and the meaning. What is synthetic here is the VALUE of the negotiated price, not the column."
+  ],
   "counts": {
     "documented_columns": 60,
     "focus_spec_columns": 57,

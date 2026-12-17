@@ -68,7 +68,9 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) "hml-stage-$SimTag"
 function New-Stage {
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Force "$stage\containers\systemd", "$stage\systemd-user", "$stage\cloudpilot-hml\bin", "$stage\cloudpilot-hml\nginx", "$stage\cloudpilot-hml\k8s", "$stage\cloudpilot-hml\postgres-init" | Out-Null
-    Get-ChildItem (Join-Path $script:Vps02Dir 'quadlet') -File | ForEach-Object {
+    $quadletFiles = Get-ChildItem (Join-Path $script:Vps02Dir 'quadlet') -File
+    Assert-SimulatorUnitsOnly -Names @($quadletFiles | ForEach-Object { $_.Name })
+    $quadletFiles | ForEach-Object {
         $text = [IO.File]::ReadAllText($_.FullName).Replace('cloudpilot-backend:__CP_TAG__', "cloudpilot-backend:$BackendTag").Replace('simulador-generator:__SIM_TAG__', "simulador-generator:$GeneratorTag").Replace('__SIM_TAG__', $SimTag).Replace('__CP_TAG__', $CpTag)
         if ($text -match '__[A-Z_]+__') { throw "unresolved placeholder in $($_.Name): $($Matches[0])" }
         [IO.File]::WriteAllText((Join-Path "$stage\containers\systemd" $_.Name), $text.Replace("`r`n", "`n"))
@@ -247,8 +249,13 @@ function Invoke-SyncProd {
     if (Test-Path $cpStage) { Remove-Item $cpStage -Recurse -Force }
     New-Item -ItemType Directory $cpStage | Out-Null
     try {
+        # The hml-* units are the CloudPilot's: they live in the CloudPilot repo, and the Simulador
+        # keeps no copy of them (SIM-K8S-F3). The tag is rewritten here, as before.
+        $cpQuadlet = Join-Path $CloudPilotRepo 'infra\contabo\stack-vps02\quadlet'
         foreach ($n in 'hml-backend', 'hml-worker', 'hml-beat', 'hml-migrate', 'hml-frontend') {
-            $text = [IO.File]::ReadAllText((Join-Path $script:Vps02Dir "quadlet\$n.container")).Replace('__CP_TAG__', $tag)
+            $cpUnit = Join-Path $cpQuadlet "$n.container"
+            if (-not (Test-Path $cpUnit)) { throw "the CloudPilot unit $n.container is not in $cpQuadlet" }
+            $text = [IO.File]::ReadAllText($cpUnit).Replace('__CP_TAG__', $tag)
             if ($text -match '__[A-Z_]+__') { throw "unresolved placeholder in ${n}: $($Matches[0])" }
             [IO.File]::WriteAllText((Join-Path $cpStage "$n.container"), $text.Replace("`r`n", "`n"))
         }

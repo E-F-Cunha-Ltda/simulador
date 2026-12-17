@@ -173,13 +173,39 @@ def _pools(nodes: list[dict[str, Any]]) -> tuple[AgentPool, ...]:
     )
 
 
+def _assert_published_cluster(cluster: SeededCluster) -> None:
+    """The bundle must name a cluster the estate publishes (SIM-K8S-F3).
+
+    A bundle written by a build older than SIM-K8S-F1 carries the off-standard name
+    ("aks_cluster-0043_FINAL_v2"), and the Cost Management answer for its node
+    resource group would then publish a cost of a cluster that does not exist.
+    """
+    from tools.synthetic_clouds.deliver.cluster_names import (
+        AKS_CLUSTER_TYPE,
+        aks_cluster_name_from_scope,
+        is_published_cluster_name,
+    )
+
+    if not is_published_cluster_name(AKS_CLUSTER_TYPE, cluster.name):
+        raise ValueError(
+            f"the bundle names the AKS cluster {cluster.name!r}, which is not a published cluster name; "
+            "regenerate the bundle with the current generator"
+        )
+    scoped = aks_cluster_name_from_scope(cluster.node_resource_group)
+    if scoped is not None and not is_published_cluster_name(AKS_CLUSTER_TYPE, scoped):
+        raise ValueError(
+            f"the node resource group {cluster.node_resource_group!r} names the AKS cluster {scoped!r}, "
+            "which is not a published cluster name; regenerate the bundle with the current generator"
+        )
+
+
 def load(bundle_path: str, *, front_ca_file: str = "", token_file: str = "") -> SeededCluster:
     document = json.loads(Path(bundle_path).read_text(encoding="utf-8"))
     content = document["content"]
     identity = content["identity"]
     if identity.get("cloud") != "azure":
         raise ValueError(f"the bundle is for cloud {identity.get('cloud')!r}, azure-sim needs 'azure'")
-    return SeededCluster(
+    cluster = SeededCluster(
         name=str(identity["name"]),
         scope_label=str(identity["scope_id"]),
         subscription_id=str(identity["native_scope"]),
@@ -193,6 +219,8 @@ def load(bundle_path: str, *, front_ca_file: str = "", token_file: str = "") -> 
         front_ca_pem=Path(front_ca_file).read_text(encoding="utf-8") if front_ca_file else "",
         token=Path(token_file).read_text(encoding="utf-8").strip() if token_file else "",
     )
+    _assert_published_cluster(cluster)
+    return cluster
 
 
 def configure(cluster: SeededCluster | None) -> None:
