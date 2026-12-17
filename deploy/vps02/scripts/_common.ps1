@@ -29,6 +29,19 @@ function Assert-CleanTree {
     if ($dirty) { throw "working tree is dirty; commit first so the image tag names a real commit`n$dirty" }
 }
 
+function Assert-SimulatorUnitsOnly {
+    # The hml-* units are the CloudPilot's: they live in the CloudPilot repo
+    # (infra/contabo/stack-vps02/quadlet/). A copy here would overwrite the owner with a
+    # stale one on every -Action Units, which is what SIM-K8S-F3 closed.
+    # The network (hml.network) is the one the simulator's own units join and stays.
+    param([string[]]$Names)
+    $hml = @($Names | Where-Object { $_ -like 'hml-*' -and $_ -ne 'hml.network' })
+    if ($hml) {
+        throw ("the hml-* units belong to the CloudPilot repo (infra/contabo/stack-vps02/quadlet/); " +
+            "remove the copies from deploy/vps02/quadlet: " + ($hml -join ', '))
+    }
+}
+
 function Get-SimTag {
     (git -C $script:RepoRoot rev-parse --short=8 HEAD).Trim()
 }

@@ -44,7 +44,64 @@ def _values(path: Path, key: str) -> list[str]:
 
 def test_units_exist() -> None:
     names = {p.stem for p in CONTAINERS}
-    assert {"sim-azure", "sim-aws", "sim-gcp", "sim-k8s", "sim-front", "sim-generate", "hml-backend", "hml-worker"} <= names
+    assert {"sim-azure", "sim-aws", "sim-gcp", "sim-k8s", "sim-front", "sim-generate"} <= names
+
+
+#: The hml-* units are the CloudPilot's: they live in the CloudPilot repo
+#: (infra/contabo/stack-vps02/quadlet/). A copy in the Simulador overwrites the owner
+#: with a stale one on every -Action Units (SIM-K8S-F3).
+HML_UNIT_FILES = (
+    "hml-backend.container",
+    "hml-beat.container",
+    "hml-frontend.container",
+    "hml-infisical.container",
+    "hml-infisical-data.volume",
+    "hml-migrate.container",
+    "hml-postgres.container",
+    "hml-pg-data.volume",
+    "hml-redis.container",
+    "hml-redis-data.volume",
+    "hml-worker.container",
+)
+
+
+def test_the_simulator_keeps_no_copy_of_the_hml_units() -> None:
+    """No unit of the CloudPilot stack is versioned here."""
+    copied = [name for name in HML_UNIT_FILES if (QUADLET / name).exists()]
+    assert copied == []
+    # The network the simulator's own units join is not a unit of the app stack.
+    assert (QUADLET / "hml.network").is_file()
+
+
+def test_the_units_action_refuses_to_copy_an_hml_unit() -> None:
+    """The deploy refuses the copy instead of overwriting the owner with a stale one."""
+    script = str(VPS02 / "scripts" / "_common.ps1")
+    refused = subprocess.run(
+        [
+            "pwsh",
+            "-NoProfile",
+            "-Command",
+            f". '{script}'; Assert-SimulatorUnitsOnly -Names @('hml-backend.container')",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert refused.returncode != 0
+    assert "CloudPilot" in (refused.stdout + refused.stderr)
+
+    accepted = subprocess.run(
+        [
+            "pwsh",
+            "-NoProfile",
+            "-Command",
+            f". '{script}'; Assert-SimulatorUnitsOnly -Names @('sim-aws.container', 'hml.network')",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
 
 
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
