@@ -31,6 +31,7 @@ package. Every call is a plain HTTP request against the emulator endpoint.
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from collections.abc import Iterable, Iterator
@@ -299,6 +300,45 @@ def _delete_day(endpoint: str, project: str, dataset: str, table: str, day: str)
     _request(url, method="POST", data=json.dumps({"query": sql, "useLegacySql": False}).encode("utf-8"))
 
 
+#: The GKE cluster name label the DETAILED export carries on the rows billed to a GKE
+#: cluster (the renderer injects it -- see render/gcp_bigquery_topology.py). The
+#: CloudPilot splits the GKE cost by this label, so an artifact without it publishes an
+#: export the consumer cannot allocate by cluster.
+GKE_CLUSTER_LABEL = "goog-k8s-cluster-name"
+
+#: The name of a GKE cluster as the naming contract renders it (gke-cluster-0077).
+_GKE_CLUSTER_NAME = re.compile(r"^gke-cluster-\d+$")
+
+#: The legacy name of a GKE cluster (gke_cluster-0077): the naming contract hyphenates
+#: it. An artifact that still carries the underscore name was rendered before the change.
+_LEGACY_GKE_CLUSTER_NAME = re.compile(r"^gke_cluster-\d+$")
+
+
+def gcp_artifact_problems(rows: Iterable[dict[str, Any]]) -> list[str]:
+    """Why the GCP artifact of a day must not be delivered (empty: deliverable).
+
+    Two shapes of a stale artifact are refused, both rendered before the current
+    renderer: a row of a GKE cluster whose resource.name still uses the legacy
+    underscore name, and a row of a GKE cluster WITHOUT the goog-k8s-cluster-name
+    label. Publishing either delivers an export the CloudPilot cannot read as a GKE
+    cluster, so the day is regenerated instead of delivered.
+    """
+    problems: list[str] = []
+    for row in rows:
+        resource = row.get("resource") or {}
+        name = str(resource.get("name") or "")
+        if not name:
+            continue
+        if _LEGACY_GKE_CLUSTER_NAME.match(name):
+            problems.append(f"resource.name {name!r} uses the legacy GKE cluster name")
+            continue
+        if _GKE_CLUSTER_NAME.match(name):
+            keys = {str(entry.get("key")) for entry in (row.get("labels") or [])}
+            if GKE_CLUSTER_LABEL not in keys:
+                problems.append(f"resource.name {name!r} carries no {GKE_CLUSTER_LABEL} label")
+    return problems
+
+
 def deliver_gcp(
     day: date,
     *,
@@ -317,8 +357,16 @@ def deliver_gcp(
     ):
         path = topology / filename
         if path.exists():
+            rows = list(_iter_day_rows(path, day_text))
+            problems = gcp_artifact_problems(rows)
+            if problems:
+                detail = "; ".join(problems[:5])
+                raise ValueError(
+                    f"{filename}: refusing to deliver a stale GCP artifact ({detail}); "
+                    "regenerate the day with the current renderer"
+                )
             _delete_day(endpoint, project, dataset, table, day_text)
-            written += _insert_rows(endpoint, project, dataset, table, _iter_day_rows(path, day_text))
+            written += _insert_rows(endpoint, project, dataset, table, rows)
     return written
 
 
