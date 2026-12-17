@@ -68,5 +68,64 @@ def test_api_version_is_required() -> None:
             f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
             f"/providers/Microsoft.Resources/deploymentStacksWhatIfResults/{name}"
         )
-        assert response.status_code == 400
-        assert response.json()["error"]["code"] == "InvalidApiVersion"
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "InvalidApiVersion"
+
+
+def test_subscription_list_reaches_the_result_for_discovery() -> None:
+    with _client() as client:
+        subscription, _, _ = _parts(client)
+        response = client.get(
+            f"/subscriptions/{subscription}/providers"
+            "/Microsoft.Resources/deploymentStacksWhatIfResults"
+            f"?api-version={_API_VERSION}"
+        )
+        assert response.status_code == 200
+        rows = response.json()["value"]
+        assert rows
+        assert all(row["id"].startswith(f"/subscriptions/{subscription}/") for row in rows)
+
+
+def test_what_if_lifecycle_returns_the_detailed_projection() -> None:
+    with _client() as client:
+        subscription, resource_group, name = _parts(client)
+        base = (
+            f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
+            "/providers/Microsoft.Resources/deploymentStacksWhatIfResults"
+            f"/{name}?api-version={_API_VERSION}"
+        )
+        current = client.get(base)
+        assert current.status_code == 200
+        properties = current.json()["properties"]
+        assert properties["provisioningState"] == "succeeded"
+        stack_id = properties["deploymentStackResourceId"]
+        assert stack_id.endswith("/providers/Microsoft.Resources/deploymentStacks/synthetic-drift-stack")
+
+        exported = client.post(f"{stack_id}/exportTemplate?api-version={_API_VERSION}", json={})
+        assert exported.status_code == 200
+        template = exported.json()["template"]
+        assert template["resources"]
+
+        recomputed = client.put(
+            base,
+            json={
+                "properties": {
+                    "deploymentStackResourceId": stack_id,
+                    "template": template,
+                    "retentionInterval": properties["retentionInterval"],
+                }
+            },
+        )
+        assert recomputed.status_code == 200
+        assert client.get(base).json()["properties"]["provisioningState"] == "succeeded"
+
+        detailed = client.post(
+            f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
+            "/providers/Microsoft.Resources/deploymentStacksWhatIfResults"
+            f"/{name}/whatIf?api-version={_API_VERSION}",
+            json={},
+        )
+        assert detailed.status_code == 200
+        changes = detailed.json()["properties"]["changes"]["resourceChanges"]
+        assert any(change["changeType"] == "modify" for change in changes)
+        assert any(change["changeType"] == "detach" for change in changes)

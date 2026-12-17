@@ -120,6 +120,12 @@ def test_inventory_resources_deterministic_and_sorted() -> None:
     assert ids == sorted(ids)
 
 
+def test_inventory_resources_do_not_publish_a_synthetic_iac_flag() -> None:
+    rows = inventory.project_resources(_estate())
+    assert rows
+    assert all("managedByIac" not in row for row in rows)
+
+
 def test_findings_preserve_uppercase_severity() -> None:
     estate = _estate()
     rows = findings.project_assessments(estate)
