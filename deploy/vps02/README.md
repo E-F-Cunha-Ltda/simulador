@@ -154,6 +154,29 @@ Report: `.agents/tasks/k8s-kwok-coverage/deploy-vps02-report.md`; runbook and ro
    the CUR ingestion failed with *"S3 discovery failed: Read timeout"* and the AWS cluster discovery returned **504** (the endpoint
    enforces a 30 s ceiling). Raised to `1600m`/`1360M`; peak headroom is now +50 %.
 
+**Backfilling daily history (`bin/backfill-days.sh`; first measured 2026-12-06 with its predecessor `backfill.sh`).**
+The daily run generates one day; a day from the past is generated with `schedule tick --date <D>`, which renders the
+whole artifact set (386 MB, ~3.5 min on this VPS). `bin/backfill-days.sh <from> <to>` loops that day by day, oldest
+first: generate → `deliver --day` → record it in `_state/delivered.txt` only on success. What matters (the script header
+is the reference):
+
+* **A failed delivery is not retried inside the run.** The day stays out of the ledger and the next run picks it up
+  (the emulators can restart under you: on 2026-12-06 the `sim-bq` restarted and the day 2026-09-13 died with *Name or
+  service not known*). A delivery refused by the stale-artifact guard triggers one regeneration of the day.
+* **Run it in series.** `SUBDIR=<name>` gives a run its own scratch root and scheduler state for a disjoint month range,
+  but two backfills on the same `sim-out` volume fought over the day directory (chown/removal) and `sim-backfill-f2c`
+  died with 127/EXEC (SIM-K8S-F2, 2026-12-17).
+* `REGENERATE=1` regenerates days with the current code; `REDELIVER=1` delivers ledgered days again (see the header).
+
+Run it in a detached container with the same env and volumes as `sim-generate` (`--network cloudpilot-hml`,
+`-v sim-out:...`, `-v ~/.config/cloudpilot-hml/bin:/opt/hml-bin:ro`, the `DELIVERY_*` variables). **Pause
+`sim-generate.timer` first** — it shares `sim-out`. Four workers turn ~84 days into ~100 min instead of ~7 h.
+
+**The generator image is not guaranteed to be in podman storage.** After a deploy/prune the `simulador-generator`
+image was gone and `sim-generate` would have failed at 12:00; it was rebuilt from the commit the units reference
+(`docker build -f deploy/vps02/Containerfile.generator -t ghcr.io/efcunha/simulador-generator:387ede3d .`, 151 MB) and
+loaded again. Check `podman image exists` before blaming the generator.
+
 **The AKS cluster cost comes from the bundle, and it must answer the wall clock (2026-12-05).** CloudPilot asks for
 `get_cluster_costs(id, d, d)` — one `CostManagement/query` per wall-clock day, with `to` **exclusive**
 (`end_date + 1`). The only source of the AKS cluster cost is `bundle.json`'s `cost_days`, whose window is the

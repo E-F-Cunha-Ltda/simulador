@@ -845,3 +845,25 @@ instalados no venv da raiz. Rodaram lá, eles falham na coleção — não é de
 **`https://opencost.synthetic-clouds.test`** — `k8s-sim:8089` é o **upstream** do front na bridge,
 em HTTP puro. Os testes dele rodam a partir de `emulators/k8s-sim`, que tem `pyproject.toml` próprio
 (`fastapi`/`uvicorn`), e não do venv da raiz.
+
+### Série diária longa: 90 dias (piloto) e 213 dias (medido 2026-12-06)
+
+A tela precisa de série longa; o produto tinha 31 dias no GKE, 2 no AKS e 1 no EKS. Três peças destravam sete meses, uma
+de cada dono: **gerador** (`schedule tick --date <D>` + `bin/backfill-days.sh`, sempre em série — ver `deploy/vps02/README.md`),
+**bundle** (`k8s_content --sim-start/--window-days`, 213 `cost_days` em 10 s) e **produto** (`K8S_MAX_BACKFILL_DAYS`,
+setting no lugar da constante de 30 dias).
+
+Piloto de 90 dias: `clusters_synced=273, clusters_failed=0, total_records_synced=3536`; EKS 91 / AKS 91 / GKE 78 dias, com
+`overview == allocation == chargeback` e `cpu+mem == total`. Extensão: EKS **214** (US$ 859,29), AKS **214** (US$ 1 128,53),
+GKE **89** (US$ 241,54) — o `overview` aceita sete meses e casa com o banco; `allocations`/`chargeback` recusam >90 dias
+com **422**.
+
+Quatro defeitos medidos no caminho: (1) `settings` é import **local** naquele módulo e a linha nova no escopo do módulo
+dava `NameError` — o sync respondia `200 syncing` e gravava zero (corrigido com `_max_backfill_days()` testado); (2) a
+janela maior **trocava o cluster do bundle** pela regra de maior custo (`aks_cluster-0016` no lugar de `0043`) e o AKS
+respondia 0 linhas — corrigido com `--cluster`/`K8S_CLUSTER_<CLOUD>`, e o nome do GKE tem espaço, o pin vai como
+argumento próprio; (3) o `_dates_to_sync` é **por workspace**, então um cluster sem histórico nunca recebe backfill
+enquanto os outros estiverem em dia; (4) o BigQuery recusa `insertAll` acima de ~5,4 GB (timeout), o que impede encher os
+buracos do export GCP. Limites que precisam entrar no repo: `sim-bq` 2g→6g→12g, `hml-backend` 1500m→3500m,
+`hml-worker` 4g→6g. O sync de 213 dias roda em container próprio (`k8s-sync`) porque os deploys da outra sessão recriam
+o `hml-worker` e matam a tarefa no meio.

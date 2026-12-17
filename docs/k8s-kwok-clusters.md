@@ -194,6 +194,42 @@ D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\c
     volta para `524bdcfe`. Medido depois: AWS, Azure e GCP com `overview == allocation == chargeback` (US$ 2,70, US$ 4,75
     e US$ 162,65), e as 13 linhas do AKS somando o mesmo que o custo do cluster. Suíte do produto: 1390 passed.
 
+## 5b. Histórico diário: quantos dias existem, de onde vêm e como chegar a sete meses (2026-12-06)
+
+A tela precisa de série diária longa (tendência, forecast, rightsizing). Medido na HML em 2026-12-06, **antes** do
+backfill, o produto tinha `k8s_cost_snapshots` com **31 dias no GKE, 2 no AKS e 1 no EKS**, e as fontes também não
+eram profundas:
+
+| Fonte | Profundidade medida | Por quê |
+|---|---|---|
+| `gcp_billing_export` no BigQuery | **80 dias** | cresce um dia por execução diária; a HML entrega desde ~2026-09 |
+| FOCUS/CUR no S3 (EKS) | **5 dias** | a exportação publica o período corrente; o bucket tinha `billing_period=2026-12` |
+| `cost_days` do bundle (AKS) | **41 dias** | janela do estado (perfil `small`, 45 dias) cortada pelo `as-of` |
+| `k8s_cost_snapshots` | 31 / 2 / 1 | `MAX_BACKFILL_DAYS = 30` no produto + fontes curtas |
+
+**Três peças destravam sete meses, e cada uma é de um dono diferente:**
+
+1. **Gerador (esta entrega):** `schedule tick --date <D>` gera um dia passado (medido: 386 MB e ~3,5 min por dia na
+   VPS). Hoje o script é `bin/backfill-days.sh <de> <até>` (substituiu o `bin/backfill.sh` medido em 2026-12-06):
+   gera → entrega → marca o ledger (`_state/delivered.txt`) só quando a entrega dá certo. A entrega **não** é
+   repetida dentro da execução: o dia fica fora do ledger e a próxima execução o refaz (o `sim-bq` reiniciou em
+   2026-12-06 e o dia 2026-09-13 falhou com *Name or service not known*). Rode **em série**: dois backfills no mesmo
+   volume `sim-out` disputaram o diretório do dia e o `sim-backfill-f2c` morreu com 127/EXEC (SIM-K8S-F2,
+   2026-12-17); `SUBDIR` isola estado e diretório de uma fatia disjunta, mas não remove essa disputa.
+2. **Bundle (esta entrega):** `k8s_content --sim-start --window-days` faz o bundle carregar um `cost_days` por dia
+   da janela pedida (medido: 213 dias em 10 s, 106 KB) em vez dos 41 do perfil. Sem isso, o AKS responde sete meses
+   **enrolando** o perfil de 45 dias — repetição, não histórico.
+3. **Produto (autorizado pelo dono em 2026-12-05):** `K8S_MAX_BACKFILL_DAYS` (setting, padrão 30) substitui a
+   constante `MAX_BACKFILL_DAYS` de `k8s_finops_sync.py`. A HML precisa do valor no `Environment=` da unit — e
+   **atenção**: um `deploy.ps1 -Action SyncProd` reescreve as units e devolve o teto a 30.
+
+**O número do EKS é `effective_cost` escopado pela conta, não a soma de tudo que tem a tag.** Medido em 2026-12-05:
+o mesmo snapshot de US$ 2,6977 contra US$ 5,7082 se somadas as duas linhas tagueadas — porque a segunda linha
+(`176ce33b…`, US$ 3,0105) pertence ao `sub_account_id 969191373337` e não à conta do cluster
+(`911368690069`). O `cur_cluster_cost.py` filtra por `sub_account_id` de propósito (recurso mal-tagueado em outra
+conta linked não pode entrar), e soma `effective_cost` e não `billed_cost` (Savings Plan amortizado). Não é
+divergência: é a regra.
+
 ## 6. Achados do CloudPilot (A13, só registrados; nada foi alterado no repositório do CloudPilot)
 
 Quinze achados (1–8 herdados da análise de cobertura, 9–15 novos). Lista completa no `docs/regression/k8s-cobertura-abas.md`.
@@ -247,3 +283,28 @@ reinicia `sim-aws`, `sim-azure`, `sim-gcp` (e `sim-front`). `hml-worker` e `hml-
 remover os arquivos `k8s-*` e `sim-k8s-*` de `~/.config/containers/systemd`, reinstalar as units dos três simuladores do commit
 anterior (`-Action Units` com a tag anterior) para que deixem de exigir o bundle. Os volumes (`k8s-<c>-etcd`, `sim-k8s-state`) são
 regeneráveis; só remova depois de confirmar. As flags acrescentadas ao `hml-app.env` são inofensivas desligadas: ponha `false` e reinicie as três units do CloudPilot.
+
+### A janela maior troca o cluster do bundle — e por isso o bundle agora aceita `--cluster`
+
+O `select_cluster` escolhe o cluster de cada nuvem pela regra *"maior custo na janela, desempate por uuid"*. Medido em
+2026-12-06: ao passar a janela de 41 para **213 dias**, o vencedor mudou nos três clouds — `eks_cluster-0171` virou
+`0036`, `aks_cluster-0043_FINAL_v2` virou `0016`, `gke_cluster-0077` virou `0057`. Consequência medida no AKS: o
+CloudPilot consulta `MC_sub-01_aks_cluster-0043_FINAL_v2_westeurope`, e o bundle passou a descrever outro node
+resource group, então **toda** `CostManagement/query` respondia **0 linhas** — a janela que devia tornar o histórico
+real quebrava a aba que já funcionava.
+
+`select_cluster` aceita um pin (nome ou uuid), propagado por `build_bundle` → `--cluster` → `K8S_CLUSTER_<CLOUD>` no
+`k8s-bundle.sh`. Sem pin, a regra é a de antes. Duas armadilhas medidas no caminho:
+
+* o `Resource` não tem `identity.name` — o nome público é `resource_name` (o `identity` só carrega uuid,
+  `logical_path` e provider);
+* o nome do cluster GKE **tem espaço** (`gke_cluster-0077 (do not delete)`), e montar `--cluster $pinned` sem quotes
+  quebra em três argumentos (`unrecognized arguments: (do not delete)`). O pin vai como argumento próprio.
+
+Depois do pin, os três bundles ficaram com **213 `cost_days` reais** (2026-05-08..12-06) e a projeção do AKS responde
+dias espalhados por sete meses: `2026-06-15` → US$ 4,432289, `2026-08-20` → US$ 6,254590, `2026-09-10` →
+US$ 6,355972, `2026-11-10` → US$ 7,894911. Sem o pin, esses dias voltavam vazios.
+
+**A imagem do gerador precisa ser reconstruída a cada mudança do `k8s_content`.** As flags vivem no código, não na
+unit: o `387ede3d` que os `.container` referenciam não tinha `--sim-start`/`--window-days` nem `--cluster`, então o
+bundle falhava com `unrecognized arguments` até a imagem nova (`387ede3d-win2`) ser construída e carregada.

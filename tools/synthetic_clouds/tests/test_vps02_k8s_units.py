@@ -228,3 +228,17 @@ def test_seed_script_dry_run_prints_the_calls_and_no_value() -> None:
     assert "failures=0" in out and "cluster_account_map" in out
     assert "/write-role/rotate-external-id" in out and "/governance/budgets" in out
     assert out.count("/integration") == 3 and "dry-run-secret-value" not in out
+
+def test_the_bundle_script_can_widen_the_billing_window() -> None:
+    """The unit does not set the window, so the committed behaviour is the profile's; a backfill passes both.
+
+    Measured on the HML on 2026-12-06: the azure bundle carried 41 cost_days and the product asked for 213, so the
+    Azure projection wrapped the profile. ``K8S_SIM_START``/``K8S_WINDOW_DAYS`` are the way to make the bundle carry
+    the window instead.
+    """
+    script = (VPS02 / "bin" / "k8s-bundle.sh").read_text(encoding="utf-8")
+    assert "K8S_SIM_START" in script
+    assert "K8S_WINDOW_DAYS" in script
+    assert "--window-days" in script and "--sim-start" in script
+    # Unset means unset: the flags are only added when the caller asked, so the unit keeps the profile window.
+    assert '${K8S_WINDOW_DAYS:-}' in script and '${K8S_SIM_START:-}' in script

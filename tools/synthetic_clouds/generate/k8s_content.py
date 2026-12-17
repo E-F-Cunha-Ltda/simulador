@@ -269,9 +269,23 @@ def _account_matches(estate: CanonicalEstate, resource: Resource, account: str, 
     return any(line.billing_account_id == account for line in lines)
 
 
-def select_cluster(estate: CanonicalEstate, account: str, cloud: str) -> Resource:
-    """The ONE cluster of ``cloud`` owned by ``account``: largest billed cost, tie-break by uuid."""
+def select_cluster(estate: CanonicalEstate, account: str, cloud: str, *, pin: str | None = None) -> Resource:
+    """The ONE cluster of ``cloud`` owned by ``account``: largest billed cost, tie-break by uuid.
+
+    ``pin`` overrides the rule with an explicit cluster name or resource uuid. That is what the HML needs: the
+    winner of "largest billed cost in the window" **changes when the window changes**, so widening the bundle to
+    seven months picked ``aks_cluster-0016`` and left CloudPilot asking about ``aks_cluster-0043_FINAL_v2``, whose
+    node resource group the bundle no longer carried — every Cost Management query answered zero rows (measured on
+    vps-02, 2026-12-06). The pin keeps the bundle describing the cluster the workspace actually knows.
+    """
     wanted = CLUSTER_TYPES[cloud]
+    if pin:
+        for resource in sorted(estate.resources, key=lambda r: r.identity.uuid):
+            if resource.resource_type != wanted:
+                continue
+            if pin in (resource.identity.uuid, resource.resource_name):
+                return resource
+        raise ValueError(f"no {wanted} named/uuid {pin!r} in the estate")
     best: tuple[Decimal, str, Resource] | None = None
     for resource in sorted(estate.resources, key=lambda r: r.identity.uuid):
         if resource.resource_type != wanted:
