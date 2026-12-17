@@ -81,12 +81,12 @@
  "offerings": [
   {
    "instance_type": "e2-standard-2",
-   "price": 0.1139,
+   "price": 0.10637,
    "zone": "southamerica-east1-a"
   },
   {
    "instance_type": "e2-standard-2",
-   "price": 0.1139,
+   "price": 0.10637,
    "zone": "southamerica-east1-b"
   }
  ],

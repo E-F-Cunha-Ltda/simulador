@@ -968,7 +968,7 @@
     "no spot offering (the estate has no spot price): Karpenter offerings are on-demand only",
     "instance types limited to those with captured allocatable (aws t3.medium, azure Standard_D2s_v4 2 vCPU/8 GiB, gcp e2-standard-2)",
     "control plane fee is 0: the estate bills no separate control plane line",
-    "billed node SKU price is the estate's generic node SKU, not the real instance price of the captured type"
+    "billed node price is the official on-demand price of the captured instance type (Standard_D2s_v4, westeurope); the catalog sku label (azure-aks-node-d4s) is the simulator's own and does not name the machine type"
   ],
   "not_emitted": {
     "cloud.google.com/gke-provisioning": {
@@ -998,6 +998,33 @@
     "topology.k8s.aws/zone-id": {
       "reason": "varies per account (real-clusters-report 3.1); no mapping source",
       "status": "unverified"
+    }
+  },
+  "pricing": {
+    "aks_control_plane": {
+      "billed": false,
+      "reason": "the estate bills no separate control plane line; the Standard tier uptime SLA fee is not published here (the official pricing page loads the value by script and it was not read)",
+      "source_url": "https://learn.microsoft.com/en-us/azure/aks/free-standard-pricing-tiers",
+      "status": "unverified",
+      "tier": "Standard"
+    },
+    "aks_node": {
+      "billed_price_usd_per_hour": "0.115000",
+      "consulted_at": "2026-12-17",
+      "currency": "USD",
+      "effective_end_date": "2027-01-31",
+      "effective_start_date": "2020-08-01",
+      "instance_type": "Standard_D2s_v4",
+      "meter_id": "ee6e2e65-b1d2-5863-a209-c584a58606a8",
+      "meter_name": "D2s v4",
+      "operating_system": "Linux",
+      "price_usd_per_hour": "0.115",
+      "product_id": "DZH318Z0CSHJ",
+      "product_name": "Virtual Machines Dsv4 Series",
+      "region": "westeurope",
+      "sku_id": "DZH318Z0CSHJ/006D",
+      "source_url": "https://prices.azure.com/api/retail/prices",
+      "unit": "1 Hour"
     }
   },
   "read_date": "2026-12-04",

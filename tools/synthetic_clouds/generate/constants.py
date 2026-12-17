@@ -163,7 +163,11 @@ AZURE_SERVICES = (
     ("storage_account", "Storage Accounts", "Storage", "azure-blob-hot", "GB-Month", Decimal("0.018400")),
     ("log_analytics", "Log Analytics", "Management", "azure-la-ingest", "GB", Decimal("2.300000")),
     ("openai", "Azure OpenAI", "AI + Machine Learning", "azure-openai-gpt4", "1K-Tokens", Decimal("0.030000")),
-    ("aks_cluster", "Azure Kubernetes Service", "Compute", "azure-aks-node-d4s", "Hours", Decimal("0.192000")),
+    # AKS node (Standard_D2s_v4, westeurope) billed at the Azure Retail Prices on-demand
+    # price: USD 0.115 per Hour (meter ee6e2e65-b1d2-5863-a209-c584a58606a8, meter "D2s v4",
+    # product DZH318Z0CSHJ, sku DZH318Z0CSHJ/006D, consulted 2026-12-17;
+    # specs/k8s-cluster/cluster-content.azure.contract.json pricing.aks_node).
+    ("aks_cluster", "Azure Kubernetes Service", "Compute", "azure-aks-node-d4s", "Hours", Decimal("0.115000")),
     # Added for the FR-21 reverse gaps (design sec. 23): Azure App Service is a service
     # ``service_discovery.py (modulo do consumidor)`` monitors and no catalog entry modelled.
     ("app_service", "Azure App Service", "Compute", "azure-app-plan-b1", "Hours", Decimal("0.075000")),
@@ -176,7 +180,12 @@ GCP_SERVICES = (
     ("gcs_bucket", "Cloud Storage", "Storage", "gcp-gcs-standard", "GB-Month", Decimal("0.020000")),
     ("bigquery", "BigQuery", "Analytics", "gcp-bq-ondemand", "TB-Scanned", Decimal("5.000000")),
     ("egress", "Compute Engine", "Networking", "gcp-egress-inet", "GB", Decimal("0.120000")),
-    ("gke_cluster", "Kubernetes Engine", "Compute", "gcp-gke-node-e2-std4", "Hours", Decimal("0.134000")),
+    # GKE node (e2-standard-2, southamerica-east1) billed at the published on-demand price:
+    # USD 0.1063704 per hour = 2 vCPU x 0.0346242 (E2 Instance Core running in Sao Paulo,
+    # SKU 0442-C445-D66A) + 8 GiB x 0.00464025 (E2 Instance Ram running in Sao Paulo, SKU
+    # C3E6-8086-831A); Cloud Billing Catalog effective 2026-12-16, consulted 2026-12-17;
+    # specs/k8s-cluster/cluster-content.gcp.contract.json pricing.gke_node).
+    ("gke_cluster", "Kubernetes Engine", "Compute", "gcp-gke-node-e2-std4", "Hours", Decimal("0.1063704")),
     # Added for the FR-21 reverse gaps (design sec. 23). ``cloud_function`` closes the
     # inventory token ``FUNCTIONS`` — ``resources.py (modulo do consumidor):32`` collects Cloud
     # Functions and the catalog did not emit it, so the endpoint returned nothing.
@@ -1348,9 +1357,11 @@ CAPACITY_RESERVATION_USED_SHARE = 0.8
 CONTRACTED_DISCOUNT = Decimal("0.850000")
 
 # SKUs billed at their published on-demand list price: the AWS Price List public price of
-# the EKS node type (t3.medium, us-east-1 = 0.0416) is what the simulator publishes, so no
-# contracted discount is invented on top of it.
-PUBLIC_PRICE_SKUS = frozenset({"aws-eks-node-m5lg"})
+# the EKS node type (t3.medium, us-east-1 = 0.0416), the Azure Retail Prices price of the
+# AKS node type (Standard_D2s_v4, westeurope = 0.115) and the published on-demand price of
+# the GKE node type (e2-standard-2, southamerica-east1 = 0.1063704) are what the simulator
+# publishes, so no contracted discount is invented on top of them.
+PUBLIC_PRICE_SKUS = frozenset({"aws-eks-node-m5lg", "azure-aks-node-d4s", "gcp-gke-node-e2-std4"})
 
 # Fixed BRL conversion rate for the BRL profile (seed-independent, informational).
 BRL_CONVERSION_RATE = Decimal("5.400000")
