@@ -1,8 +1,10 @@
 """The AKS cluster the simulator seeds into kwok, as the Azure APIs see it (FEAT-004).
 
 ``tools.synthetic_clouds.k8s_content`` writes ``bundle.json`` for the cloud ``azure``: the identity of ONE
-estate cluster, the node pools it runs and the per-day cluster cost. The kwok apiserver holds the same content,
-so what ARM, Cost Management and ``listClusterUserCredential`` answer here agrees with it by construction.
+estate cluster and the node pools it runs. The kwok apiserver holds the same content, so what ARM and
+``listClusterUserCredential`` answer here agrees with it by construction. The bundle's ``cost_days`` is
+NOT a Cost Management source: the node resource group Query is derived from the served estate, the same
+projection the subscription-scope Query (what CloudPilot ingests) reads (K8S-FINAL R2).
 
 Opt-in by environment, inert when unset (every projection behaves exactly as before):
 
@@ -19,8 +21,6 @@ import base64
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, timedelta
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +47,6 @@ class SeededCluster:
     kubernetes_version: str  # full, e.g. ``1.36.5``
     nap: bool  # the bundle carries Karpenter node pools: node auto provisioning is on
     pools: tuple[AgentPool, ...]
-    cost_by_day: tuple[tuple[str, str], ...]  # (ISO day, billed cost)
     front_ca_pem: str
     token: str
 
@@ -114,49 +113,6 @@ class SeededCluster:
         ]
         return "\n".join(lines)
 
-    def cost_rows(self, currency: str) -> list[list[object]]:
-        """One daily row per billed day: ``[Cost, UsageDate(YYYYMMDD), Currency]`` (ungrouped query)."""
-        return [
-            [float(Decimal(cost).quantize(Decimal("0.0000001"))), int(day.replace("-", "")), currency]
-            for day, cost in self.cost_by_day
-        ]
-
-    def cost_rows_for_window(
-        self, currency: str, start: date | None, end: date | None
-    ) -> list[list[object]]:
-        """Rows for the days the caller asked for, inside or outside the bundle's own horizon.
-
-        The bundle's ``cost_by_day`` is the estate's billing window (it ends at the estate's ``sim_now``), while
-        CloudPilot asks for **wall-clock** days — one ``CostManagement/query`` per day, all of them the day it is
-        syncing. A day the bundle bills is answered verbatim; a day outside that horizon is answered by wrapping
-        the profile on its own length (``day.toordinal() % len(profile)``).
-
-        Wrapping is a decision, not an accident: this profile is the ONLY source of the cluster's cost (there are
-        no wall-clock billing rows for it), and answering zero made the whole AKS side of the product empty
-        (measured on vps-02, 2026-12-05: 0 records synced for a cluster that was up). It keeps the daily
-        variation and the profile's total instead of inventing a single flat number, and it is stateless and
-        deterministic — no clock, no random, the same day always answers the same value.
-        """
-        if start is None and end is None:
-            return self.cost_rows(currency)
-        days = {day: cost for day, cost in self.cost_by_day}
-        ordered = sorted(days.items())
-        if not ordered:
-            return []
-        # ``to`` is exclusive in the Cost Management Query API (and the product sends end_date + 1 day).
-        window_start = start or date.fromisoformat(ordered[0][0])
-        stop = end if end is not None else date.fromisoformat(ordered[-1][0]) + timedelta(days=1)
-        rows: list[list[object]] = []
-        day = window_start
-        while day < stop:
-            iso = day.isoformat()
-            cost = days[iso] if iso in days else ordered[day.toordinal() % len(ordered)][1]
-            rows.append([float(Decimal(cost).quantize(Decimal("0.0000001"))), int(iso.replace("-", "")), currency])
-            day += timedelta(days=1)
-        return rows
-
-
-
 _ACTIVE: SeededCluster | None = None
 
 
@@ -215,7 +171,6 @@ def load(bundle_path: str, *, front_ca_file: str = "", token_file: str = "") -> 
         kubernetes_version=str(identity["kubernetes_version"]),
         nap=bool(content.get("nodepools")),
         pools=_pools(list(content.get("nodes", ()))),
-        cost_by_day=tuple((str(d["day"]), str(d["billed_cost"])) for d in content.get("cost_days", ())),
         front_ca_pem=Path(front_ca_file).read_text(encoding="utf-8") if front_ca_file else "",
         token=Path(token_file).read_text(encoding="utf-8").strip() if token_file else "",
     )

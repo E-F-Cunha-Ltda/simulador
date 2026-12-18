@@ -120,13 +120,49 @@ def _query(client: TestClient, scope: str, **body: object):
     return client.post(f"{scope}/providers/Microsoft.CostManagement/query?api-version=2024-08-01", json=payload)
 
 
+def _all_rows(client: TestClient, response) -> list[list[object]]:
+    """Every page of a Query answer (the grouped subscription projection spans several pages)."""
+    payload = response.json()["properties"]
+    rows = list(payload["rows"])
+    while payload.get("nextLink"):
+        page = client.get(payload["nextLink"])
+        assert page.status_code == 200, page.text
+        payload = page.json()["properties"]
+        rows.extend(payload["rows"])
+    return rows
+
+
+def _subscription_cluster_by_day(client: TestClient, subscription: str) -> dict[int, float]:
+    """The subscription-scope Query, grouped by ResourceId, filtered to this cluster's resource."""
+    response = _query(
+        client,
+        f"/subscriptions/{subscription}",
+        dataset={
+            "granularity": "Daily",
+            "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
+            "grouping": [{"type": "Dimension", "name": "ResourceId"}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    arm = project_managed_clusters(client.app.state.estate)[0]["id"]
+    return {
+        int(row[1]): float(row[0])
+        for row in _all_rows(client, response)
+        if str(row[2]).casefold() == str(arm).casefold()
+    }
+
+
 def test_cost_query_on_the_node_resource_group_returns_only_that_cluster(seeded) -> None:
     client, _, subscription, _, node_rg = seeded
     sub_scope = f"/subscriptions/{subscription}"
     whole = _query(client, sub_scope).json()["properties"]["rows"]
     mine = _query(client, f"{sub_scope}/resourceGroups/{node_rg}").json()["properties"]
     assert [row[1] for row in mine["rows"]] == [20260208, 20260209, 20260210]
-    assert sum(row[0] for row in mine["rows"]) == pytest.approx(sum(float(c) for _, c in COSTS))
+    # K8S-FINAL R2: the number is the subscription-scope projection for the cluster's
+    # managedClusters resource (not the bundle's cost_days).
+    by_day = _subscription_cluster_by_day(client, subscription)
+    for row in mine["rows"]:
+        assert row[0] == pytest.approx(by_day[row[1]], abs=0.0001)
     assert [c["name"] for c in mine["columns"]] == ["totalCost", "UsageDate", "Currency"]
     assert sum(row[0] for row in whole) != pytest.approx(sum(row[0] for row in mine["rows"]))  # the subscription is the whole estate
 
@@ -172,11 +208,12 @@ def test_inert_without_a_bundle() -> None:
     row = project_managed_clusters(client.app.state.estate)[0]
     assert set(row["properties"]) == {"provisioningState", "fqdn"}  # type: ignore[arg-type]
 
-def test_a_wall_clock_window_answers_the_bundle_profile(seeded) -> None:
-    """The consumer asks for wall-clock days; the bundle only bills the estate's own window.
+def test_a_window_outside_the_served_estate_has_no_rows(seeded) -> None:
+    """The old bundle-profile wrapping is gone: a day the served estate does not bill has no row.
 
-    Measured on vps-02 (2026-12-05): before this, every day of the sync window answered zero rows and the AKS
-    sync ingested 0 records. The profile is answered, wrapped on its own length, for the days outside its horizon.
+    K8S-FINAL R2 (2026-12-18): the node resource group answer is the subscription-scope
+    projection of the cluster's managedClusters resource over the served estate. Wrapping the
+    bundle's cost_days was a second source and answered a different number for the same day.
     """
     client, _, subscription, _, node_rg = seeded
     rows = _query(
@@ -184,17 +221,13 @@ def test_a_wall_clock_window_answers_the_bundle_profile(seeded) -> None:
         f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
         timePeriod={"from": "2026-12-01", "to": "2026-12-06"},
     ).json()["properties"]["rows"]
-    assert [row[1] for row in rows] == [20261201, 20261202, 20261203, 20261204, 20261205]
-    ordered = [cost for _, cost in sorted(COSTS)]
-    expected = [float(ordered[date(2026, 12, day).toordinal() % len(ordered)]) for day in range(1, 6)]
-    assert [row[0] for row in rows] == pytest.approx(expected)
-    assert sum(row[0] for row in rows) > 0
+    assert rows == []
 
 
 def test_the_per_day_query_the_sync_sends_answers_one_non_zero_row(seeded) -> None:
     """``k8s_finops_sync._sync_cluster`` calls ``get_cluster_costs(id, d, d)``, one day per call."""
     client, _, subscription, _, node_rg = seeded
-    for day in ("2026-12-03", "2026-12-04"):
+    for day in ("2026-02-03", "2026-02-04"):
         rows = _query(
             client,
             f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
@@ -205,11 +238,12 @@ def test_the_per_day_query_the_sync_sends_answers_one_non_zero_row(seeded) -> No
         assert rows[0][0] > 0
 
 
-def test_a_day_inside_the_bundles_horizon_is_answered_verbatim(seeded) -> None:
+def test_a_day_inside_the_served_estate_is_answered_from_the_subscription_projection(seeded) -> None:
     client, _, subscription, _, node_rg = seeded
     rows = _query(
         client,
         f"/subscriptions/{subscription}/resourceGroups/{node_rg}",
         timePeriod={"from": "2026-02-09", "to": "2026-02-10"},
     ).json()["properties"]["rows"]
-    assert [(row[0], row[1]) for row in rows] == [(4.25, 20260209)]
+    assert [row[1] for row in rows] == [20260209]
+    assert rows[0][0] == pytest.approx(_subscription_cluster_by_day(client, subscription)[20260209], abs=0.0001)

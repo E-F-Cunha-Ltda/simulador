@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from dataclasses import replace
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
@@ -235,16 +236,25 @@ _NODE_RESOURCE_GROUP_SCOPE = re.compile(r"/resourcegroups/(?P<group>MC_[^/]+)/?$
 
 
 def _node_resource_group_projection(
-    scope: str, body: dict[str, Any], aggregations: dict[str, str], dimensions: list[str] | None, currency: str
+    scope: str,
+    body: dict[str, Any],
+    aggregations: dict[str, str],
+    dimensions: list[str] | None,
+    estate: Any,
 ) -> dict[str, Any] | None:
     """The answer for a scope that is an AKS node resource group (``MC_<rg>_<cluster>_<region>``), or ``None``.
 
-    The scope decides the answer here: the node resource group of the cluster seeded into kwok returns only
-    that cluster's cost (daily, from the bundle, so it equals what CloudPilot's rateio splits); any other
-    ``MC_`` group holds no cost in this estate and answers no rows, as a real group with no usage does. A
-    subscription or any other resource-group scope keeps the whole-estate projection it always had.
-    Only the ungrouped query CloudPilot sends is served for the seeded group: a grouping would need dimension
-    values the bundle does not carry, and is refused instead of invented.
+    K8S-FINAL R2 (measured on HML 2026-12-18): the answer comes from the SAME source as the subscription-scope
+    Query CloudPilot ingests — the served estate, projected by ``project_cost_query``. The node resource
+    group's daily total is the subscription projection grouped by ``ResourceId`` and filtered to the
+    ``Microsoft.ContainerService/managedClusters`` resource of the cluster seeded into kwok. It is no longer
+    derived from the bundle's ``cost_days``: that profile is built from a different estate window and
+    answered 3.0453 for 2026-12-01 while the subscription answered 6.4142 for the same cluster.
+
+    Any other ``MC_`` group holds no cost in this estate and answers no rows, as a real group with no usage
+    does. A subscription or any other resource-group scope keeps the whole-estate projection it always had.
+    Only the ungrouped daily query CloudPilot sends is served for the seeded group: a grouping would need
+    dimension values this per-cluster answer does not carry, and is refused instead of invented.
     """
     match = _NODE_RESOURCE_GROUP_SCOPE.search(scope)
     if match is None:
@@ -263,12 +273,63 @@ def _node_resource_group_projection(
         raise AzureApiError(
             400, code=CODE_INVALID_REQUEST, message="A node resource group answers daily granularity only."
         )
-    start, end = _time_window(body)
-    rows = [
-        [*([cost] * len(aggregations)), usage_date, cur]
-        for cost, usage_date, cur in seeded.cost_rows_for_window(currency, start, end)
-    ]
+    rows = _seeded_cluster_cost_rows(estate, seeded, aggregations)
     return {"columns": columns, "rows": rows}
+
+
+def _seeded_cluster_arm_id(seeded: k8s_bundle.SeededCluster) -> str:
+    """The ARM id the estate's Query projection publishes for the seeded managedClusters resource."""
+    return (
+        f"/subscriptions/{seeded.subscription_id}/resourceGroups/{seeded.resource_group}"
+        f"/providers/Microsoft.ContainerService/managedClusters/{seeded.name}"
+    )
+
+
+def _seeded_cluster_cost_rows(
+    estate: Any, seeded: k8s_bundle.SeededCluster, aggregations: dict[str, str]
+) -> list[list[object]]:
+    """Daily, ungrouped rows of the seeded cluster, from the subscription-scope projection itself.
+
+    ``project_cost_query`` is the source of the subscription-scope Query answer (and so of the billing
+    CloudPilot ingests). Grouped by ``ResourceId`` the cluster's ``managedClusters`` resource owns exactly
+    one row per day; keeping those rows and dropping the dimension column is the node resource group
+    answer. The two answers are therefore the same number by construction (K8S-FINAL R2).
+
+    Only the cluster's own billing lines are projected (the projection buckets by period and ResourceId,
+    so the subset gives the same rows as filtering the whole subscription answer — without paying for a
+    full-estate projection on every one-day sync query).
+    """
+    cluster_uuid = next(
+        (
+            resource.identity.uuid
+            for resource in estate.resources
+            if resource.resource_type == "aks_cluster"
+            and resource.resource_name == seeded.name
+            and resource.parent_scope_id == seeded.scope_label
+        ),
+        None,
+    )
+    if cluster_uuid is None:
+        return []
+    cluster_lines = tuple(
+        line for line in estate.billing_lines if line.resource_uuid == cluster_uuid
+    )
+    grouped = project_cost_query(
+        replace(estate, billing_lines=cluster_lines),
+        granularity="daily",
+        aggregations=aggregations,
+        dimensions=["ResourceId"],
+    )
+    wanted = _seeded_cluster_arm_id(seeded).casefold()
+    aliases = len(aggregations)
+    date_index = aliases
+    resource_index = aliases + 1
+    rows: list[list[object]] = []
+    for row in grouped["rows"]:
+        if str(row[resource_index]).casefold() != wanted:
+            continue
+        rows.append([*row[:aliases], row[date_index], row[-1]])
+    return rows
 
 
 def _query_response(request: Request, body: dict[str, Any], scope: str = "") -> dict[str, Any]:
@@ -278,7 +339,7 @@ def _query_response(request: Request, body: dict[str, Any], scope: str = "") -> 
     dimensions = _grouping(body)
     estate = get_estate(request)
     settings = get_settings(request)
-    projected = _node_resource_group_projection(scope, body, aggregations, dimensions, estate.currency)
+    projected = _node_resource_group_projection(scope, body, aggregations, dimensions, estate)
     if projected is None:
         projected = project_cost_query(
             estate,
