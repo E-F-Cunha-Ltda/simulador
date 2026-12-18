@@ -29,15 +29,20 @@ from tools.synthetic_clouds.validate import integrity
 #: SIM-K8S-F2 updated it again: the AKS node (Standard_D2s_v4, westeurope) moved from $0.192/h to the Azure
 #: Retail Prices $0.115/h and the GKE node (e2-standard-2, southamerica-east1) from $0.134/h to the
 #: published $0.1063704/h (resources and commitments unchanged).
+# K8S-FINAL (2026-12-18): the FR-D4 duplicate_billing_lines copies are retired from the estate.
+# Proof that ONLY the billing lines index moved: for BOTH seeds the resources digest and the
+# commitments digest are byte-identical to the previous baseline; only the lines digest changes
+# (the ~2% :dup copies are gone). The 24h cap lives at the FOCUS ConsumedQuantity level (usage), not
+# in the priced quantity, so pricing_quantity/commitment quantities are untouched.
 _BASELINE = {
     42: (
         "3082dae8d4a779c64fe9aae46661a1d6eabad282871fe9cedeef95fc794e337c",
-        "00a5e4b6b5da6062a991b0dc20184c160d2c463de97ffeddae6dbf9c1a2e0751",
+        "bbbd463c99c20474b03e3d4be9ab4e55921f1f7e482f6d02c33c34ac15dddf7d",
         "d6eba84120bf04b3da917fcd5b9af5cb5082ad4e691aed4ede24652d9bf4fba4",
     ),
     123: (
         "33d7b2bacf726284bf7be783f2e7d5321797eb994faa38496670b601938a5d43",
-        "4fc9dbc26474504c69fbe28047bebf97887cd8d287cb0ab0909960c063202a32",
+        "1587a08a527e9d6b9517efede42d539ca1f2d1026d26bb64eda84a09a66b7178",
         "ed18eb03409cdb266ae9652834c208842c6328f9a33c9fff16e756ddcf535f44",
     ),
 }

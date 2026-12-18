@@ -203,6 +203,7 @@ from tools.synthetic_clouds.model.commitments import Commitment
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.render.aws_cluster_tag import cluster_name_tags
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.base import RenderError
 from tools.synthetic_clouds.render.markers import unmarked_name
 
@@ -629,7 +630,7 @@ class _Lookups:
             self.commitment_kind_by_scope.setdefault(commitment.scope_id, commitment.kind)
 
 
-def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
+def _record(line: BillingLine, lookups: _Lookups, consumed_scales: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return the 60-column record for ``line``; ``Tags`` is the caller's to set."""
     resource = lookups.resource_by_uuid.get(line.resource_uuid) if line.resource_uuid else None
     resource_type = resource.resource_type if resource is not None else ""
@@ -719,7 +720,7 @@ def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
         "CommitmentDiscountType": commitment_kind if has_commitment else "",
         "CommitmentDiscountStatus": line.commitment_discount_status or "",
         "CommitmentDiscountUnit": "" if commitment is None else commitment.unit,
-        "ConsumedQuantity": _money(line.pricing_quantity),
+        "ConsumedQuantity": _money(consumed_hours_quantity(line, consumed_scales)),
         "ConsumedUnit": line.pricing_unit,
         "ContractedCost": _money(line.contracted_cost),
         "ContractedUnitPrice": _unit_price(line.contracted_cost, line.pricing_quantity),
@@ -806,10 +807,12 @@ def _require_columns(record: dict[str, Any]) -> None:
 
 def _rows(estate: CanonicalEstate, lines: list[BillingLine]) -> list[dict[str, Any]]:
     lookups = _Lookups(estate)
+    # K8S-FINAL / R3: the consumed Hours of a resource-day are capped at 24 h
+    consumed_scales = consumed_scale_by_line(estate.billing_lines)
     rows: list[dict[str, Any]] = []
     checked = False
     for line in lines:
-        record = _record(line, lookups)
+        record = _record(line, lookups, consumed_scales)
         record["Tags"] = _tag_json(line, lookups)
         if not checked:
             _require_columns(record)

@@ -169,7 +169,7 @@ function New-Oneshot {
     Write-Unit "quadlet/$Name.container" $lines
 }
 New-Oneshot 'sim-k8s-bundle' 'One-shot: write the cluster bundles and the Karpenter instance types of the three clouds into sim-k8s-state' @('hml-network.service') `
-    @('Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U', 'Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro', 'Environment=SEED=123') 1536 'k8s-bundle.sh' -Remain -SwapMiB 256 -AsOfEnv
+    @('Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U', 'Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro', 'Environment=SEED=123', 'Environment=K8S_CLUSTER_EKS=eks-cluster-0171', 'Environment=K8S_CLUSTER_AKS=aks-cluster-0043', 'Environment=K8S_CLUSTER_GKE=gke-cluster-0077') 1536 'k8s-bundle.sh' -Remain -SwapMiB 256 -AsOfEnv
 
 $seedEnv = @('Volume=sim-k8s-state.volume:/k8s:ro', "Volume=$Config/k8s:/k8s-secrets:ro", "Volume=$Config/bin:/opt/hml-bin:ro", 'UserNS=keep-id:uid=10001,gid=10001')
 # Only EKS/GKE have a karpenter Service/Pod to point at the pod address; AKS (managed NAP) has none.

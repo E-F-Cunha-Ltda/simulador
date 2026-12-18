@@ -207,16 +207,21 @@ def test_gke_cluster_lines_carry_the_cluster_label_only_in_the_detailed_export()
     resource_names = mod._resource_name_by_uuid(estate)
     clusters = mod.gke_cluster_uuids(estate)
     sources = mod._value_sources(estate)
-    cluster_lines = [line for line in gcp_lines if line.resource_uuid in clusters and line.k8s_namespace is None]
+    # K8S-FINAL: the FR-D4 duplicate lines are retired, so c15 splits every cluster
+    # Usage line into namespace shares (k8s_namespace set; the F4/NIT-2 rule gives
+    # those the label in the standard export too, see test_topology_k8s_cluster_label_injected).
+    # The pre-split cluster line is rebuilt here as a local fixture (same fields,
+    # k8s_namespace=None) so the detailed-only rule can still be checked.
+    cluster_lines = [line for line in gcp_lines if line.resource_uuid in clusters]
     assert cluster_lines, "no billing line of a gke_cluster resource"
-    for line in cluster_lines:
-        standard = mod._standard_values(line, estate, credits_by_line, resource_names, "us", sources)
-        assert mod.GKE_CLUSTER_LABEL not in {entry["key"] for entry in standard["labels"]}
-        detailed = mod.detailed_values(line, standard, resource_names, clusters)
-        keys = [entry["key"] for entry in detailed["labels"]]
-        assert keys.count(mod.GKE_CLUSTER_LABEL) == 1
-        assert line.resource_uuid is not None
-        assert {e["key"]: e["value"] for e in detailed["labels"]}[mod.GKE_CLUSTER_LABEL] == resource_names[line.resource_uuid]
+    cluster_line = replace(cluster_lines[0], k8s_namespace=None)
+    standard = mod._standard_values(cluster_line, estate, credits_by_line, resource_names, "us", sources)
+    assert mod.GKE_CLUSTER_LABEL not in {entry["key"] for entry in standard["labels"]}
+    detailed = mod.detailed_values(cluster_line, standard, resource_names, clusters)
+    keys = [entry["key"] for entry in detailed["labels"]]
+    assert keys.count(mod.GKE_CLUSTER_LABEL) == 1
+    assert cluster_line.resource_uuid is not None
+    assert {e["key"]: e["value"] for e in detailed["labels"]}[mod.GKE_CLUSTER_LABEL] == resource_names[cluster_line.resource_uuid]
     other = next(line for line in gcp_lines if line.resource_uuid and line.resource_uuid not in clusters)
     plain = mod._standard_values(other, estate, credits_by_line, resource_names, "us", sources)
     assert mod.detailed_values(other, plain, resource_names, clusters)["labels"] == plain["labels"]

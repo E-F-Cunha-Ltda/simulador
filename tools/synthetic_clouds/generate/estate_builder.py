@@ -31,7 +31,6 @@ from tools.synthetic_clouds.generate.consumption import daily_quantity
 from tools.synthetic_clouds.generate.naming import resource_name
 from tools.synthetic_clouds.generate.realism import (
     apply_untagged,
-    duplicate_billing_lines,
     make_null_resource_line,
 )
 from tools.synthetic_clouds.model.attachment import DiskProfile, PublicIpProfile
@@ -3482,7 +3481,7 @@ class EstateBuilder:
         list_prices, contracted = self._build_prices(scoped)
         consumption, billing, covered_quantity = self._build_consumption_and_billing(scoped, commitment_rows)
 
-        billing = duplicate_billing_lines(billing, stream_rng(self.seed, "duplicate-lines"))
+        # K8S-FINAL / R3: no duplicate lines in the billing (FR-D4 copy retired).
         billing.append(
             make_null_resource_line(
                 identity=self.identity,

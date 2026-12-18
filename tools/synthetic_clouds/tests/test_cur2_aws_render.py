@@ -45,6 +45,7 @@ from tools.synthetic_clouds.generate import constants as const
 from tools.synthetic_clouds.generate.estate_builder import build_estate
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.render import cur2_aws, focus_aws
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.base import get_renderer, registered_names
 from tools.synthetic_clouds.render.markers import SYNTH_NAME_PREFIX, unmarked_name
 from tools.synthetic_clouds.scenarios.emit import apply_all
@@ -289,7 +290,10 @@ def test_costs_and_rates_are_projections_of_the_lines_own_costs(
         assert row["line_item_unblended_cost"] == str(line.billed_cost.quantize(_SIX))
         assert row["line_item_net_unblended_cost"] == str(line.effective_cost.quantize(_SIX))
         assert row["pricing_public_on_demand_cost"] == str(line.list_cost.quantize(_SIX))
-        assert row["line_item_usage_amount"] == str(line.pricing_quantity.quantize(_SIX))
+        # K8S-FINAL / R3: line_item_usage_amount is the CONSUMED Hours quantity, capped
+        # per resource-day at 24 h; pricing_quantity (the priced amount) is unchanged.
+        _scales = consumed_scale_by_line(estate.billing_lines)
+        assert row["line_item_usage_amount"] == str(consumed_hours_quantity(line, _scales).quantize(_SIX))
         if line.pricing_quantity != 0:
             for column, cost in (
                 ("line_item_unblended_rate", line.billed_cost),
