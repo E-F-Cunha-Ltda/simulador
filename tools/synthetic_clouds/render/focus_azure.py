@@ -97,6 +97,8 @@ default: absence is absence, and the reason for every absence is declared.
 
 from __future__ import annotations
 
+from tools.synthetic_clouds.model.azure_arm import arm_resource_id
+
 import csv
 import io
 import json
@@ -608,6 +610,23 @@ def _resource_id(line: BillingLine) -> str:
     return "" if line.resource_uuid is None else line.resource_uuid
 
 
+
+
+def _arm_resource_id(line: BillingLine, resource: Any, seed: int) -> str:
+    """K8S-FINAL / item 4: the ARM id of the line's resource (``ResourceId``).
+
+    Empty for the FR-D5 null line; the ARM id from ``azure_arm.arm_resource_id``
+    (same table as ``azure_sim.projections.arm.resource_id_for``); the estate's
+    uuid only as the last resort for a type that serves no ARM path.
+    """
+    if line.resource_uuid is None:
+        return ""
+    if resource is not None:
+        arm = arm_resource_id(resource, seed=seed)
+        if arm:
+            return arm
+    return line.resource_uuid
+
 def _tag_json(line: BillingLine) -> str:
     """``Tags`` in the ONE encoding both writers use: a JSON list of ``[key, value]``."""
     return json.dumps([[key, value] for key, value in line.tags], sort_keys=False)
@@ -799,8 +818,8 @@ def _record(
             ),
             "RegionId": line.region_id,
             "RegionName": line.region_name,
-            "ResourceId": _resource_id(line),
-            "ResourceName": "" if line.resource_uuid is None else line.resource_uuid,
+            "ResourceId": _arm_resource_id(line, resource, seed),
+            "ResourceName": "" if resource is None else resource.resource_name,
             "ResourceType": "" if resource is None else resource.resource_type,
             "ServiceCategory": line.service_category,
             "ServiceName": line.service_name,
