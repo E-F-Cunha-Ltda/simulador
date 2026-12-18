@@ -97,6 +97,8 @@ official details are flagged at the point of emission and listed in the
 
 from __future__ import annotations
 
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
+
 import json
 import re
 import uuid
@@ -1338,7 +1340,7 @@ def _standard_values(
         "location.location": zone or line.region_id or location,
         "location.country": _country_from_region(line.region_id),  # TODO-verificar #8
         "location.region": line.region_id,  # M1: direct projection (production REGION consumer)
-        "usage.amount": _to_float(line.pricing_quantity),
+        "usage.amount": _to_float(consumed_hours_quantity(line, _consumed_scales_for(estate))),
         "usage.unit": line.pricing_unit,
         "usage.amount_in_pricing_units": _to_float(line.pricing_quantity),
         "usage.pricing_unit": line.pricing_unit,
@@ -1398,6 +1400,23 @@ def _standard_values(
 #: line billed to a GKE cluster, and never on the standard table.
 GKE_CLUSTER_LABEL = "goog-k8s-cluster-name"
 
+
+
+# K8S-FINAL / R3: consumed Hours per resource-day <= 24 h (pricing quantity untouched).
+# The scale map is memoised per estate object (kept alive by the tuple) - the topology
+# renderer calls _standard_values once per line.
+_CONSUMED_SCALES: dict[int, tuple[object, dict]] = {}
+
+
+def _consumed_scales_for(estate: CanonicalEstate) -> dict:
+    hit = _CONSUMED_SCALES.get(id(estate))
+    if hit is not None and hit[0] is estate:
+        return hit[1]
+    scales = consumed_scale_by_line(estate.billing_lines)
+    if len(_CONSUMED_SCALES) > 16:
+        _CONSUMED_SCALES.clear()
+    _CONSUMED_SCALES[id(estate)] = (estate, scales)
+    return scales
 
 def gke_cluster_uuids(estate: CanonicalEstate) -> frozenset[str]:
     """The uuids of the estate's GKE clusters (resource type ``gke_cluster``)."""

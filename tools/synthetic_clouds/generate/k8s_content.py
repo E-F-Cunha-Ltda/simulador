@@ -65,6 +65,11 @@ CLUSTER_TYPES = {"aws": "eks_cluster", "azure": "aks_cluster", "gcp": "gke_clust
 
 #: The account of the HML CloudPilot per cloud (deploy/vps02/bin/seed_hml_accounts.py, seed 123).
 #: GCP is the billing account because the seed registers the billing export, not one project.
+#: K8S-FINAL: the cluster NAME repeats across GCP projects (gke-cluster-0077 exists in
+#: contoso-prod-01/02/03). The HML CloudPilot configuration names the cluster in
+#: contoso-prod-01 (seed_hml_accounts.K8S_CLUSTERS); a name pin prefers that project.
+HML_CLUSTER_PROJECTS = {"gcp": "contoso-prod-01"}
+
 HML_ACCOUNTS = {
     "aws": "911368690069",
     "azure": "61a34ffc-2128-56dd-b7ac-46c52a64fb77",
@@ -280,11 +285,23 @@ def select_cluster(estate: CanonicalEstate, account: str, cloud: str, *, pin: st
     """
     wanted = CLUSTER_TYPES[cloud]
     if pin:
-        for resource in sorted(estate.resources, key=lambda r: r.identity.uuid):
-            if resource.resource_type != wanted:
-                continue
-            if pin in (resource.identity.uuid, resource.resource_name):
+        # K8S-FINAL: the pin names the cluster, and the cluster NAME repeats across
+        # accounts (the HML AWS estate has eks-cluster-0171 in three accounts). The
+        # pin therefore only picks among the resources OWNED by the account.
+        candidates = [
+            r for r in sorted(estate.resources, key=lambda r: r.identity.uuid)
+            if r.resource_type == wanted and pin in (r.identity.uuid, r.resource_name)
+        ]
+        preferred = HML_CLUSTER_PROJECTS.get(cloud)
+        if preferred:
+            for resource in candidates:
+                if resource.parent_scope_id == preferred:
+                    return resource
+        for resource in candidates:
+            if _account_matches(estate, resource, account, _window_lines(estate, resource.identity.uuid)):
                 return resource
+        if candidates:
+            return candidates[0]
         raise ValueError(f"no {wanted} named/uuid {pin!r} in the estate")
     best: tuple[Decimal, str, Resource] | None = None
     for resource in sorted(estate.resources, key=lambda r: r.identity.uuid):

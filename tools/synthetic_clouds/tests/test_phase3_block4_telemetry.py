@@ -27,16 +27,18 @@ from tools.synthetic_clouds.validate.integrity import IntegrityError
 #: SIM-K8S-F2 updated it again: the AKS node (Standard_D2s_v4, westeurope) moved from $0.192/h to the Azure
 #: Retail Prices $0.115/h and the GKE node (e2-standard-2, southamerica-east1) from $0.134/h to the
 #: published $0.1063704/h (resources, metric series and signals unchanged).
+# K8S-FINAL (2026-12-18): FR-D4 duplicate billing lines retired. For both seeds ONLY index 1 (the billing
+# lines digest) changes; resources, metrics and signals digests are byte-identical (verified before/after).
 PRE_EXISTING_DIGESTS = {
     42: (
         "3085fdedc7f96914e7b8cad3cf3cba33a7a437b246855ec68ea6f6cf4a0c1ad3",
-        "1c9a02ebb96fac5613664ee3b4585c152e02e329dabd59b35176a49870f66248",
+        "ae107f69e130e4e5e56019264940056d03928a0ef6063450122af54b75ea56dd",
         "10828670e68bb74f7a0b545ce5bc60a340fbd9f12caeddf8a188e41c88c87205",
         "b014f385c430516205092ea99a5212967dfde8e60fe351fc7a6fb3fd2969bac1",
     ),
     123: (
         "dd43f5be2312288601a21518bb27ff25c398a0b5271fa890a1e2923c8dca6fd6",
-        "7a7d8cf10492cb2866ad79b3b3ccdaeefbe1757027cbf861fee27265526a057d",
+        "e4c11a0e833f2bc35aa550b2a8399ec53cb8f7a7e2d00f17072739b3e4f6bdfd",
         "f3c7f9732a6570225603f91c02b19746e37c7591a9c8e15391408e9abb101e49",
         "9229f9575f8cea1fe8be9517bc5e0e0eaf3fd2d0386ab4d2854a12b0ecd1983b",
     ),

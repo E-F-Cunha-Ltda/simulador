@@ -114,6 +114,7 @@ from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.identity import azure_subscription_guid
 from tools.synthetic_clouds.model.resource import Resource
 from tools.synthetic_clouds.render.base import RenderError
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.markers import unmarked_name
 
 _SIX = Decimal("0.000001")
@@ -693,6 +694,7 @@ def _record(
     names: _AccountNames,
     commitments: _Commitments,
     resources: _Resources,
+    consumed_scales: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return one FOCUS row: every emitted column, empty unless it has a source.
 
@@ -774,7 +776,7 @@ def _record(
             "CommitmentDiscountId": line.commitment_discount_id or "",
             "CommitmentDiscountName": "" if commitment is None else unmarked_name(commitment.name),
             "CommitmentDiscountType": commitment_kind if has_commitment else "",
-            "ConsumedQuantity": _money(line.pricing_quantity),
+            "ConsumedQuantity": _money(consumed_hours_quantity(line, consumed_scales)),
             "ConsumedUnit": line.pricing_unit,
             "ContractedCost": _money(line.contracted_cost),
             "ContractedUnitPrice": _unit_price(line.contracted_cost, line.pricing_quantity),
@@ -878,11 +880,14 @@ def _rows(estate: CanonicalEstate) -> list[dict[str, Any]]:
     names = _AccountNames(estate)
     commitments = _Commitments(estate)
     resources = _Resources(estate)
+    # K8S-FINAL / R3: consumed Hours per resource-day <= 24 h (pricing_quantity untouched)
+    consumed_scales = consumed_scale_by_line(estate.billing_lines)
     rows: list[dict[str, Any]] = []
     checked = False
     for line in _sorted_lines(estate):
         record = _record(
-            line, seed=estate.seed, names=names, commitments=commitments, resources=resources
+            line, seed=estate.seed, names=names, commitments=commitments, resources=resources,
+            consumed_scales=consumed_scales,
         )
         record["Tags"] = _tag_json(line)
         if not checked:

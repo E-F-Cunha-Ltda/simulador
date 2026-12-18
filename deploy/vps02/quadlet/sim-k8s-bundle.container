@@ -9,6 +9,9 @@ Image=ghcr.io/efcunha/simulador-generator:__SIM_TAG__
 Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U
 Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro
 Environment=SEED=123
+Environment=K8S_CLUSTER_EKS=eks-cluster-0171
+Environment=K8S_CLUSTER_AKS=aks-cluster-0043
+Environment=K8S_CLUSTER_GKE=gke-cluster-0077
 Environment=K8S_AS_OF=2026-12-06T12:00:00Z
 Exec=sh /opt/hml-bin/k8s-bundle.sh
 DropCapability=ALL

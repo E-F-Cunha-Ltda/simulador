@@ -29,6 +29,12 @@ BUNDLE_SCHEMA_VERSION = 1
 #: HML estate per cloud (deploy/vps02/bin/init-env.sh: SEED=123, aws medium, azure/gcp small).
 HML_PROFILE = {"aws": "medium", "azure": "small", "gcp": "small"}
 HML_SEED = 123
+#: K8S-FINAL (decision 2026-12-18): the cluster of the bundles is FIXED per cloud by
+#: K8S_CLUSTER_EKS/AKS/GKE (the units set them): the "largest billed cost" rule
+#: changes with the window - after the Hours cap the GKE winner became
+#: gke-cluster-0057 instead of the gke-cluster-0077 the workspace seeds and CloudPilot
+#: knows. The env var pins it; this map is the documented default.
+HML_CLUSTER_PINS = {"aws": "eks-cluster-0171", "azure": "aks-cluster-0043", "gcp": "gke-cluster-0077"}
 #: CloudPilot native allocation weights (backend/app/services/k8s_finops/providers/gcp.py:722).
 CPU_WEIGHT, MEM_WEIGHT = Decimal("0.6"), Decimal("0.4")
 _CENT = Decimal("0.0001")
@@ -86,7 +92,9 @@ def build_bundle(
     profile = profile or HML_PROFILE[cloud]
     estate = build_estate(seed, profile, "USD", sim_start=sim_start, window_days=window_days)
     account = HML_ACCOUNTS[cloud]
-    cluster = select_cluster(estate, account, cloud, pin=cluster_pin)
+    # K8S-FINAL: the pin is the rule for the HML bundles (see HML_CLUSTER_PINS)
+    effective_pin = cluster_pin or HML_CLUSTER_PINS.get(cloud)
+    cluster = select_cluster(estate, account, cloud, pin=effective_pin)
     content = build_cluster_content(estate, cluster, seed=seed, as_of=as_of, cloud=cloud)
     return {
         "schema_version": BUNDLE_SCHEMA_VERSION,
