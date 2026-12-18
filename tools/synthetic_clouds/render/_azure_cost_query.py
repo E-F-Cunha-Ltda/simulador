@@ -58,7 +58,7 @@ from tools.synthetic_clouds.model.billing import BillingLine
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.identity import azure_subscription_guid
 from tools.synthetic_clouds.model.azure_arm import arm_resource_id
-from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
+from tools.synthetic_clouds.render.consumed_hours import CONSUMED_HOURS_CAP, consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.markers import unmarked_name
 
 _SIX = Decimal("0.000001")
@@ -332,18 +332,61 @@ def project_cost_query(
     ]
     lookups = _build_lookups(estate)
     consumed_scales = consumed_scale_by_line(estate.billing_lines)
-    return {
-        "columns": build_columns(aggregations=aggregations, dimensions=dimensions),
-        "rows": build_rows(
-            azure_lines, consumed_scales=consumed_scales,
-            granularity=granularity,
-            currency=estate.currency,
-            aggregations=aggregations,
-            dimensions=dimensions,
-            lookups=lookups,
-        ),
-    }
+    columns = build_columns(aggregations=aggregations, dimensions=dimensions)
+    rows = build_rows(
+        azure_lines, consumed_scales=consumed_scales,
+        granularity=granularity,
+        currency=estate.currency,
+        aggregations=aggregations,
+        dimensions=dimensions,
+        lookups=lookups,
+    )
+    # K8S-FINAL / R3: the Query API aggregate SUM of UsageQuantity is also capped -
+    # the per-line cap is not enough once several meters of one resource are summed.
+    rows = _cap_usage_quantity_rows(rows, aggregations=aggregations, dimensions=dimensions)
+    return {"columns": columns, "rows": rows}
 
+
+
+def _cap_usage_quantity_rows(
+    rows: list[list[object]],
+    *,
+    aggregations: Mapping[str, str] | None,
+    dimensions: Sequence[str] | None,
+) -> list[list[object]]:
+    """K8S-FINAL / R3: cap the aggregated UsageQuantity of a (day, ResourceId) at 24 h.
+
+    The Query API SUMs the UsageQuantity measure over every line of a group, so
+    several meters of the same resource on the same day add up past 24 h even when
+    each line was capped.  Group the projected rows by (UsageDate, ResourceId) and,
+    when the total passes 24 h, scale the UsageQuantity column of the group so the
+    total is 24 h (the Cost columns are untouched).
+    """
+    if aggregations is None:
+        aggregations = {"PreTaxCost": "Cost"}
+    dims = list(dimensions if dimensions is not None else GROUPING_DIMENSIONS)
+    aliases = list(aggregations)
+    usage_indexes = [
+        index
+        for index, alias in enumerate(aliases)
+        if aggregations[alias] in {"UsageQuantity", "Quantity", "Usage"}
+    ]
+    if not usage_indexes or "ResourceId" not in dims:
+        return rows
+    date_index = len(aliases)
+    resource_index = date_index + 1 + dims.index("ResourceId")
+    totals: dict[tuple[object, object], Decimal] = {}
+    for row in rows:
+        key = (row[date_index], row[resource_index])
+        totals[key] = totals.get(key, Decimal("0")) + Decimal(str(row[usage_indexes[0]]))
+    for row in rows:
+        total = totals[(row[date_index], row[resource_index])]
+        if total <= CONSUMED_HOURS_CAP:
+            continue
+        factor = CONSUMED_HOURS_CAP / total
+        for index in usage_indexes:
+            row[index] = float(_money(Decimal(str(row[index])) * factor))
+    return rows
 
 def query_result(
     columns: Sequence[Mapping[str, str]],
