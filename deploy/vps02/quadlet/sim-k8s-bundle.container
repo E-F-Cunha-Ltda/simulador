@@ -14,7 +14,7 @@ Environment=K8S_CLUSTER_AKS=aks-cluster-0043
 Environment=K8S_CLUSTER_GKE=gke-cluster-0077
 Environment=K8S_SIM_START=2026-12-01
 Environment=K8S_WINDOW_DAYS=18
-Environment=K8S_AS_OF=2026-12-06T12:00:00Z
+Environment=K8S_AS_OF=2026-12-18T12:00:00Z
 Exec=sh /opt/hml-bin/k8s-bundle.sh
 DropCapability=ALL
 NoNewPrivileges=true

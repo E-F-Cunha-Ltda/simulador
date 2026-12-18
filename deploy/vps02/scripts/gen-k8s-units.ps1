@@ -26,7 +26,7 @@ $Kwok = 'registry.k8s.io/kwok/kwok:v0.8.0@sha256:6d25aa8fbdfe78845423160bf125b55
 $MetricsServer = 'registry.k8s.io/metrics-server/metrics-server:v0.8.1@sha256:b2d2efaf5ac3b366ed0f839d2412a2c4279d4fc2a2a733f12c52133faed36c41'
 # Decision D3 (plan.md): no horizontalpodautoscaling, nodelifecycle, podgc or garbage-collector.
 $Controllers = 'deployment,replicaset,statefulset,daemonset,job,cronjob,endpointslice,endpoint,namespace,serviceaccount,disruption'
-$AsOf = '2026-12-06T12:00:00Z'
+$AsOf = '2026-12-18T12:00:00Z'
 $Config = '%h/.config/cloudpilot-hml'
 # Pod addresses on hml.network (10.90.0.0/24, gateway .1): the top of the range, away from the sequential allocator.
 # The Karpenter add-on pod of EKS/GKE is pointed at the pod address (the shim listens there), see bin/k8s-seed.sh.
