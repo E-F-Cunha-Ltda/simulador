@@ -57,6 +57,8 @@ from tools.synthetic_clouds.generate.constants import PROVIDER_AZURE
 from tools.synthetic_clouds.model.billing import BillingLine
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.identity import azure_subscription_guid
+from tools.synthetic_clouds.model.azure_arm import arm_resource_id
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.markers import unmarked_name
 
 _SIX = Decimal("0.000001")
@@ -92,11 +94,14 @@ class _Lookups:
     seed: int
     subscription_name: dict[str, str]
     billing_account_name: dict[str, str]
+    # K8S-FINAL / item 4: uuid -> Resource, to build the ARM ResourceId in the Query API.
+    resource_by_uuid: dict[str, Any]
 
 
 def _build_lookups(estate: CanonicalEstate) -> _Lookups:
     return _Lookups(
         seed=estate.seed,
+        resource_by_uuid={r.identity.uuid: r for r in estate.resources},
         subscription_name={
             subscription.subscription_id: unmarked_name(subscription.name)
             for group in estate.azure_mgmt_groups
@@ -126,8 +131,17 @@ def _resource_group_name(line: BillingLine) -> str:
     return line.sub_account_id
 
 
-def _resource_id(line: BillingLine) -> str:
-    return "" if line.resource_uuid is None else line.resource_uuid
+def _resource_id(line: BillingLine, lookups: _Lookups | None = None) -> str:
+    """K8S-FINAL / item 4: the ARM id of the resource (the Query API publishes ResourceId.n    as the ARM resource id); the estate uuid only for a type with no ARM path."""
+    if line.resource_uuid is None:
+        return ""
+    if lookups is not None:
+        resource = lookups.resource_by_uuid.get(line.resource_uuid)
+        if resource is not None:
+            arm = arm_resource_id(resource, seed=lookups.seed)
+            if arm:
+                return arm
+    return line.resource_uuid
 
 
 def _period_key(line: BillingLine, granularity: str) -> date:
@@ -150,7 +164,7 @@ def _dimension_value(name: str, line: BillingLine, lookups: _Lookups, granularit
     if name == "ResourceLocation":
         return line.region_name
     if name == "ResourceId":
-        return _resource_id(line)
+        return _resource_id(line, lookups)
     if name == "SubscriptionId":
         return azure_subscription_guid(lookups.seed, line.sub_account_id)
     if name == "SubscriptionName":
@@ -232,10 +246,14 @@ def usage_date_cell(day_iso: str) -> int:
     return int(day_iso.replace("-", ""))
 
 
-def _measure_value(line: BillingLine, measure: str) -> Decimal:
-    """Return the value of one aggregation's source measure for a line."""
+def _measure_value(line: BillingLine, measure: str, consumed_scales: Mapping[str, Decimal] | None = None) -> Decimal:
+    """Return the value of one aggregation's source measure for a line.
+
+    K8S-FINAL / R3: the UsageQuantity (consumed Hours) is capped per resource-day at
+    24 h (`consumed_hours_quantity`); the Cost measure is untouched.
+    """
     if measure in {"UsageQuantity", "Quantity", "Usage"}:
-        return line.pricing_quantity
+        return consumed_hours_quantity(line, consumed_scales)
     # "Cost" is the only measure the estate carries as money; an alias asking
     # for anything else still sums the same as-charged cost, never a zero.
     return line.billed_cost
@@ -249,6 +267,7 @@ def build_rows(
     aggregations: Mapping[str, str] | None = None,
     dimensions: Sequence[str] | None = None,
     lookups: _Lookups | None = None,
+    consumed_scales: Mapping[str, Decimal] | None = None,
 ) -> list[list[object]]:
     """Return ``properties.rows`` — one row per (period, requested grouping).
 
@@ -269,7 +288,7 @@ def build_rows(
             sums = [Decimal("0") for _ in agg]
             buckets[key] = sums
         for index, measure in enumerate(agg.values()):
-            sums[index] += _measure_value(line, measure)
+            sums[index] += _measure_value(line, measure, consumed_scales)
     ordered = sorted(buckets.items(), key=lambda item: item[0])
     rows: list[list[object]] = []
     for key, sums in ordered:
@@ -312,10 +331,11 @@ def project_cost_query(
         line for line in estate.billing_lines if line.service_provider_name == PROVIDER_AZURE
     ]
     lookups = _build_lookups(estate)
+    consumed_scales = consumed_scale_by_line(estate.billing_lines)
     return {
         "columns": build_columns(aggregations=aggregations, dimensions=dimensions),
         "rows": build_rows(
-            azure_lines,
+            azure_lines, consumed_scales=consumed_scales,
             granularity=granularity,
             currency=estate.currency,
             aggregations=aggregations,
