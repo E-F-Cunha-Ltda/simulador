@@ -26,7 +26,7 @@ $Kwok = 'registry.k8s.io/kwok/kwok:v0.8.0@sha256:6d25aa8fbdfe78845423160bf125b55
 $MetricsServer = 'registry.k8s.io/metrics-server/metrics-server:v0.8.1@sha256:b2d2efaf5ac3b366ed0f839d2412a2c4279d4fc2a2a733f12c52133faed36c41'
 # Decision D3 (plan.md): no horizontalpodautoscaling, nodelifecycle, podgc or garbage-collector.
 $Controllers = 'deployment,replicaset,statefulset,daemonset,job,cronjob,endpointslice,endpoint,namespace,serviceaccount,disruption'
-$AsOf = '2026-12-06T12:00:00Z'
+$AsOf = '2026-12-18T12:00:00Z'
 $Config = '%h/.config/cloudpilot-hml'
 # Pod addresses on hml.network (10.90.0.0/24, gateway .1): the top of the range, away from the sequential allocator.
 # The Karpenter add-on pod of EKS/GKE is pointed at the pod address (the shim listens there), see bin/k8s-seed.sh.
@@ -169,7 +169,7 @@ function New-Oneshot {
     Write-Unit "quadlet/$Name.container" $lines
 }
 New-Oneshot 'sim-k8s-bundle' 'One-shot: write the cluster bundles and the Karpenter instance types of the three clouds into sim-k8s-state' @('hml-network.service') `
-    @('Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U', 'Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro', 'Environment=SEED=123', 'Environment=K8S_CLUSTER_EKS=eks-cluster-0171', 'Environment=K8S_CLUSTER_AKS=aks-cluster-0043', 'Environment=K8S_CLUSTER_GKE=gke-cluster-0077') 1536 'k8s-bundle.sh' -Remain -SwapMiB 256 -AsOfEnv
+    @('Volume=sim-k8s-state.volume:/app/tools/synthetic_clouds/out/k8s:U', 'Volume=%h/.config/cloudpilot-hml/bin:/opt/hml-bin:ro', 'Environment=SEED=123', 'Environment=K8S_CLUSTER_EKS=eks-cluster-0171', 'Environment=K8S_CLUSTER_AKS=aks-cluster-0043', 'Environment=K8S_CLUSTER_GKE=gke-cluster-0077', 'Environment=K8S_SIM_START=2026-12-01', 'Environment=K8S_WINDOW_DAYS=18') 1536 'k8s-bundle.sh' -Remain -SwapMiB 256 -AsOfEnv
 
 $seedEnv = @('Volume=sim-k8s-state.volume:/k8s:ro', "Volume=$Config/k8s:/k8s-secrets:ro", "Volume=$Config/bin:/opt/hml-bin:ro", 'UserNS=keep-id:uid=10001,gid=10001')
 # Only EKS/GKE have a karpenter Service/Pod to point at the pod address; AKS (managed NAP) has none.
