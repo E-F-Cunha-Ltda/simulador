@@ -225,6 +225,7 @@ import pyarrow.parquet as pq
 from tools.synthetic_clouds.fidelity.spec import SurfaceSpec, load_spec
 from tools.synthetic_clouds.model.billing import BillingLine
 from tools.synthetic_clouds.model.estate import CanonicalEstate
+from tools.synthetic_clouds.render.consumed_hours import consumed_hours_quantity, consumed_scale_by_line
 from tools.synthetic_clouds.render.aws_cluster_tag import cluster_name_tags
 from tools.synthetic_clouds.render.base import RenderError
 
@@ -425,7 +426,7 @@ def _pricing_term(line: BillingLine) -> str:
     return "On-Demand"
 
 
-def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
+def _record(line: BillingLine, lookups: _Lookups, consumed_scales: dict | None = None) -> dict[str, Any]:
     """Return the 131-column CUR 2.0 record for ``line``."""
     resource = lookups.resource_by_uuid.get(line.resource_uuid) if line.resource_uuid else None
     resource_type = resource.resource_type if resource is not None else ""
@@ -515,7 +516,7 @@ def _record(line: BillingLine, lookups: _Lookups) -> dict[str, Any]:
         "line_item_unblended_cost": _money(line.billed_cost),
         "line_item_unblended_rate": _unit_price(line.billed_cost, line.pricing_quantity),
         "line_item_usage_account_id": line.sub_account_id,
-        "line_item_usage_amount": _money(line.pricing_quantity),
+        "line_item_usage_amount": _money(consumed_hours_quantity(line, consumed_scales)),
         "line_item_usage_end_date": _stamp(line.charge_period_end),
         "line_item_usage_start_date": _stamp(line.charge_period_start),
         "line_item_usage_type": "",
@@ -655,10 +656,12 @@ def _require_columns(record: dict[str, Any]) -> None:
 
 def _rows(estate: CanonicalEstate, lines: list[BillingLine]) -> list[dict[str, Any]]:
     lookups = _Lookups(estate)
+    # K8S-FINAL / R3: consumed Hours per resource-day <= 24 h (priced quantity untouched)
+    consumed_scales = consumed_scale_by_line(estate.billing_lines)
     rows: list[dict[str, Any]] = []
     checked = False
     for line in lines:
-        record = _record(line, lookups)
+        record = _record(line, lookups, consumed_scales)
         if not checked:
             _require_columns(record)
             checked = True
