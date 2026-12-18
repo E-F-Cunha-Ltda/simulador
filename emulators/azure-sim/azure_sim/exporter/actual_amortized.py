@@ -76,12 +76,21 @@ def _cost_measure(line: BillingLine, export_type: str) -> Decimal:
     return line.effective_cost if export_type == "amortized" else line.billed_cost
 
 
-def _resource_id(line: BillingLine) -> str:
-    """Empty for the FR-D5 null-resource line (mirrors the FOCUS renderer, OA-4)."""
-    return "" if line.resource_uuid is None else line.resource_uuid
+def _resource_id(line: BillingLine, resource_ids: dict[str, str] | None = None) -> str:
+    """Empty for the FR-D5 null-resource line (mirrors the FOCUS renderer, OA-4).
+
+    K8S-FINAL / item 4: the ARM id of the resource when the caller passes the
+    uuid -> ARM map (tools.synthetic_clouds.model.azure_arm.arm_resource_id); the
+    estate uuid only when no map / no ARM path for the type.
+    """
+    if line.resource_uuid is None:
+        return ""
+    if resource_ids:
+        return resource_ids.get(line.resource_uuid, line.resource_uuid)
+    return line.resource_uuid
 
 
-def project_row(line: BillingLine, *, export_type: str, agreement: str) -> dict[str, str]:
+def project_row(line: BillingLine, *, export_type: str, agreement: str, resource_ids: dict[str, str] | None = None) -> dict[str, str]:
     """Project one ``BillingLine`` into an Actual/Amortized export row (official headers)."""
     headers = headers_for(agreement)
     return {
@@ -89,7 +98,7 @@ def project_row(line: BillingLine, *, export_type: str, agreement: str) -> dict[
         headers["sub_account_id"]: line.sub_account_id,
         headers["service_name"]: line.service_name,
         headers["region"]: line.region_name,
-        headers["resource_id"]: _resource_id(line),
+        headers["resource_id"]: _resource_id(line, resource_ids),
         headers["charge_period_start"]: line.charge_period_start.isoformat(),
         headers["cost"]: _money(_cost_measure(line, export_type)),
         headers["currency"]: line.currency,
@@ -114,7 +123,8 @@ def column_order(agreement: str) -> list[str]:
 
 
 def project_rows(
-    lines: Sequence[BillingLine], *, export_type: str, agreement: str
+    lines: Sequence[BillingLine], *, export_type: str, agreement: str,
+    resource_ids: dict[str, str] | None = None,
 ) -> list[dict[str, str]]:
     """Project an ordered sequence of billing lines (caller controls the sort)."""
-    return [project_row(line, export_type=export_type, agreement=agreement) for line in lines]
+    return [project_row(line, export_type=export_type, agreement=agreement, resource_ids=resource_ids) for line in lines]
