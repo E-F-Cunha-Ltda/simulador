@@ -134,6 +134,36 @@ def _require_path_segment(env: Mapping[str, str], key: str, default: str) -> str
     return value
 
 
+def _require_name_list(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """A comma-separated list of names. Empty means none.
+
+    The list names WHO is affected by the switch, not WHAT it does: a name that matches
+    nothing is ignored by the consumer, and a duplicated name is one name. The order the
+    operator wrote is kept.
+    """
+    raw = env.get(key, "")
+    items = tuple(part.strip() for part in raw.split(",") if part.strip())
+    seen: dict[str, None] = {}
+    for item in items:
+        seen.setdefault(item, None)
+    return tuple(seen)
+
+
+def aks_private_clusters(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The AKS clusters published with a PRIVATE endpoint (SIM-AG-1b).
+
+    The switch is the operator's and it is OFF by default: the list comes from
+    ``AZURE_SIM_AKS_PRIVATE_CLUSTERS`` and an empty list means every cluster keeps the
+    public document it always published. It is read from the ENVIRONMENT, and not from the
+    settings object, because the route that composes the answer
+    (``api/containerservice.py``) is not part of this phase's allowlist: the scenario is
+    therefore resolved where the answer is composed, the same way the gcp-sim reads its
+    own ``GCP_SIM_*`` variables at request time.
+    """
+    base: Mapping[str, str] = os.environ if env is None else env
+    return _require_name_list(base, "AZURE_SIM_AKS_PRIVATE_CLUSTERS")
+
+
 def _existing_file(env: Mapping[str, str], key: str) -> str:
     """A path env input: empty means unset, a set path must be a readable file (fail closed)."""
     value = env.get(key, "").strip()

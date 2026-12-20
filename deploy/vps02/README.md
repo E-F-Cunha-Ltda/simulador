@@ -229,9 +229,16 @@ instead of dialling the endpoint.
 | Piece | What it is |
 |---|---|
 | `AWS_SIM_EKS_PRIVATE_CLUSTERS` | the list of cluster names the `aws-sim` publishes with a private endpoint (comma separated). **Empty = the public scenario**: the published document is byte for byte the one before the flag existed (frozen by `emulators/aws-sim/aws_sim/tests/test_eks_private_cluster.py`) |
-| `gen-k8s-units.ps1 -EksPrivate` | the private variant of `nginx/k8s-front.conf`: the EKS server block refuses the connection with **444** instead of proxying it to the kwok apiserver, and logs every attempt (`access_log /dev/stdout eks_host`) |
-| `deploy.ps1 -Action K8sPrivate -Mode On\|Off` | the switch: it writes (On) or removes (Off) the scenario environment file `~/.config/cloudpilot-hml/sim-aws-private-env`, uploads the matching front conf and restarts **`sim-aws` and `sim-k8s-front` only** |
+| `AZURE_SIM_AKS_PRIVATE_CLUSTERS` | the same switch for the `azure-sim`: the listed AKS cluster gains `apiServerAccessProfile` (`enablePrivateCluster: true`, `enablePrivateClusterPublicFQDN: false`) and `privateFQDN`. **Empty = the public scenario** (frozen by `emulators/azure-sim/azure_sim/tests/test_aks_private_cluster.py`) |
+| `GCP_SIM_GKE_PRIVATE_CLUSTERS` | the same switch for the `gcp-sim`: the listed GKE cluster gains `controlPlaneEndpointsConfig` (public endpoint off, the internal address of the control plane, the DNS endpoint closed). **Empty = the public scenario** (frozen by `emulators/gcp-sim/tests/test_gke_private_cluster.py`) |
+| `GCP_SIM_GKE_DNS_ONLY_CLUSTERS` | the GKE variant with the public IP **off** and the DNS endpoint **open**: the cluster has a route, so the classification must not call it private |
+| `gen-k8s-units.ps1 -EksPrivate\|-AksPrivate\|-GkePrivate` | the private variant of `nginx/k8s-front.conf`: the server block of that cloud refuses the connection with **444** instead of proxying it to the kwok apiserver, and logs every attempt (`access_log /dev/stdout eks_host` / `aks_host` / `gke_host`) |
+| `deploy.ps1 -Action K8sPrivate -Mode On\|Off -Cloud eks\|aks\|gke\|all` | the switch: it writes (On) or removes (Off) the scenario environment file of the cloud (`~/.config/cloudpilot-hml/sim-{aws,azure,gcp}-private-env`), uploads the matching front conf and restarts **the emulator of that cloud and `sim-k8s-front` only**. The default is `eks`, the SIM-AG-1 |
 
+The GKE server block also serves the **DNS endpoint** of the control plane (`uid.southamerica-east1.gke.goog`, the address the
+`gcp-sim` publishes): in the DNS-only scenario the cluster has a route through it, and in the private scenario the front refuses
+it with the rest of the family. The alias is part of the generated unit (`sim-k8s-front.container`), so the file is never edited
+by hand.
 The counter of the front's access log is the proof that nobody dialled the endpoint directly: in the private scenario it stays
 at zero. `-Mode Off` is the rollback. The action is idempotent and prints the state (the environment variable, the block that
 refuses, the number of attempts counted so far). The committed unit of `sim-aws` is **not** changed by the repository: the
