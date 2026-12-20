@@ -63,6 +63,15 @@ def _estate(request: Request) -> CanonicalEstate:
     return estate
 
 
+def _private_clusters(request: Request) -> tuple[str, ...]:
+    """The clusters this simulator publishes with a PRIVATE endpoint (SIM-AG-1).
+
+    The list is the operator's (``AWS_SIM_EKS_PRIVATE_CLUSTERS``) and it is empty by default:
+    then every cluster keeps the public endpoint it always published.
+    """
+    return tuple(request.app.state.settings.eks_private_clusters)
+
+
 def _account(request: Request) -> str:
     """The account the request speaks for, decoded from its SigV4 credential.
 
@@ -89,7 +98,7 @@ async def describe_cluster(request: Request, name: str) -> Any:
     cluster = eks.find_cluster(estate, name, _account(request))
     if cluster is None:
         return _not_found(name)
-    return {"cluster": eks.cluster_document(estate, cluster)}
+    return {"cluster": eks.cluster_document(estate, cluster, _private_clusters(request))}
 
 
 @router.get("/clusters/{name}/node-groups")

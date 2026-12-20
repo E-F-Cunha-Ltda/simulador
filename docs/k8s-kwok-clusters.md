@@ -308,3 +308,59 @@ US$ 6,355972, `2026-11-10` → US$ 7,894911. Sem o pin, esses dias voltavam vazi
 **A imagem do gerador precisa ser reconstruída a cada mudança do `k8s_content`.** As flags vivem no código, não na
 unit: o `387ede3d` que os `.container` referenciam não tinha `--sim-start`/`--window-days` nem `--cluster`, então o
 bundle falhava com `unrecognized arguments` até a imagem nova (`387ede3d-win2`) ser construída e carregada.
+
+## 9. Cenário de EKS privado (SIM-AG-1)
+
+O agente outbound de coleta (ADR-K8S-01) existe para o cluster cujo API server **não tem rota** a partir do CloudPilot.
+Para provar isso de ponta a ponta é preciso um cluster **privado**: sem ele não há como mostrar que o produto classifica
+`private_no_route`, que **não** tenta conexão direta e que só o agente entrega o dado.
+
+**A alternância (padrão desligada).** O `aws-sim` publica o acesso do endpoint de cada cluster nos três membros que a EKS
+documenta (`resourcesVpcConfig`). O cenário público — o que o simulador sempre publicou — é `endpointPublicAccess: true`,
+`endpointPrivateAccess: false` e o conjunto de CIDRs aberto; o cenário privado é o **mesmo documento com os outros
+valores**: sem acesso público, o acesso privado ligado e nenhum CIDR (não há endpoint público para restringir). A lista
+vem de `AWS_SIM_EKS_PRIVATE_CLUSTERS` (nomes separados por vírgula) e **vazia** = todos os clusters seguem públicos, com
+o documento publicado byte a byte igual ao de antes da flag (congelado por teste:
+`emulators/aws-sim/aws_sim/tests/test_eks_private_cluster.py`).
+
+- A lista segue o **nome**, e o estate reutiliza um nome entre as três contas: um nome listado torna privado o cluster
+  desse nome em cada conta (um por conta, como o nome endereça dentro de uma conta). Na HML há um cluster por nuvem, então
+  a lista nomeia exatamente um cluster.
+- O `endpoint` **não muda**: é o mesmo hostname. Na HML o front continua servindo o nome e passa a **recusá-lo**.
+
+**O front recusa e conta.** Com o cenário ligado, o bloco EKS do `nginx/k8s-front.conf` gerado responde `444` em vez de
+fazer proxy para o apiserver do kwok — não há rota para um apiserver privado. Cada tentativa fica no log de acesso do front
+(`access_log /dev/stdout eks_host`, com o host e o status): **o contador do front é a prova** de que o produto não tentou
+conectar direto (o contador fica em zero). O bloco privado é gerado sob demanda (`gen-k8s-units.ps1 -EksPrivate`); o
+arquivo versionado continua sendo o público.
+
+**O interruptor na vps-02.** `deploy/vps02/scripts/deploy.ps1 -Action K8sPrivate -Mode On|Off`:
+
+```powershell
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode On    # o cenário privado
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode Off   # rollback: o cenário público
+```
+
+A ação é idempotente, imprime o estado (a variável de ambiente, o bloco que recusa e o contador de tentativas) e
+**reinicia só `sim-aws` e `sim-k8s-front`** — os `hml-*` e os clusters kwok não são tocados. O restart usa
+`systemctl --user --job-mode=ignore-requirements`: o `sim-front.service` tem `Requires=sim-aws.service` e um restart
+comum do `sim-aws` arrastaria o `sim-front` junto. O estado do cenário é o arquivo
+`~/.config/cloudpilot-hml/sim-aws-private-env`: no `On` o deploy escreve o arquivo e acrescenta
+`EnvironmentFile=<caminho absoluto>` à unit do `sim-aws` no host; no `Off` remove os dois. Não há prefixo `-` de
+arquivo opcional: o Quadlet 6.1.4 resolve o valor como caminho relativo (junta o diretório da unit) e o
+`podman --env-file` falha ao abrir. A unit versionada **não** é alterada, porque o cenário é uma decisão da HML e não
+do repositório. O `-Action Env` e o `-Action Units` reenviam o conf e a unit versionados, então a ação os restaura no
+fim (mesma unit, mesmo rollback).
+
+**O contrato no host local (medido, 2026-12-19).** O contrato contra o código real do CloudPilot roda com 60 falhas
+pré-existentes **neste host**, todas pela mesma causa: o harness (`tests/contract_cloudpilot/_product.py`) cifra a
+credencial da conta no formato Fernet legado, e o produto (INFISICAL-F5, `a655795b`, 2026-12-16) só aceita o envelope
+`infisical:v` — `CredentialEncryptionError: Unsupported credential ciphertext format`. Dos 3 testes deste cenário, 2 passam
+(o simulador privado publica o endpoint privado; o classificador real responde `private_no_route`/`cloud_api` sem tocar o
+front) e o 3º — a coleta completa, que precisa do cliente AWS da conta — cai nessa causa ambiental. O harness não é da
+allowlist da fase: corrigi-lo é tarefa do repositório, não deste cenário.
+
+**Estado:** o desenho e o teste local estão medidos (unit do `aws-sim` + contrato contra o código real do CloudPilot); a
+**execução na vps-02 é `NAO EXECUTADO`** — a HML pode estar em uso e a ação exige autorização do dono. O que a HML ganha
+com o cenário ligado: a descoberta do EKS cai em `private_no_route`, e a leitura direta e as escritas governadas do EKS
+ficam fora até o `-Mode Off`.

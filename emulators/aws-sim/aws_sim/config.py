@@ -53,6 +53,10 @@ class Settings:
     k8s_token_file: str = ""
     # FEAT-006: the cloudpilot-k8s-read document the account holds; its program runs on the simulated node (ssm_node).
     k8s_ssm_document: str = ""
+    # SIM-AG-1: the EKS clusters published with a PRIVATE endpoint (no public access at all). Empty — the default —
+    # means every cluster keeps the public endpoint and the published document is the one that existed before the
+    # flag: the switch changes the SCENARIO, not the contract of the surface.
+    eks_private_clusters: tuple[str, ...] = ()
 
 
 def _require_int(env: Mapping[str, str], key: str, default: str) -> int:
@@ -68,6 +72,20 @@ def _require_enum(env: Mapping[str, str], key: str, default: str, allowed: froze
     if value not in allowed:
         raise ConfigError(f"{key} must be one of {sorted(allowed)}, got {value!r}")
     return value
+
+
+def _require_name_list(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """A comma-separated list of names. Empty means none.
+
+    The list names WHO is affected by the switch, not WHAT it does: a name that matches
+    nothing is ignored by the consumer, and a duplicated name is one name. The order the
+    operator wrote is kept.
+    """
+    raw = env.get(key, "").strip()
+    if not raw:
+        return ()
+    names = tuple(part.strip() for part in raw.split(","))
+    return tuple(dict.fromkeys(name for name in names if name))
 
 
 def _existing_file(env: Mapping[str, str], key: str) -> str:
@@ -125,4 +143,5 @@ def load_settings(env: Mapping[str, str] | None = None, **overrides: object) -> 
         k8s_apiserver_ca_file=_existing_file(base, "AWS_SIM_K8S_APISERVER_CA_FILE"),
         k8s_token_file=_existing_file(base, "AWS_SIM_K8S_TOKEN_FILE"),
         k8s_ssm_document=_existing_file(base, "AWS_SIM_K8S_SSM_DOCUMENT"),
+        eks_private_clusters=_require_name_list(base, "AWS_SIM_EKS_PRIVATE_CLUSTERS"),
     )
