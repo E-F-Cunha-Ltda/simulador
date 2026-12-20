@@ -326,10 +326,10 @@ function Set-K8sPrivateState {
         Invoke-Vps02 "echo $($spec.variable)=$Cluster > $envFile"
         # The line is added once and only once (idempotent): the unit of the repository does
         # not carry it, because the scenario is a decision of the HML, not of the repository.
-        Invoke-Vps02 "grep -q '$($spec.env)' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=$envFile' $unitPath"
+        Invoke-Vps02 "grep -q '$($spec['env'])' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=$envFile' $unitPath"
     } else {
         Invoke-Vps02 "rm -f $envFile"
-        Invoke-Vps02 "sed -i '/$($spec.env)/d' $unitPath"
+        Invoke-Vps02 "sed -i '/$($spec['env'])/d' $unitPath"
     }
 }
 function Get-K8sPrivateCloudsOn {

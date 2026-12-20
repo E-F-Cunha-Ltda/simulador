@@ -99,7 +99,7 @@ def _rows(client, subscription_id: str) -> list[dict[str, Any]]:
         params={"$filter": f"resourceType eq '{_AKS_TYPE}'", "api-version": _RESOURCES_VERSION},
     )
     assert resp.status_code == 200, resp.text
-    return list(resp.json()["value"])
+    return list(json.loads(resp.text)["value"])
 
 
 def _row(client, app, name: str) -> dict[str, Any]:

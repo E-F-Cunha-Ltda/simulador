@@ -82,14 +82,14 @@ def _projects(client: TestClient) -> list[str]:
     """Every project the emulator serves."""
     resp = client.get("/v1/projects", headers=_AUTH)
     assert resp.status_code == 200, resp.text
-    return [str(project["projectId"]) for project in resp.json()["projects"]]
+    return [str(project["projectId"]) for project in json.loads(resp.text)["projects"]]
 
 
 def _rows(client: TestClient, project: str) -> list[dict[str, Any]]:
     """The clusters of one project, as the list publishes them."""
     resp = client.get(f"/container/v1/projects/{project}/locations/-/clusters", headers=_AUTH)
     assert resp.status_code == 200, resp.text
-    return list(resp.json()["clusters"])
+    return list(json.loads(resp.text)["clusters"])
 
 
 def _row(client: TestClient, project: str, name: str) -> dict[str, Any]:

@@ -172,7 +172,7 @@ def _private_endpoint(resource: Resource) -> str:
     The estate models no address for the cluster, and a fabricated one would be a number
     the estate never asserted. The address is derived from the resource's own uuid with
     the estate's own shape (``10.<a>.<b>.<c>``, the derivation of
-    ``generate/estate_builder.py``), so it is stable across calls and unique per
+    the generator's own ``estate_builder``), so it is stable across calls and unique per
     cluster.
     """
     digest = hashlib.sha256(f"ip:{resource.identity.uuid}".encode()).digest()

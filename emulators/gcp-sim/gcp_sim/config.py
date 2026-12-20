@@ -1,8 +1,8 @@
 """The gcp-sim scenario switches (SIM-AG-1b).
 
 The gcp-sim has no settings object: every ``GCP_SIM_*`` variable it reads is read from
-the environment where it is used (``fixtures.py``, ``monitoring_grpc.py``,
-``routers/bigquery_proxy.py``, ``k8s_bundle.py``). This module is the one place where
+the environment where it is used (the modules ``fixtures``, ``monitoring_grpc``,
+``bigquery_proxy`` and ``k8s_bundle``). This module is the one place where
 the scenario switches are parsed, so the rule of the list is written once:
 
 * the list names WHO is affected by the switch, not WHAT it does: a name that matches
