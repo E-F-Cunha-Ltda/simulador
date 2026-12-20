@@ -95,3 +95,21 @@ def test_the_verification_compares_the_cost_inside_the_run() -> None:
     payload = _payload(VERIFY)
     assert "cost_before" in payload
     assert "str(total) == str(cost_before)" in payload
+
+def test_the_sh_helper_keeps_the_output_of_a_failing_command() -> None:
+    # "systemctl --user is-active" answers "failed" on the stdout and exits with 3 when
+    # the unit is stopped: the state IS the evidence of the stop.
+    sh = _namespace(VERIFY)["sh"]
+    out, error = sh("exit 3", allow_failure=True)
+    assert error is None
+    out, error = sh("exit 3")
+    assert out is None
+    assert error is not None
+
+
+def test_the_verification_proves_the_stop_with_a_known_state() -> None:
+    # An unknown state (the reading failed) is not a proof of the stop.
+    payload = _payload(VERIFY)
+    assert "allow_failure" in payload
+    assert "stopped_states" in payload
+    assert "active in stopped_states" in payload
