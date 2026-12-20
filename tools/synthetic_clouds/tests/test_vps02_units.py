@@ -32,6 +32,11 @@ ALIAS_HOSTS = (
 )
 ALIAS_OWNERS = {"sim-azure", "sim-front", "sim-k8s-front"}
 OWN_IMAGE = re.compile(r"^ghcr\.io/efcunha/")
+#: The images this deploy BUILDS: they carry the tag of the deploy, the placeholder the
+#: generator renders on the host. The other images of the owner are only CONSUMED here: the
+#: outbound agent of the CloudPilot is published by its own release pipeline, and its digest is
+#: a fact of that release - nobody here can invent one - so it is pinned by digest.
+DEPLOY_BUILT_IMAGE = re.compile(r"^ghcr\.io/efcunha/simulador-")
 
 
 def _lines(path: Path) -> list[str]:
@@ -168,8 +173,8 @@ def test_aws_write_path_aliases_only_on_sim_front_in_the_hml_network() -> None:
 @pytest.mark.parametrize("unit", CONTAINERS, ids=lambda p: p.stem)
 def test_third_party_images_are_pinned_by_digest(unit: Path) -> None:
     (image,) = _values(unit, "Image")
-    if OWN_IMAGE.match(image):
-        assert re.search(r":(__SIM_TAG__|__CP_TAG__(-hml)?)$", image), f"{unit.name}: own image must use the deploy tag placeholder"
+    if DEPLOY_BUILT_IMAGE.match(image):
+        assert re.search(r":__SIM_TAG__$", image), f"{unit.name}: the image the deploy builds must carry the deploy tag placeholder"
     else:
         assert "@sha256:" in image, f"{unit.name}: {image} is not pinned by digest"
         assert not image.split("@")[0].endswith(":latest") or "@sha256:" in image
