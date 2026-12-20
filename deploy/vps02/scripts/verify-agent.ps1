@@ -30,6 +30,7 @@ Nothing is invented: a value that could not be read is a FAIL with the reason.
 import json
 import os
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -47,12 +48,29 @@ STALE_SECONDS = int(os.environ.get("VERIFY_STALE_SECONDS", "300"))
 EXPECTED_COST = os.environ.get("VERIFY_EXPECTED_COST", "")
 SKIP_MUTATING = os.environ.get("VERIFY_SKIP_MUTATING", "") == "1"
 FAILURES = []
+# The report is buffered so that the item "0 environment" can be printed FIRST: it says
+# whether the run is valid, and a verdict printed after the results reads as one more
+# result. The progress of each item still goes to stderr, so a long run is not silent.
+REPORT = []
+#: Where the fingerprint measured at the end of the items is written: the wrapper of the
+#: .ps1 reads it after restoring the state, because the restoration happens BETWEEN the
+#: two measurements of the payload and that window is part of the run.
+FINGERPRINT_FILE = "/tmp/verify-agent-fingerprint.json"
 
 
 def report(item, cloud, ok, measured):
     if not ok:
         FAILURES.append((item, cloud))
-    print("%-4s | %-34s | %-4s | %s" % ("PASS" if ok else "FAIL", item, cloud, measured), flush=True)
+    REPORT.append((("PASS" if ok else "FAIL"), item, cloud, measured))
+    print("   %s %s" % (item, cloud), file=sys.stderr, flush=True)
+
+
+def flush_report(environment):
+    """The item "0 environment" first, then the items of the run."""
+    if environment:
+        print(environment, flush=True)
+    for verdict, item, cloud, measured in REPORT:
+        print("%-4s | %-34s | %-4s | %s" % (verdict, item, cloud, measured), flush=True)
 
 
 def call(method, path, body=None, token=None):
@@ -173,16 +191,77 @@ def cost_of(overview):
     return value
 
 
+def runtime_fingerprint():
+    """The fingerprint of the runtime that answers the HML.
+
+    The HML is shared: another session can recreate the backend in the middle of a
+    measurement, and the evidence would then mix two environments. The fingerprint is
+    what makes that visible: the container (id, image, start) of the backend and of the
+    two workers that share its image, and the revision of the schema.
+
+    Nothing secret is read here: the ids, the images and the revision are not
+    credentials.
+    """
+    fingerprint = {}
+    for name in ("hml-backend", "hml-worker", "hml-beat"):
+        out, _ = sh("podman inspect %s --format '{{.Id}}|{{.Image}}|{{.State.StartedAt}}'" % name)
+        fingerprint[name] = (out or "").strip()
+    out, _ = sh("podman exec hml-backend /app/.venv/bin/python -m alembic current")
+    revision = ""
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if "(" in line and " " in line:
+            revision = line.split()[0]
+    fingerprint["revision"] = revision
+    return fingerprint
+
+
+def fingerprint_drift(before, after):
+    """The fields of the fingerprint that changed. Empty = the same environment."""
+    keys = sorted(set(before) | set(after))
+    return [key for key in keys if before.get(key) != after.get(key)]
+
+
+def environment_line(before, after):
+    """The item "0 environment": the run is evidence only if the runtime did not move."""
+    drift = fingerprint_drift(before, after)
+    if drift:
+        FAILURES.append(("0 environment", "hml"))
+        return ("FAIL | %-34s | %-4s | environment changed during the check | changed=%s | before=%s | after=%s"
+                % ("0 environment", "hml", ",".join(drift),
+                   json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True)))
+    return ("PASS | %-34s | %-4s | the runtime did not change (container, image, started_at, revision)"
+            % ("0 environment", "hml"))
+
+
+def write_fingerprint(fingerprint):
+    """Leaves the measured fingerprint for the wrapper of the .ps1."""
+    try:
+        with open(FINGERPRINT_FILE, "w", encoding="utf-8") as handle:
+            json.dump(fingerprint, handle, sort_keys=True)
+    except OSError:
+        pass
+
+
+def abort(before, message):
+    """An abort before the items: the run says why and publishes no partial report."""
+    after = runtime_fingerprint()
+    write_fingerprint(after)
+    flush_report(environment_line(before, after))
+    print(message)
+    return 2
+
+
 def main():
+    # The fingerprint BEFORE anything: the run measures ONE environment.
+    fingerprint_before = runtime_fingerprint()
     email = container_env("ADMIN_BOOTSTRAP_EMAIL")
     password = container_env("ADMIN_BOOTSTRAP_SECRET")
     if not email or not password:
-        print("FAIL | the admin of the HML is not reachable (no email and no password)")
-        return 2
+        return abort(fingerprint_before, "FAIL | the admin of the HML is not reachable (no email and no password)")
     status, login = call("POST", "/auth/login", {"email": email, "password": password})
     if status != 200 or not isinstance(login, dict) or "access_token" not in login:
-        print("FAIL | login of the admin of the HML (HTTP %s)" % status)
-        return 2
+        return abort(fingerprint_before, "FAIL | login of the admin of the HML (HTTP %s)" % status)
     token = login["access_token"]
     status, config = call("GET", "/finops/kubernetes/config", token=token)
     body = data(config) if isinstance(data(config), dict) else {}
@@ -196,8 +275,7 @@ def main():
         elif "/clusters/" in cluster_id or "container.googleapis.com" in cluster_id:
             clusters["gke"] = cluster_id
     if len(clusters) != len(CLOUDS):
-        print("FAIL | the three clusters of the HML | found %s" % sorted(clusters))
-        return 2
+        return abort(fingerprint_before, "FAIL | the three clusters of the HML | found %s" % sorted(clusters))
 
     # The cost of the HML BEFORE the check: the criterion is that the billing does not change
     # because of the agent, so the comparison happens inside the run.
@@ -410,6 +488,12 @@ def main():
     for line in (out or "").splitlines():
         report("8 memory of the unit", line.split(" ")[0], True, line)
 
+    # The fingerprint AFTER the items: if the runtime moved in between, the evidence
+    # mixes two environments and the run is not evidence.
+    fingerprint_after = runtime_fingerprint()
+    write_fingerprint(fingerprint_after)
+    flush_report(environment_line(fingerprint_before, fingerprint_after))
+
     print("")
     print("FAILURES: %d" % len(FAILURES))
     for item, cloud in FAILURES:
@@ -436,4 +520,31 @@ if (-not $SkipMutating) {
     Write-Host '==> the credential revoked by the check is re-created and the agent of the EKS is restarted'
     & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') -RevokeStale
     Invoke-Vps02 'systemctl --user restart sim-agent-eks.service'
+}
+
+# ── the window of the restoration ────────────────────────────────────────────
+# The payload measured the fingerprint before and after the items; the restoration
+# above happened BETWEEN those two measurements, so the runtime is read once more,
+# here, AFTER the state was restored. If it differs from the fingerprint the payload
+# left behind, the environment changed during the run: the run is not evidence and
+# the script fails (exit != 0) instead of publishing a mixed result.
+$fingerprintFile = '/tmp/verify-agent-fingerprint.json'
+$remoteFingerprint = 'printf ''hml-backend|''; podman inspect hml-backend --format "{{.Id}}|{{.Image}}|{{.State.StartedAt}}" 2>/dev/null; printf ''\nhml-worker|''; podman inspect hml-worker --format "{{.Id}}|{{.Image}}|{{.State.StartedAt}}" 2>/dev/null; printf ''\nhml-beat|''; podman inspect hml-beat --format "{{.Id}}|{{.Image}}|{{.State.StartedAt}}" 2>/dev/null; printf ''\nrevision|''; podman exec hml-backend /app/.venv/bin/python -m alembic current 2>/dev/null | grep ''('' | tail -1'
+$current = @{}
+foreach ($line in ((Invoke-Vps02 $remoteFingerprint) -join "`n").Split("`n")) {
+    $parts = $line -split '\|', 2
+    if ($parts.Count -eq 2) { $current[$parts[0].Trim()] = $parts[1].Trim() }
+}
+if ($current.ContainsKey('revision')) { $current['revision'] = ($current['revision'] -split '\s+')[0] }
+$after = Invoke-Vps02 "cat $fingerprintFile 2>/dev/null || echo '{}'"
+$measured = ($after -join "`n") | ConvertFrom-Json
+$drift = @()
+foreach ($property in $measured.PSObject.Properties) {
+    $expected = [string]$property.Value
+    $actual = if ($current.ContainsKey($property.Name)) { [string]$current[$property.Name] } else { '' }
+    if ($expected -ne $actual) { $drift += $property.Name }
+}
+if ($drift.Count -gt 0) {
+    Write-Host ("FAIL | environment changed during the check | changed={0} | after_the_items={1} | now={2}" -f ($drift -join ','), (($measured | ConvertTo-Json -Compress)), (($current | ConvertTo-Json -Compress)))
+    exit 1
 }
