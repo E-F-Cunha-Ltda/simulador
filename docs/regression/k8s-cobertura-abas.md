@@ -180,3 +180,49 @@ Latência de `kubectl top pods -A`: EKS 187 ms, AKS 169 ms, GKE 171 ms.
 <!-- measure:end -->
 
 Retorno ao dimensionamento da FEAT-005 (limite = pico + 30 %): apiserver 330 → **420m** (pico 318,8), etcd 64 → **75m** (pico 56,1), shim 96 → **136m** (pico 103,1); os demais cabiam. Units regeneradas (`gen-k8s-units.ps1 -Check` = 0). Limites somados: EKS 895 + AKS 759 + GKE 895 = **2 549 MiB** ≤ 4 GiB. Podman rootless na vps-02 continua **não medido**.
+
+## O agente outbound por nuvem (SIM-AG-2, medido no contrato local)
+
+O agente lê o cluster e **empurra** o inventário; o caminho direto do produto continua existindo, e quem
+manda é o agente. A tabela é o que o agente real (`--once --dry-run`) entregou contra os três clusters
+KWOK locais, e o `expected` do bundle:
+
+| Kind | EKS | AKS (NAP gerenciado) | GKE |
+|---|---|---|---|
+| `nodes` | nós do bundle | nós do bundle | nós do bundle |
+| `pods` / `namespaces` | do bundle | do bundle | do bundle |
+| `karpenter` | `NodePool` + `NodeClaim` + `EC2NodeClass` (`karpenter.k8s.aws`) | `NodePool` + `NodeClaim` + `AKSNodeClass` (`karpenter.azure.com`) | `NodePool` + `NodeClaim` + `GCENodeClass` (`karpenter.k8s.gcp`) |
+| `usage_nodes` / `usage_pods` | `usage_at(t)` do tick | idem | idem |
+| `compute_classes` | — | — | os **objetos** do bundle (zero quando o bundle não semeia nenhum; a presença do CRD não conta) |
+| `vpa` / `addons` | do cluster | do cluster | do cluster |
+
+Regras que o contrato local fixa:
+
+* o `pool_source` de cada nó é o que o `pool_resolver` do produto dá (a mesma precedência de labels);
+* o `kwok-lab` (só do harness local) fica fora da comparação com o bundle — a HML não semeia o lab;
+* só saem do cluster os labels da allowlist de governança, e nenhum segredo viaja no payload;
+* o `ClusterRole` do agente concede `get`, `list` e `watch`: o agente não escreve no cluster.
+
+**Limite medido (2026-12-20):** o log do apiserver KWOK local não registra as requisições (o apiserver roda sem
+`-v`), então a contagem de "só `get`/`list`/`watch`" não pôde ser feita pelo log: a prova é o verbo do
+`ClusterRole` renderizado do chart, mais o fato de o payload não traz nada de escrita.
+
+**O AKS tem `NodeClaim` no harness local** (o `cluster.ps1 -Action karpenter` semeia um em cada nuvem, e o
+bundle do AKS o declara): a afirmação de que o AKS é um NAP gerenciado sem `NodeClaim` vale para o cenário
+privado da SIM-AG-1b, não para o harness local. O contrato confronta o payload com o **bundle**, que é a
+verdade do cluster semeado.
+
+**Defeito medido do agente (2026-12-20):** o `usage_pods` chega vazio. O agente lê o uso no topo da medição
+(`collectors.py::_collect_usage`): o `NodeMetrics` traz o uso no topo, o `PodMetrics` não (o uso de um pod
+vive em `containers[].usage`). O `usage_nodes` está certo; o `usage_pods` vem com o uso de nenhum pod. O teste
+de contrato marcava esse caso como falha esperada (`xfail`, estrito) e a razão apontava o arquivo e a linha.
+**Corrigido pelo dono no release v0.1.3 do agente** (PR #4): com a imagem nova (`sha256:286532cf...dbd526`) o
+marcador estrito saiu e o contrato passa inteiro (**38 passed**). O marcador revelou um defeito do próprio
+teste: a soma esperada do uso includia os pods de add-on que o harness deixa no cluster, enquanto o filtro do
+payload somava só os pods do bundle — a comparação passa a ser feita sobre o mesmo conjunto.
+
+**Medido na HML (vps-02, 2026-12-20):** o agente real, com a v0.1.3, **fala** com o produto — o TLS do cluster
+(CA com SKI), o TLS do front de ingestão (SAN `agent-ingest.synthetic-clouds.test`) e a credencial (0600 no
+host) estão resolvidos. O que o produto responde é o que decide o resto: **HTTP 422 `agent_schema_invalid`**, o
+backend da HML rodando o contrato v1. O item online e os que dependem dele (stale, revogação, precedência)
+ficam **dependência da AG-1b**, não defeito do agente.

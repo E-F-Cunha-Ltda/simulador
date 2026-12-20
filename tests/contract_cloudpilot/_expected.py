@@ -135,3 +135,65 @@ def workload_labels(cloud: str) -> dict[tuple[str, str], dict[str, str]]:
         for w in live(cloud)["workloads"]
         if w["kind"] in ("Deployment", "StatefulSet", "DaemonSet")
     }
+
+
+# ── the agent of CloudPilot (SIM-AG-2) ─────────────────────────────────────────────────────────────────────────────────
+# The helpers below are ADDITIVE: they read the expected tables of the bundle (the file the seeder wrote) and
+# never a value typed by hand. The contract of the agent confronts them with the payload of the real agent.
+
+
+def agent_node_names(bundle: dict[str, Any]) -> list[str]:
+    """The names of the nodes the agent must deliver (the expected table of the bundle)."""
+    return list(bundle["expected"]["node_names"])
+
+
+def agent_pod_keys(bundle: dict[str, Any]) -> set[tuple[str, str]]:
+    """The (namespace, name) of the pods the bundle declares."""
+    return {(pod["namespace"], pod["name"]) for pod in bundle["content"]["pods"]}
+
+
+def agent_namespace_names(bundle: dict[str, Any]) -> set[str]:
+    """The names of the namespaces the bundle declares."""
+    return {namespace["name"] for namespace in bundle["content"]["namespaces"]}
+
+
+def agent_live_pods(cloud: str) -> list[dict[str, Any]]:
+    """The pods of the cluster as the SEEDER wrote them: the bundle's pods plus the add-ons of the harness."""
+    return list(live(cloud)["pods"])
+
+
+def agent_live_pod_keys(cloud: str) -> set[tuple[str, str]]:
+    """The (namespace, name) of every pod the seed left in the cluster (the bundle's ones and the add-ons)."""
+    return {(pod["namespace"], pod["name"]) for pod in agent_live_pods(cloud)}
+
+
+def agent_live_namespaces(cloud: str) -> set[str]:
+    """The namespaces the seed left a pod in (the add-ons live in namespaces the bundle does not carry)."""
+    return {pod["namespace"] for pod in agent_live_pods(cloud)}
+
+
+def agent_live_usage(cloud: str) -> dict[str, tuple[float, float]]:
+    """The usage the seeder annotated at the tick instant, by namespace (CPU in m, memory in Mi).
+
+    A completed (Job) pod has no live usage: the metrics API reports the running containers only, and the
+    seeder's own view says so with a null usage.
+    """
+    out: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for pod in agent_live_pods(cloud):
+        usage = pod.get("usage")
+        if not usage:
+            continue
+        for cpu, memory in usage.values():
+            out[pod["namespace"]][0] += float(cpu)
+            out[pod["namespace"]][1] += float(memory)
+    return {namespace: (values[0], values[1]) for namespace, values in out.items()}
+
+
+def agent_compute_class_names(bundle: dict[str, Any]) -> set[str]:
+    """The ComputeClasses of the bundle (empty when the bundle seeds none: the CRD alone proves nothing)."""
+    return {str(item["name"]) for item in bundle["content"].get("compute_classes", [])}
+
+
+def agent_usage_tolerance(pods: int, cpu: float) -> float:
+    """The tolerance of the seeded usage: max(2m, 2 %) per pod (the same of the contract of the overview)."""
+    return max(2 * pods, cpu * 0.02 + 2)

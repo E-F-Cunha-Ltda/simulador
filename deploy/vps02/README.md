@@ -407,3 +407,105 @@ synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP
 * [ ] On vps-02 run `systemctl --user show -p MemoryHigh` for a few `sim-*`/`hml-*` units. If it reports `infinity`, the memory controller is not delegated to the `deploy` user and only the `--memory` hard cap applies.
 * [ ] The sum of the memory ceilings (about 24 GB) exceeds the 23 GiB host, which has no swap. `deploy.ps1 -Action Up` checks `MemAvailable` only between steps. Keep `sim-generate.timer` disabled until one generate run is measured (peak RAM, duration), then size the ceilings.
 * [ ] `hml-frontend` has no `DropCapability=ALL`. Add it only after confirming the nginx image runs unprivileged on 8080.
+
+## O agente outbound da HML (SIM-AG-2)
+
+As três units `sim-agent-eks|aks|gke` e o front do ingest `sim-agent-ingest` entram na HML pelo mesmo
+caminho do simulador (units Quadlet do usuário `deploy`, rede `cloudpilot-hml`), com quatro ações novas do
+`deploy.ps1`:
+
+```powershell
+# 1. a imagem do agente: verificada com cosign e puxada por digest (sem cosign, a ação aborta)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentImages -AgentImage sha256:<digest>
+
+# 2. a credencial de cada cluster (o segredo fica no host em 0600 e nunca é impresso)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentCreds
+
+# 3. as units, a identidade estática, o RBAC do agente nos três clusters e o start
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentUnits -AgentImage sha256:<digest>
+
+# 4. a verificação da HML (PASS/FAIL por nuvem, com o valor medido)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentVerify
+
+# a credencial de uma fase anterior cujo segredo NÃO está no host é inutilizável (o segredo só sai uma vez):
+# com -RevokeStale ela é revogada pela API e outra é criada; sem ele, o script diz qual está no caminho.
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentCreds -RevokeStale
+```
+
+**A ordem importa.** `AgentCreds` grava o id registrado do cluster (que a API devolve) e o segredo da credencial
+em `~/.config/cloudpilot-hml/agent/<cloud>.cred` e `<cloud>.cluster-id` (0600); `AgentUnits` usa esse id para
+renderizar a unit (o `--cluster-id` da unit) e cria no host a identidade estática do agente (o usuário
+`cloudpilot-agent` no arquivo de tokens do apiserver e o `ClusterRole` renderizado do chart do agente, ligado ao
+`ClusterRoleBinding` do grupo `cloudpilot-agent`) antes de subir as units.
+
+**A assinatura da imagem.** A imagem é verificada com `cosign` em modo keyless: o cosign exige a IDENTIDADE do
+certificado e o emissor do token, senão ele recusa a verificação (`--certificate-identity or
+`--certificate-identity-regexp is required for verification in keyless mode`, o que quebrou o release v0.1.1 do
+agente). A identidade medida é o workflow de release do repositório do agente:
+
+```
+cosign verify --certificate-identity-regexp '^https://github\.com/efcunha/cloudpilot-cluster-agent/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' ghcr.io/efcunha/cloudpilot-cluster-agent@sha256:<digest>
+```
+
+**O usuário do agente.** A imagem é distroless e roda como `65532`; os arquivos do host (o token do cluster, a
+credencial) são 0600 do usuário `deploy`. A unit declara `UserNS=keep-id:uid=1000,gid=1000` **e** `User=1000`:
+sem o `User=1000` o agente roda como 65532 e não lê o token (`Permission denied`, medido em 2026-12-20).
+
+**O CA dos clusters.** O agente abre a conexão com o apiserver pelo CA do cluster. O OpenSSL 3.x da imagem do
+agente verifica em modo estrito: um CA sem `SubjectKeyIdentifier` é recusado (`Missing Authority Key
+Identifier`, medido em 2026-12-20 na HML). `gen_k8s_pki.py` emite o SKI no CA e o AKI na folha, e reemite o
+certificado do CA **com a mesma chave** quando ele é antigo (as identidades e os tokens não mudam).
+
+**O certificado.** O SAN `agent-ingest.synthetic-clouds.test` entra no leaf do front pelo alias da unit nova
+(`front_leaf.py` deriva a lista de nomes das linhas `NetworkAlias=` das units). O `ca.key` continua na máquina
+do operador e nunca sobe.
+
+**`SyncProd` desfaz a flag.** `-Action SyncProd` alinha a HML à tag da produção, e a produção ainda não tem a
+AG: depois de um `SyncProd`, `K8S_AGENT_INGEST_ENABLED=true` precisa ser posto de novo em `hml-app.env`
+(`-Action Env`) e `hml-backend/worker/beat` reiniciados. O rollback do agente é o inverso: a flag `false` e o
+restart dos três serviços; a migração 182 não é revertida.
+
+**O que foi medido na vps-02 (2026-12-20).** A imagem `sha256:286532cf...dbd526` (release v0.1.3 do
+agente) foi verificada com `cosign` (sujeito medido: `...release.yml@refs/tags/v0.1.3`, log de transparência
+conferido) e puxada por digest; as três credenciais existem no host em 0600 (a do AKS de uma fase anterior e a do
+EKS, sem o segredo no host, foram revogadas pela API e outras criadas); a identidade estática
+`cloudpilot-agent` e o RBAC (ClusterRole + ClusterRoleBinding do grupo) foram aplicados nos três clusters
+(201 Created, depois `replaced 200`); as quatro units (sim-agent-ingest e os três agentes) subiram.
+
+**O CA dos clusters foi reemitido (2026-12-20).** O CA da HML (de 2026-12-04) não tinha
+`SubjectKeyIdentifier` e o OpenSSL 3.x da imagem o recusava. A reemissão usa **a mesma chave**: as identidades,
+os tokens e os kubeconfigs não mudam. O gerador reescreve `ca.crt` e `admin.crt` (o apiserver serve com
+`--tls-cert-file=admin.crt`, então os três apiservers são reiniciados depois) e o `ca.key` nunca sobe — a
+reemissão é local, em `%LOCALAPPDATA%\simulador-vps02\k8s`, e `-Action Certs` sobe um allow-list.
+
+**O leaf do front também foi reemitido (2026-12-20).** O SAN `agent-ingest.synthetic-clouds.test` não chegava ao
+leaf: `front_leaf.py` derivava a lista de nomes das linhas `NetworkAlias=` de `sim-front` e
+`sim-k8s-front`, e a unit do ingest nunca era lida. O agente recusava o certificado do produto
+(`Hostname mismatch, certificate is not valid for 'agent-ingest.synthetic-clouds.test'`). Com a unit nova na
+lista, o leaf é reemitido pelo mesmo CA e o front do ingest é reiniciado para o ler.
+
+**A verificação do M7 (leitura, `-SkipMutating`, 2026-12-20):**
+
+| Item | Nuvem | Veredito | Valor medido |
+|---|---|---|---|
+| 1 online | eks/aks/gke | FAIL (dependência) | `state=never` — o produto recusa o payload v2 |
+| 1 access_mode=agent | eks/aks/gke | FAIL (dependência) | `access_mode=direct` (eks) |
+| 2 zero inbound (porta) | eks/aks/gke | PASS | `published=none` |
+| 2 zero inbound (tentativas) | hml | PASS | `0` tentativas diretas contadas pelo front |
+| 3 revogação | eks | NAO EXECUTADO | o teste muda a HML (revoga a credencial) |
+| 4 isolamento | eks | FAIL (dependência) | `422 agent_schema_invalid` (a credencial é recusada pelo schema antes do cluster) |
+| 5 stale | gke | NAO EXECUTADO | o teste para uma unit |
+| 6 private reachability | eks/aks/gke | FAIL | `reachability=public` — o cenário privado da HML está desligado |
+| 6b precedência | eks/aks/gke | FAIL (dependência) | o caminho direto escreveu 2 linhas depois do contato do agente |
+| 7 billing intacto | hml | PASS | `total_cost_usd=None` (sem valor esperado) |
+| 8 memória | hml | PASS | `MemAvailable=28845 MiB` |
+
+O `grep -c` do front devolvia 1 quando não contava nada, e a leitura tratava a **ausência** de tentativas
+como falha da medição; o item 2 agora é lido com `|| true`.
+
+**O que não foi executado (2026-12-20).** O backend da HML roda o contrato **v1** (o v2 está no PR #613 do
+CloudPilot, mergeado pelo dono depois desta medição): a ingestão do payload v2 do agente é recusada pelo
+produto — **HTTP 422 `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É
+dependência da AG-1b, **não defeito do agente**. Com o contrato v1 o critério online e os que dependem dele
+(stale, revogação, precedência) ainda não são medíveis. O cenário privado da HML também está desligado
+(`reachability=public` no EKS): é uma operação da HML, fora desta fase.
