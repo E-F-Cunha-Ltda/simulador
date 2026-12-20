@@ -49,6 +49,16 @@ def _front_requests() -> int:
     return len([line for line in output.splitlines() if " HTTP/" in line])
 
 
+def _aws_bundle() -> Any:
+    """The bundle the harness seeded for AWS (the same directory also holds the run manifest).
+
+    The file is **discovered**, not spelled out: the directory of the bundle carries the
+    manifest of the run next to it, and the bundle is the one whose name is the directory's.
+    """
+    directory = _stack.STATE / _stack.CLUSTER_DIR["aws"] / "bundle"
+    return next(path for path in directory.iterdir() if path.stem == "bundle")
+
+
 def _private_env(cluster_name: str) -> dict[str, str]:
     """The environment of the private aws-sim: the one of the harness plus the switch."""
     return {
@@ -56,7 +66,7 @@ def _private_env(cluster_name: str) -> dict[str, str]:
         "SEED": "123",
         "PROFILE": "medium",
         "CURRENCY": "USD",
-        "AWS_SIM_K8S_BUNDLE": str(_stack.STATE / "eks" / "bundle" / "bundle.json"),
+        "AWS_SIM_K8S_BUNDLE": str(_aws_bundle()),
         "AWS_SIM_K8S_FRONT_CA_FILE": str(_stack.TLS / "ca.crt"),
         "AWS_SIM_K8S_APISERVER_URL": f"https://127.0.0.1:{_stack.APISERVERS['aws']}",
         "AWS_SIM_K8S_APISERVER_CA_FILE": str(_stack.STATE / "eks" / "ca.crt"),
