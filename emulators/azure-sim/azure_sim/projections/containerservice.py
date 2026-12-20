@@ -48,28 +48,44 @@ digest at all:
   process, so the same cluster would answer a different FQDN on every restart -- the
   opposite of a contract. This is the same rule ``model/identity.py`` follows (AC-6).
 
-**Only ``fqdn`` is added.** The other properties stay exactly as they were:
-``provisioningState`` and nothing else. In particular ``agentPoolProfiles``,
-``dnsPrefix`` and ``privateFqdn`` stay ABSENT rather than empty -- an empty member
-asserts a fact about the cluster (a cluster with no node pools, a cluster with no DNS
-prefix), whereas an absent member is the estate's silence.
+**Only ``fqdn`` is added** to the public scenario. The other properties stay
+exactly as they were: ``provisioningState`` and nothing else. In particular
+``agentPoolProfiles``, ``dnsPrefix`` and ``privateFQDN`` stay ABSENT rather than empty --
+an empty member asserts a fact about the cluster (a cluster with no node pools, a
+cluster with no DNS prefix), whereas an absent member is the estate's silence.
+
+**The private scenario (SIM-AG-1b) adds three members, and only to the cluster the
+operator listed.** ``properties.apiServerAccessProfile`` (with ``enablePrivateCluster``
+and ``enablePrivateClusterPublicFQDN``) and ``properties.privateFQDN`` are published for a
+cluster whose control plane is private; the members are the ones the reference publishes
+("Managed Clusters - Get", consulted 2026-12-20:
+https://learn.microsoft.com/en-us/rest/api/aks/managed-clusters/get?view=rest-aks-2025-09-01),
+and the member is published there as ``privateFQDN`` -- the name this module publishes. The
+public FQDN is NOT withdrawn: the reference does not say that it disappears in a cluster
+without a public FQDN, and what the page does not publish stays out.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Sequence
 
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
-from azure_sim import k8s_bundle
+from azure_sim import config, k8s_bundle
 from azure_sim.projections import arm, scope
 
 MANAGED_CLUSTER = "aks_cluster"
 
 #: The suffix AKS publishes its API server FQDN under.
 _FQDN_SUFFIX = "azmk8s.io"
+
+#: The label of the private DNS zone AKS creates for a private cluster's control plane
+#: ("Private AKS clusters", https://learn.microsoft.com/en-us/azure/aks/private-clusters,
+#: consulted 2026-12-20): ``privatelink.<region>.azmk8s.io``.
+_PRIVATE_ZONE_PREFIX = "privatelink"
 
 #: The length of the hash segment of the FQDN. Ten hex characters is 40 bits, which
 #: separates the estate's 123 clusters with a margin wide enough to be asserted rather
@@ -97,21 +113,14 @@ def _dns_label(value: str) -> str:
     return label[:_MAX_LABEL_LENGTH].strip("-")
 
 
-def cluster_fqdn(resource: Resource) -> str:
-    """The API server FQDN of one managed cluster, in the shape AKS publishes.
-
-    ``<cluster>-<hash>.<region>.azmk8s.io`` -- a HOST: no scheme, no port, no path.
+def _fqdn_label(resource: Resource) -> str:
+    """The first label of the cluster's FQDN: ``<name>-<hash>``.
 
     The hash is ``sha256`` over the cluster's identity uuid, its name and its region,
     so it is deterministic for a given estate (the same cluster answers the same FQDN
     on every call and on every rebuild) and unique across the estate (the uuid does
     not repeat, even where the name does). The name is normalized into a DNS label and
     the region is the one the cluster sits in.
-
-    A region the estate does not carry yields a host WITHOUT the region segment rather
-    than one with an invented region: the estate assigns every resource a region, so
-    the segment is always there in practice, and the shape stays a valid DNS name
-    either way.
     """
     digest = hashlib.sha256(
         f"{resource.identity.uuid}:{resource.resource_name}:{resource.region_id}".encode()
@@ -120,18 +129,48 @@ def cluster_fqdn(resource: Resource) -> str:
     # hash is what keeps the FQDN unique, the name is what makes it readable.
     name = _dns_label(resource.resource_name) or "aks"
     name = name[: _MAX_LABEL_LENGTH - len(digest) - 1].strip("-") or "aks"
+    return f"{name}-{digest}"
+
+
+def cluster_fqdn(resource: Resource) -> str:
+    """The API server FQDN of one managed cluster, in the shape AKS publishes.
+
+    ``<cluster>-<hash>.<region>.azmk8s.io`` -- a HOST: no scheme, no port, no path.
+
+    A region the estate does not carry yields a host WITHOUT the region segment rather
+    than one with an invented region: the estate assigns every resource a region, so
+    the segment is always there in practice, and the shape stays a valid DNS name
+    either way.
+    """
     region = _dns_label(resource.region_id)
-    segments = [f"{name}-{digest}"]
+    segments = [_fqdn_label(resource)]
     if region:
         segments.append(region)
     segments.append(_FQDN_SUFFIX)
     return ".".join(segments)
 
 
+def private_cluster_fqdn(resource: Resource) -> str:
+    """The PRIVATE FQDN of one managed cluster: its own label under the private zone.
+
+    ``<cluster>-<hash>.privatelink.<region>.azmk8s.io``.
+
+    The zone is the one AKS publishes for a private cluster's control plane
+    (``privatelink.<region>.azmk8s.io`` -- "Private AKS clusters",
+    https://learn.microsoft.com/en-us/azure/aks/private-clusters, consulted 2026-12-20)
+    and the label is the one the cluster's own FQDN already carries, so the two name the
+    same cluster.
+    """
+    region = _dns_label(resource.region_id)
+    zone = f"{_PRIVATE_ZONE_PREFIX}.{region}.{_FQDN_SUFFIX}" if region else f"{_PRIVATE_ZONE_PREFIX}.{_FQDN_SUFFIX}"
+    return f"{_fqdn_label(resource)}.{zone}"
+
+
 def project_managed_clusters(
     estate: CanonicalEstate,
     subscription_id: str | None = None,
     resource_group: str | None = None,
+    private_clusters: Sequence[str] | None = None,
 ) -> list[dict[str, object]]:
     """Return ``managedClusters.list`` rows: this provider's clusters, ordered by name.
 
@@ -150,7 +189,21 @@ def project_managed_clusters(
     on, derived from the cluster's own identity (see :func:`cluster_fqdn`). Both routes
     that serve managed clusters -- the typed list and the ARM resources list -- go
     through this function, which is what makes the FQDN of a cluster the SAME on both.
+
+    **``private_clusters`` names the clusters published as PRIVATE (SIM-AG-1b).** It
+    defaults to the operator's list (``AZURE_SIM_AKS_PRIVATE_CLUSTERS`, read by
+    ``config.aks_private_clusters()``), which is empty: then every cluster keeps the
+    public document this simulator published before the switch existed. A cluster of the
+    list gains the members AKS documents for a private one -- ``apiServerAccessProfile`
+    (``enablePrivateCluster``, ``enablePrivateClusterPublicFQDN``) and
+    ``privateFQDN`` -- and nothing else changes: the identity of the cluster and the
+    FQDN it answers on are the public ones. An explicit list overrides the environment
+    (the tests pass one).
     """
+    if private_clusters is None:
+        # The operator's switch, resolved where the answer is composed (the route that
+        # would carry the settings is not part of this phase's allowlist).
+        private_clusters = config.aks_private_clusters()
     clusters = scope.of_type(estate, MANAGED_CLUSTER)
     if subscription_id is not None:
         # The alias is resolved once: the GUID the caller holds and the estate's own
@@ -166,6 +219,19 @@ def project_managed_clusters(
             "provisioningState": arm.PROVISIONING_SUCCEEDED,
             "fqdn": cluster_fqdn(resource),
         }
+        if resource.resource_name in private_clusters:
+            # The private scenario (SIM-AG-1b). The three members are the ones the
+            # reference publishes for a cluster whose control plane is private
+            # ("Managed Clusters - Get", consulted 2026-12-20:
+            # https://learn.microsoft.com/en-us/rest/api/aks/managed-clusters/get?view=rest-aks-2025-09-01).
+            # The public FQDN stays published: the reference does not say that it
+            # disappears in a cluster without a public FQDN, and what the page does not
+            # publish stays out.
+            properties["apiServerAccessProfile"] = {
+                "enablePrivateCluster": True,
+                "enablePrivateClusterPublicFQDN": False,
+            }
+            properties["privateFQDN"] = private_cluster_fqdn(resource)
         top_level: dict[str, object] | None = None
         seeded = k8s_bundle.is_seeded(resource.resource_name, resource.parent_scope_id)
         if seeded is not None:
