@@ -94,7 +94,7 @@ def _parse(client, operation: str, path: str, headers: dict[str, str] | None = N
 
 
 def _auth(account: str) -> dict[str, str]:
-    """The SigV4 credential the emulator decodes the account from (the rule of test_eks.py)."""
+    """The SigV4 credential the emulator decodes the account from (the rule of emulators/aws-sim/aws_sim/tests/test_eks.py)."""
     return {
         "Authorization": (
             "AWS4-HMAC-SHA256 "
