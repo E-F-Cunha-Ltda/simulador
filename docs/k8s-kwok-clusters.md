@@ -497,15 +497,18 @@ agente nunca o reconstrói.
 * **Medido (local, 2026-12-20):** o contrato local (`tests/contract_cloudpilot/test_agent_contract.py`) — o agente
   real com `--once --dry-run` contra os três clusters, o payload contra o esquema v2 do CloudPilot, as contagens
   contra o `expected` do bundle e a visão do seeder (`live-<cloud>.json`), os objetos de Karpenter por nuvem e a
-  allowlist de labels. **34 passaram, 3 xfailed** (o xfail é o defeito do uso dos pods do agente, medido abaixo).
-* **Medido (vps-02, 2026-12-20):** a imagem `sha256:6d3b22bc...de6b4` (release v0.1.2) verificada com `cosign`
-  (identidade do workflow de release) e puxada por digest; as três credenciais criadas (a do AKS de uma fase
-  anterior foi revogada pela API, o segredo só sai uma vez); a identidade estática `cloudpilot-agent` e o RBAC
-  aplicados nos três clusters; as quatro units de pé.
+  allowlist de labels. **35 passaram, 3 xfailed** (o xfail é o defeito do uso dos pods do agente, medido abaixo).
+* **Medido (vps-02, 2026-12-20):** a imagem `sha256:286532cf...dbd526` (release v0.1.3) verificada com `cosign`
+  (identidade do workflow de release) e puxada por digest; as três credenciais no host em 0600 (as obsoletas foram
+  revogadas pela API, o segredo só sai uma vez); a identidade estática `cloudpilot-agent` e o RBAC aplicados nos
+  três clusters; as quatro units de pé; o **CA reemitido com a mesma chave** (o SKI que o OpenSSL 3.x exige) e o
+  **leaf do front reemitido** com o SAN `agent-ingest.synthetic-clouds.test`, que não chegava ao certificado.
 * **Defeito do agente (medido, 2026-12-20):** `collectors.py::_collect_usage` lê o uso no topo da medição; o
   `NodeMetrics` traz o uso no topo e o `PodMetrics` não (o uso de um pod vive em `containers[].usage`). Efeito:
   `usage_pods` chega ao produto com o uso de **nenhum** pod (`cpu_usage_m` nulo), enquanto `usage_nodes` está
   certo. A correção é no repositório do agente; o teste de contrato marca a falha como esperada (xfail strict).
+  **Corrigido pelo dono no release v0.1.3** (PR #4 do agente), com a imagem medida acima.
 * **Não executado:** o ingest do agente na HML — o backend da HML roda o contrato **v1** (o v2 está no PR #613 do
-  CloudPilot, aberto), e o CA dos clusters da HML ainda é o de 2026-12-04 (sem `SubjectKeyIdentifier`, recusado
-  pelo OpenSSL 3.x da imagem do agente; o gerador já o reemite com a mesma chave). Ver o HANDOFF da SIM-AG-2.
+  CloudPilot, mergeado pelo dono depois desta medição): o produto recusa o payload v2 com **HTTP 422
+  `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É dependência da AG-1b, não
+  defeito do agente. Ver o HANDOFF da SIM-AG-2.

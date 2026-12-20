@@ -216,3 +216,11 @@ verdade do cluster semeado.
 (`collectors.py::_collect_usage`): o `NodeMetrics` traz o uso no topo, o `PodMetrics` não (o uso de um pod
 vive em `containers[].usage`). O `usage_nodes` está certo; o `usage_pods` vem com o uso de nenhum pod. O teste
 de contrato marca esse caso como falha esperada (`xfail`, estrito) e a razão aponta o arquivo e a linha.
+**Corrigido pelo dono no release v0.1.3 do agente** (PR #4): com a imagem nova (`sha256:286532cf...dbd526`) o
+marcador estrito passa a ser o aviso de que o defeito saiu.
+
+**Medido na HML (vps-02, 2026-12-20):** o agente real, com a v0.1.3, **fala** com o produto — o TLS do cluster
+(CA com SKI), o TLS do front de ingestão (SAN `agent-ingest.synthetic-clouds.test`) e a credencial (0600 no
+host) estão resolvidos. O que o produto responde é o que decide o resto: **HTTP 422 `agent_schema_invalid`**, o
+backend da HML rodando o contrato v1. O item online e os que dependem dele (stale, revogação, precedência)
+ficam **dependência da AG-1b**, não defeito do agente.

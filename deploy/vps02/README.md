@@ -465,15 +465,47 @@ AG: depois de um `SyncProd`, `K8S_AGENT_INGEST_ENABLED=true` precisa ser posto d
 (`-Action Env`) e `hml-backend/worker/beat` reiniciados. O rollback do agente é o inverso: a flag `false` e o
 restart dos três serviços; a migração 182 não é revertida.
 
-**O que foi medido na vps-02 (2026-12-20).** A imagem `sha256:6d3b22bc...de6b4` (release v0.1.2 do agente) foi
-verificada com `cosign` (sujeito medido: `...release.yml@refs/tags/v0.1.2`, log de transparência conferido) e
-puxada por digest; as três credenciais foram criadas (a do AKS de uma fase anterior, sem o segredo no host, foi
-revogada pela API e outra criada); a identidade estática `cloudpilot-agent` e o RBAC (ClusterRole +
-ClusterRoleBinding do grupo) foram aplicados nos três clusters (201 Created); as quatro units
-(sim-agent-ingest e os três agentes) subiram.
+**O que foi medido na vps-02 (2026-12-20).** A imagem `sha256:286532cf...dbd526` (release v0.1.3 do
+agente) foi verificada com `cosign` (sujeito medido: `...release.yml@refs/tags/v0.1.3`, log de transparência
+conferido) e puxada por digest; as três credenciais existem no host em 0600 (a do AKS de uma fase anterior e a do
+EKS, sem o segredo no host, foram revogadas pela API e outras criadas); a identidade estática
+`cloudpilot-agent` e o RBAC (ClusterRole + ClusterRoleBinding do grupo) foram aplicados nos três clusters
+(201 Created, depois `replaced 200`); as quatro units (sim-agent-ingest e os três agentes) subiram.
+
+**O CA dos clusters foi reemitido (2026-12-20).** O CA da HML (de 2026-12-04) não tinha
+`SubjectKeyIdentifier` e o OpenSSL 3.x da imagem o recusava. A reemissão usa **a mesma chave**: as identidades,
+os tokens e os kubeconfigs não mudam. O gerador reescreve `ca.crt` e `admin.crt` (o apiserver serve com
+`--tls-cert-file=admin.crt`, então os três apiservers são reiniciados depois) e o `ca.key` nunca sobe — a
+reemissão é local, em `%LOCALAPPDATA%\simulador-vps02\k8s`, e `-Action Certs` sobe um allow-list.
+
+**O leaf do front também foi reemitido (2026-12-20).** O SAN `agent-ingest.synthetic-clouds.test` não chegava ao
+leaf: `front_leaf.py` derivava a lista de nomes das linhas `NetworkAlias=` de `sim-front` e
+`sim-k8s-front`, e a unit do ingest nunca era lida. O agente recusava o certificado do produto
+(`Hostname mismatch, certificate is not valid for 'agent-ingest.synthetic-clouds.test'`). Com a unit nova na
+lista, o leaf é reemitido pelo mesmo CA e o front do ingest é reiniciado para o ler.
+
+**A verificação do M7 (leitura, `-SkipMutating`, 2026-12-20):**
+
+| Item | Nuvem | Veredito | Valor medido |
+|---|---|---|---|
+| 1 online | eks/aks/gke | FAIL (dependência) | `state=never` — o produto recusa o payload v2 |
+| 1 access_mode=agent | eks/aks/gke | FAIL (dependência) | `access_mode=direct` (eks) |
+| 2 zero inbound (porta) | eks/aks/gke | PASS | `published=none` |
+| 2 zero inbound (tentativas) | hml | PASS | `0` tentativas diretas contadas pelo front |
+| 3 revogação | eks | NAO EXECUTADO | o teste muda a HML (revoga a credencial) |
+| 4 isolamento | eks | FAIL (dependência) | `422 agent_schema_invalid` (a credencial é recusada pelo schema antes do cluster) |
+| 5 stale | gke | NAO EXECUTADO | o teste para uma unit |
+| 6 private reachability | eks/aks/gke | FAIL | `reachability=public` — o cenário privado da HML está desligado |
+| 6b precedência | eks/aks/gke | FAIL (dependência) | o caminho direto escreveu 2 linhas depois do contato do agente |
+| 7 billing intacto | hml | PASS | `total_cost_usd=None` (sem valor esperado) |
+| 8 memória | hml | PASS | `MemAvailable=28845 MiB` |
+
+O `grep -c` do front devolvia 1 quando não contava nada, e a leitura tratava a **ausência** de tentativas
+como falha da medição; o item 2 agora é lido com `|| true`.
 
 **O que não foi executado (2026-12-20).** O backend da HML roda o contrato **v1** (o v2 está no PR #613 do
-CloudPilot, aberto): a ingestão do payload v2 do agente é recusada pelo produto, o que impede o critério
-online e os que dependem dele — é dependência da AG-1b, não defeito do agente. E o CA dos clusters da HML
-ainda é o de 2026-12-04 (sem `SubjectKeyIdentifier`): o gerador já o reemite com a mesma chave, mas a
-reemissão e o restart dos clusters são uma operação da HML que precisa ser sequenciada com o dono.
+CloudPilot, mergeado pelo dono depois desta medição): a ingestão do payload v2 do agente é recusada pelo
+produto — **HTTP 422 `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É
+dependência da AG-1b, **não defeito do agente**. Com o contrato v1 o critério online e os que dependem dele
+(stale, revogação, precedência) ainda não são medíveis. O cenário privado da HML também está desligado
+(`reachability=public` no EKS): é uma operação da HML, fora desta fase.
