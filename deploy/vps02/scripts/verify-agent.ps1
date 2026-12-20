@@ -180,7 +180,9 @@ def main():
         published = (out or "").strip()
         report("2 zero inbound (port)", cloud, not published,
                "published=%s" % (published if published else "none"))
-    attempts, _ = sh("podman logs sim-k8s-front 2>&1 | grep -c ' 444 '")
+    # grep -c exits 1 when the count is zero: without the || true the GOOD case (no attempt at all)
+    # would be read as a failure of the command.
+    attempts, _ = sh("podman logs sim-k8s-front 2>&1 | grep -c ' 444 ' || true")
     report("2 zero inbound (attempts)", "hml", attempts == "0",
            "direct attempts counted by the front: %s" % attempts)
 
