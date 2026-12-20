@@ -61,15 +61,11 @@ KINDS = ("nodes", "pods", "usage_nodes", "usage_pods", "namespaces", "karpenter"
 LAB_POOL = "kwok-lab"
 
 #: The DEFECT of the AG-2 agent, measured on 2026-12-20 in the three KWOK clusters of the local harness:
-#: cloudpilot_cluster_agent/collectors.py::_collect_usage reads the usage of a measurement at its TOP level,
-#: where the NodeMetrics carries it and the PodMetrics does not (the usage of a pod lives in
-#: containers[].usage). The effect measured: usage_pods reaches the product with the usage of NO pod
-#: (every item comes with cpu_usage_m null), while usage_nodes is right. The marker is strict: when the agent is
-#: corrected, the test stops being an expected failure and this marker has to go.
-KNOWN_DEFECT_POD_USAGE = (
-    "DEFECT of the AG-2 agent: the usage of a pod is read at the top level of the PodMetrics, where it is not "
-    "(it lives in containers[].usage) -> usage_pods is empty (measured on 2026-12-20 in the three KWOK clusters)"
-)
+#: cloudpilot_cluster_agent/collectors.py::_collect_usage read the usage of a measurement at its TOP level, where
+#: the NodeMetrics carries it and the PodMetrics does not (the usage of a pod lives in containers[].usage). The
+#: effect measured: usage_pods reached the product with the usage of NO pod, while usage_nodes was right.
+#: The marker was strict and the agent was CORRECTED (the release v0.1.3 of the agent, PR #4 of its repository):
+#: the marker is gone and the test measures the usage of the pods as the seeder annotated it.
 
 
 def bundle_of(cloud: str) -> dict[str, Any]:
@@ -247,26 +243,28 @@ def test_the_usage_of_the_nodes_is_read(payloads: dict[str, list[dict[str, Any]]
     assert sum(float(item.get("cpu_usage_m") or 0) for item in usage["items"]) > 0, cloud
 
 
-@pytest.mark.xfail(reason=KNOWN_DEFECT_POD_USAGE, strict=True)
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_the_usage_of_the_pods_is_the_usage_of_the_seed(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
     """The usage of the pods is the usage the seeder annotated at the tick instant.
 
     The expected value is the seeder's own: a completed (Job) pod has no live usage (the metrics API reports
-    the running containers only), so it is the pods WITH usage of live-<cloud>.json that are compared.
+    the running containers only), so it is the pods WITH usage of live-<cloud>.json that are compared. The agent
+    reads the WHOLE cluster: its pods are the bundle's ones and the add-ons the harness left, and the two sides
+    are compared over the same set (the memory is summed in bytes and converted once, so the per-item rounding
+    does not eat the tolerance).
     """
     expected = _expected.agent_live_usage(CLOUD_OF[cloud])
-    bundle_pods = _expected.agent_pod_keys(bundle_of(cloud))
+    live_pods = _expected.agent_live_pod_keys(CLOUD_OF[cloud])
     got: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for item in envelope(payloads, cloud, "usage_pods")["data"]["items"]:
-        if (item["namespace"], item["name"]) not in bundle_pods:
-            continue
+        key = (item["namespace"], item["name"])
+        assert key in live_pods, key
         got[item["namespace"]][0] += float(item.get("cpu_usage_m") or 0)
-        got[item["namespace"]][1] += float(item.get("memory_usage_b") or 0) // (1024 * 1024)
+        got[item["namespace"]][1] += float(item.get("memory_usage_b") or 0)
     for namespace, (cpu, memory) in expected.items():
         tolerance = _expected.agent_usage_tolerance(len(_expected.agent_live_pods(CLOUD_OF[cloud])), cpu)
         assert abs(got[namespace][0] - cpu) <= tolerance, (namespace, got[namespace][0], cpu, tolerance)
-        assert abs(got[namespace][1] - memory) <= 1, (namespace, got[namespace][1], memory)
+        assert abs(got[namespace][1] - memory * 1024 * 1024) <= 1024 * 1024, (namespace, got[namespace][1], memory)
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)

@@ -497,7 +497,7 @@ agente nunca o reconstrói.
 * **Medido (local, 2026-12-20):** o contrato local (`tests/contract_cloudpilot/test_agent_contract.py`) — o agente
   real com `--once --dry-run` contra os três clusters, o payload contra o esquema v2 do CloudPilot, as contagens
   contra o `expected` do bundle e a visão do seeder (`live-<cloud>.json`), os objetos de Karpenter por nuvem e a
-  allowlist de labels. **35 passaram, 3 xfailed** (o xfail é o defeito do uso dos pods do agente, medido abaixo).
+  allowlist de labels. **38 passaram** (com o agente corrigido na v0.1.3; antes eram 35 e 3 xfailed).
 * **Medido (vps-02, 2026-12-20):** a imagem `sha256:286532cf...dbd526` (release v0.1.3) verificada com `cosign`
   (identidade do workflow de release) e puxada por digest; as três credenciais no host em 0600 (as obsoletas foram
   revogadas pela API, o segredo só sai uma vez); a identidade estática `cloudpilot-agent` e o RBAC aplicados nos
@@ -506,8 +506,11 @@ agente nunca o reconstrói.
 * **Defeito do agente (medido, 2026-12-20):** `collectors.py::_collect_usage` lê o uso no topo da medição; o
   `NodeMetrics` traz o uso no topo e o `PodMetrics` não (o uso de um pod vive em `containers[].usage`). Efeito:
   `usage_pods` chega ao produto com o uso de **nenhum** pod (`cpu_usage_m` nulo), enquanto `usage_nodes` está
-  certo. A correção é no repositório do agente; o teste de contrato marca a falha como esperada (xfail strict).
-  **Corrigido pelo dono no release v0.1.3** (PR #4 do agente), com a imagem medida acima.
+  certo. A correção é no repositório do agente; o teste de contrato marcava a falha como esperada (xfail strict).
+  **Corrigido pelo dono no release v0.1.3** (PR #4 do agente), com a imagem medida acima: o marcador estrito saiu
+  e o teste passa a medir o uso dos pods (38 passed). O marcador revelou um defeito do próprio teste — a soma
+  esperada incluía os pods de add-on que o harness deixa no cluster e o filtro somava só os pods do bundle — e a
+  comparação passou a ser feita sobre o mesmo conjunto dos dois lados.
 * **Não executado:** o ingest do agente na HML — o backend da HML roda o contrato **v1** (o v2 está no PR #613 do
   CloudPilot, mergeado pelo dono depois desta medição): o produto recusa o payload v2 com **HTTP 422
   `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É dependência da AG-1b, não

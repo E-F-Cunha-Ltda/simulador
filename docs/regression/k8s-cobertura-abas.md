@@ -215,9 +215,11 @@ verdade do cluster semeado.
 **Defeito medido do agente (2026-12-20):** o `usage_pods` chega vazio. O agente lê o uso no topo da medição
 (`collectors.py::_collect_usage`): o `NodeMetrics` traz o uso no topo, o `PodMetrics` não (o uso de um pod
 vive em `containers[].usage`). O `usage_nodes` está certo; o `usage_pods` vem com o uso de nenhum pod. O teste
-de contrato marca esse caso como falha esperada (`xfail`, estrito) e a razão aponta o arquivo e a linha.
+de contrato marcava esse caso como falha esperada (`xfail`, estrito) e a razão apontava o arquivo e a linha.
 **Corrigido pelo dono no release v0.1.3 do agente** (PR #4): com a imagem nova (`sha256:286532cf...dbd526`) o
-marcador estrito passa a ser o aviso de que o defeito saiu.
+marcador estrito saiu e o contrato passa inteiro (**38 passed**). O marcador revelou um defeito do próprio
+teste: a soma esperada do uso includia os pods de add-on que o harness deixa no cluster, enquanto o filtro do
+payload somava só os pods do bundle — a comparação passa a ser feita sobre o mesmo conjunto.
 
 **Medido na HML (vps-02, 2026-12-20):** o agente real, com a v0.1.3, **fala** com o produto — o TLS do cluster
 (CA com SKI), o TLS do front de ingestão (SAN `agent-ingest.synthetic-clouds.test`) e a credencial (0600 no
