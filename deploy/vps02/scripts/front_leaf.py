@@ -24,10 +24,11 @@ from cryptography import x509  # noqa: E402
 def main() -> int:
     out = Path(sys.argv[1])
     # sim-front and sim-k8s-front (the three apiserver hostnames) share the leaf: the routing table and the
-    # certificate are one contract.
+    # certificate are one contract. The front of the ingest of the agent (SIM-AG-2) is a unit of its own and
+    # serves ONE hostname: the leaf has to name it, or the agent refuses the certificate of the product.
     aliases = tuple(
         line.split("=", 1)[1].strip()
-        for name in ("sim-front.container", "sim-k8s-front.container")
+        for name in ("sim-front.container", "sim-k8s-front.container", "sim-agent-ingest.container")
         if (HERE.parent / "quadlet" / name).is_file()
         for line in (HERE.parent / "quadlet" / name).read_text(encoding="utf-8").splitlines()
         if line.startswith("NetworkAlias=")
