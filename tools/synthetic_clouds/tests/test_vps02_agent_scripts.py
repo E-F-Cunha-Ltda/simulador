@@ -113,3 +113,67 @@ def test_the_verification_proves_the_stop_with_a_known_state() -> None:
     assert "allow_failure" in payload
     assert "stopped_states" in payload
     assert "active in stopped_states" in payload
+
+def test_the_verification_measures_the_runtime_before_and_after_the_items() -> None:
+    # The HML is shared: a backend recreated in the middle of a measurement mixes two
+    # environments. The fingerprint (container, image, start, revision) is what makes the
+    # change visible, and the item "0 environment" is what says the run is valid.
+    payload = _payload(VERIFY)
+    assert "runtime_fingerprint" in payload
+    assert "podman inspect" in payload
+    assert "StartedAt" in payload
+    assert "alembic current" in payload
+    assert "0 environment" in payload
+    assert payload.index("fingerprint_before = runtime_fingerprint()") < payload.index(
+        "fingerprint_after = runtime_fingerprint()"
+    )
+
+
+def test_equal_fingerprints_mean_no_drift() -> None:
+    drift = _namespace(VERIFY)["fingerprint_drift"]
+    before = {
+        "hml-backend": "a|b|c",
+        "hml-worker": "d|e|f",
+        "hml-beat": "g|h|i",
+        "revision": "186_v186",
+    }
+    assert drift(before, dict(before)) == []
+
+
+def test_every_field_of_the_fingerprint_is_watched() -> None:
+    drift = _namespace(VERIFY)["fingerprint_drift"]
+    before = {
+        "hml-backend": "a|b|c",
+        "hml-worker": "d|e|f",
+        "hml-beat": "g|h|i",
+        "revision": "186_v186",
+    }
+    for field, changed in (
+        ("hml-backend", "x|y|z"),
+        ("hml-worker", "x|y|z"),
+        ("hml-beat", "x|y|z"),
+        ("revision", "187_v187"),
+    ):
+        after = dict(before)
+        after[field] = changed
+        assert drift(before, after) == [field]
+
+
+def test_a_changed_environment_is_a_failure_and_not_a_pass() -> None:
+    namespace = _namespace(VERIFY)
+    before = {"hml-backend": "a|b|c", "revision": "186_v186"}
+    after = {"hml-backend": "x|y|z", "revision": "186_v186"}
+
+    line = namespace["environment_line"](before, after)
+    assert line.startswith("FAIL")
+    assert "environment changed during the check" in line
+    assert ("0 environment", "hml") in namespace["FAILURES"]
+
+    namespace["FAILURES"].clear()
+    line = namespace["environment_line"](before, dict(before))
+    assert line.startswith("PASS")
+    assert namespace["FAILURES"] == []
+
+
+def test_the_payload_of_the_verification_still_compiles() -> None:
+    compile(_payload(VERIFY), str(VERIFY), "exec")
