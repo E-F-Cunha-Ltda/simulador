@@ -287,6 +287,9 @@ if ($AgentImage) {
             'After=hml-network.service', "Requires=$apiserver-apiserver.service",
             '[Container]', "ContainerName=sim-agent-$c", 'Network=hml.network', "Image=$AgentRef",
             'UserNS=keep-id:uid=1000,gid=1000',
+            # The image runs as 65532 (distroless): the files of the host are 0600 and belong to the deploy
+            # user, so the agent has to run AS the deploy user (keep-id maps it to the same uid outside).
+            'User=1000',
             "Volume=$Config/agent/$($c).cred:/etc/cloudpilot-agent/credential:ro",
             "Volume=$Config/k8s/agent/$($c).token:/etc/cloudpilot-agent/kube-token:ro",
             "Volume=$Config/k8s/$($c)/pki/ca.crt:/etc/cloudpilot-agent/kube-ca.crt:ro",
