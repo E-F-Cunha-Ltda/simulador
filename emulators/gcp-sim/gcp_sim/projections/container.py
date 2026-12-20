@@ -53,6 +53,19 @@ on the clock either.
 ``cryptography`` is not a declared dependency of this service: it arrives with
 ``google-cloud-monitoring`` -> ``google-auth``, which requires it unconditionally, and
 the image installs the former.
+
+**The private scenario adds one member, and only to the cluster the operator listed
+(SIM-AG-1b).** ````controlPlaneEndpointsConfig```` carries the members the reference publishes for the
+control plane endpoints (````Cluster```` v1, consulted 2026-12-20:
+https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters):
+````ipEndpointsConfig.enabled```` ("Controls whether to allow direct IP access"),
+````ipEndpointsConfig.enablePublicEndpoint```` ("Controls whether the control plane allows access
+through a public IP") and ````ipEndpointsConfig.privateEndpoint```` ("Output only. The internal IP
+address of this cluster's control plane. Only populated if enabled"), and
+````dnsEndpointConfig.endpoint```` ("A DNS format address ... Ex: uid.us-central1.gke.goog") with
+````dnsEndpointConfig.allowExternalTraffic```` ("Controls whether user traffic is allowed over this
+endpoint"). The deprecated mirror ````privateClusterConfig.enablePrivateEndpoint```` is NOT published: the same
+page says it is invalid to specify it together with ````enablePublicEndpoint````.
 """
 
 from __future__ import annotations
@@ -60,6 +73,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -70,7 +84,7 @@ from cryptography.x509.oid import NameOID
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.resource import Resource
 
-from gcp_sim import k8s_bundle, scope
+from gcp_sim import config, k8s_bundle, scope
 
 #: The estate's resource type for a Kubernetes Engine cluster.
 CLUSTER = "gke_cluster"
@@ -152,7 +166,35 @@ def _ca_certificate(resource: Resource) -> str:
     return base64.b64encode(_ca_certificate_pem(resource.identity.uuid).encode("ascii")).decode("ascii")
 
 
-def cluster(resource: Resource, project_id: str) -> dict[str, Any]:
+def _private_endpoint(resource: Resource) -> str:
+    """The internal address of the control plane: an RFC 1918 address, derived.
+
+    The estate models no address for the cluster, and a fabricated one would be a number
+    the estate never asserted. The address is derived from the resource's own uuid with
+    the estate's own shape (``10.<a>.<b>.<c>``, the derivation of
+    ``generate/estate_builder.py``), so it is stable across calls and unique per
+    cluster.
+    """
+    digest = hashlib.sha256(f"ip:{resource.identity.uuid}".encode()).digest()
+    return f"10.{digest[0] % 64}.{digest[1]}.{digest[2] or 1}"
+
+
+def _dns_endpoint(location: str) -> str:
+    """The DNS endpoint of the control plane: ``uid.<location>.gke.goog``.
+
+    The shape is the one the reference publishes ("Ex: uid.us-central1.gke.goog",
+    "Cluster" v1, consulted 2026-12-20:
+    https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters).
+    """
+    return f"uid.{location}.gke.goog"
+
+
+def cluster(
+    resource: Resource,
+    project_id: str,
+    private_clusters: Sequence[str] | None = None,
+    dns_only_clusters: Sequence[str] | None = None,
+) -> dict[str, Any]:
     """One ``Cluster`` for an estate cluster: the members the estate answers for.
 
     ``selfLink`` is the cluster's full path, built from the three fields the estate
@@ -161,6 +203,13 @@ def cluster(resource: Resource, project_id: str) -> dict[str, Any]:
     one a caller needs when the name alone is ambiguous (the estate reuses a name
     across projects).
     """
+    if private_clusters is None:
+        # The operator's switch, resolved where the answer is composed (the route that
+        # would carry the settings is not part of this phase's allowlist).
+        private_clusters = config.gke_private_clusters()
+    if dns_only_clusters is None:
+        dns_only_clusters = config.gke_dns_only_clusters()
+
     document: dict[str, Any] = {
         "name": resource.resource_name,
         "selfLink": (
@@ -180,10 +229,37 @@ def cluster(resource: Resource, project_id: str) -> dict[str, Any]:
         if seeded.front_ca_pem:
             ca = base64.b64encode(seeded.front_ca_pem.encode("utf-8")).decode("ascii")
             document["masterAuth"] = {"clusterCaCertificate": ca}
+    name = resource.resource_name
+    if name in private_clusters or name in dns_only_clusters:
+        # The private scenario (SIM-AG-1b). The members are the ones the reference
+        # publishes for the control plane endpoints ("Cluster" v1, consulted 2026-12-20:
+        # https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters):
+        # the direct IP access is on, the public endpoint is off, and the internal address
+        # of the control plane is published with it. The deprecated mirror
+        # ("privateClusterConfig.enablePrivateEndpoint") is NOT published: the same page
+        # says it is invalid to specify it together with "enablePublicEndpoint".
+        allow_external_traffic = name in dns_only_clusters and name not in private_clusters
+        document["controlPlaneEndpointsConfig"] = {
+            "ipEndpointsConfig": {
+                "enabled": True,
+                "enablePublicEndpoint": False,
+                "privateEndpoint": _private_endpoint(resource),
+            },
+            "dnsEndpointConfig": {
+                "endpoint": _dns_endpoint(str(document["location"])),
+                "allowExternalTraffic": allow_external_traffic,
+            },
+        }
     return document
 
 
-def clusters(estate: CanonicalEstate, project_id: str, location: str) -> tuple[dict[str, Any], ...]:
+def clusters(
+    estate: CanonicalEstate,
+    project_id: str,
+    location: str,
+    private_clusters: Sequence[str] | None = None,
+    dns_only_clusters: Sequence[str] | None = None,
+) -> tuple[dict[str, Any], ...]:
     """This project's clusters of one location, ordered by name.
 
     ``ALL_LOCATIONS`` ("-") matches every location, which is what the list method
@@ -194,4 +270,6 @@ def clusters(estate: CanonicalEstate, project_id: str, location: str) -> tuple[d
     rows = scope.resources_of_type(estate, CLUSTER, project_id=project_id)
     if location != ALL_LOCATIONS:
         rows = tuple(row for row in rows if row.region_id == location)
-    return tuple(cluster(row, project_id) for row in rows)
+    return tuple(
+        cluster(row, project_id, private_clusters, dns_only_clusters) for row in rows
+    )
