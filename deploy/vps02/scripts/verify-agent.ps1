@@ -77,10 +77,16 @@ def data(result):
     return result.get("data", result) if isinstance(result, dict) else result
 
 
-def sh(command):
-    """A command of the host: the output, or the reason it failed."""
+def sh(command, allow_failure=False):
+    """A command of the host: the output, or the reason it failed.
+
+    ``allow_failure`` keeps the output of a command that exits with a non-zero
+    code. ``systemctl --user is-active`` answers "failed" on the stdout and
+    exits with 3 when the unit is stopped: that state IS the evidence of the
+    stop, and the helper used to swallow it (the line said "unit=?").
+    """
     done = subprocess.run(command, shell=True, capture_output=True, text=True, check=False)
-    if done.returncode != 0:
+    if done.returncode != 0 and not allow_failure:
         return None, (done.stderr or done.stdout).strip()[:200]
     return done.stdout.strip(), None
 
@@ -324,11 +330,14 @@ def main():
         # A medicao anterior engolia o erro do comando e media um "online" que
         # nao provava nada: com o agente a correr, o estado stale nunca chega.
         _, stop_error = sh("systemctl --user stop sim-agent-gke.service")
-        active, _ = sh("systemctl --user is-active sim-agent-gke.service")
+        # A unit parada e um estado CONHECIDO ("failed", "inactive", ...): um estado
+        # desconhecido (a leitura falhou) nao prova a paragem.
+        active, _ = sh("systemctl --user is-active sim-agent-gke.service", allow_failure=True)
         active = (active or "?").strip()
         running, _ = sh("podman ps --filter name=sim-agent-gke --format {{.Names}}")
         running = (running or "").strip()
-        stopped = active not in ("active", "activating", "deactivating", "reloading") and not running
+        stopped_states = ("failed", "inactive", "deactivated", "dead", "exited")
+        stopped = active in stopped_states and not running
         if not stopped:
             report("5 stale", "gke", False,
                    "the agent was not stopped (unit=%s, container=%s, error=%s)"
