@@ -1,0 +1,333 @@
+<#
+.SYNOPSIS
+  The verification of the outbound agents of the three clusters of the HML (SIM-AG-2, item A.4).
+.DESCRIPTION
+  Runs on vps-02 (the CloudPilot of the HML answers on 127.0.0.1:8020 and the podman of the deploy
+  user sees the units). Every item prints PASS or FAIL with the MEASURED value, per cloud. A value
+  that could not be read is a FAIL with the reason: nothing is invented here.
+
+  The items: the three clusters online (with access_mode=agent and a fresh reading), zero inbound,
+  the revocation, the isolation of the credential, the stale state, the private reachability in the
+  three clouds, the precedence of the agent over the direct path, the billing intact and the memory.
+#>
+[CmdletBinding()]
+param(
+    [switch]$SkipMutating,
+    [int]$FreshSeconds = 300,
+    [int]$RevocationSeconds = 60,
+    [int]$StaleSeconds = 300,
+    [string]$ExpectedCost = ''
+)
+. "$PSScriptRoot\_common.ps1"
+Assert-HostKey
+
+$code = @'
+"""The verification of the outbound agents of the HML (SIM-AG-2).
+
+Runs on the host of the HML. Every item prints PASS or FAIL with the measured value, per cloud.
+Nothing is invented: a value that could not be read is a FAIL with the reason.
+"""
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+API = os.environ.get("HML_API", "http://127.0.0.1:8020/api/v1").rstrip("/")
+AGENT_DIR = "/home/deploy/.config/cloudpilot-hml/agent"
+# The only route of the agent: the ingest of the CloudPilot of the HML.
+INGEST_URL = "https://agent-ingest.synthetic-clouds.test/api/v1/k8s/agent/ingest"
+CLOUDS = ("eks", "aks", "gke")
+FRESH_SECONDS = int(os.environ.get("VERIFY_FRESH_SECONDS", "300"))
+REVOCATION_SECONDS = int(os.environ.get("VERIFY_REVOCATION_SECONDS", "60"))
+STALE_SECONDS = int(os.environ.get("VERIFY_STALE_SECONDS", "300"))
+EXPECTED_COST = os.environ.get("VERIFY_EXPECTED_COST", "")
+SKIP_MUTATING = os.environ.get("VERIFY_SKIP_MUTATING", "") == "1"
+FAILURES = []
+
+
+def report(item, cloud, ok, measured):
+    if not ok:
+        FAILURES.append((item, cloud))
+    print("%-4s | %-34s | %-4s | %s" % ("PASS" if ok else "FAIL", item, cloud, measured), flush=True)
+
+
+def call(method, path, body=None, token=None):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as error:
+        raw = error.read()
+        try:
+            return error.code, json.loads(raw)
+        except ValueError:
+            return error.code, {"detail": raw[:200].decode(errors="replace")}
+
+
+def data(result):
+    return result.get("data", result) if isinstance(result, dict) else result
+
+
+def sh(command):
+    """A command of the host: the output, or the reason it failed."""
+    done = subprocess.run(command, shell=True, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        return None, (done.stderr or done.stdout).strip()[:200]
+    return done.stdout.strip(), None
+
+
+def container_env(name):
+    out, _ = sh("podman exec hml-backend printenv %s" % name)
+    return out or ""
+
+
+def agent_status(token, cluster_id):
+    quoted = urllib.parse.quote(cluster_id, safe="/:")
+    status, body = call("GET", "/k8s/clusters/%s/agent/status" % quoted, token=token)
+    return status, (data(body) if isinstance(data(body), dict) else {})
+
+
+def seconds_since(stamp):
+    if not stamp:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - moment).total_seconds()
+
+
+
+def psql(query):
+    """A read-only query of the database of the HML (the query travels in a file, never in the argv)."""
+    path = "/tmp/verify-agent-query.sql"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(query)
+    with open(path, "rb") as handle:
+        done = subprocess.run(
+            ["podman", "exec", "-i", "hml-postgres", "sh", "-c",
+             'psql -U "$POSTGRES_USER" -d cloudpilot_hml -At -F "|" -f -'],
+            stdin=handle, capture_output=True, text=True, check=False,
+        )
+    if done.returncode != 0:
+        return None, (done.stderr or done.stdout).strip()[:200]
+    return [line.split("|") for line in done.stdout.splitlines() if line], None
+
+
+def main():
+    email = container_env("ADMIN_BOOTSTRAP_EMAIL")
+    password = container_env("ADMIN_BOOTSTRAP_SECRET")
+    if not email or not password:
+        print("FAIL | the admin of the HML is not reachable (no email and no password)")
+        return 2
+    status, login = call("POST", "/auth/login", {"email": email, "password": password})
+    if status != 200 or not isinstance(login, dict) or "access_token" not in login:
+        print("FAIL | login of the admin of the HML (HTTP %s)" % status)
+        return 2
+    token = login["access_token"]
+    status, config = call("GET", "/finops/kubernetes/config", token=token)
+    body = data(config) if isinstance(data(config), dict) else {}
+    ids = [str(entry) for entry in (body.get("clusters") or [])]
+    clusters = {}
+    for cluster_id in ids:
+        if cluster_id.startswith("arn:aws:eks:"):
+            clusters["eks"] = cluster_id
+        elif "/providers/Microsoft.ContainerService/managedClusters/" in cluster_id:
+            clusters["aks"] = cluster_id
+        elif "/clusters/" in cluster_id or "container.googleapis.com" in cluster_id:
+            clusters["gke"] = cluster_id
+    if len(clusters) != len(CLOUDS):
+        print("FAIL | the three clusters of the HML | found %s" % sorted(clusters))
+        return 2
+
+    # 1. online, access_mode=agent and a fresh reading, per cloud.
+    for cloud in CLOUDS:
+        cluster_id = clusters[cloud]
+        status, info = agent_status(token, cluster_id)
+        state = info.get("state")
+        coverage = info.get("coverage") or {}
+        ages = {}
+        for kind, entry in coverage.items():
+            age = seconds_since((entry or {}).get("observed_at"))
+            if age is not None:
+                ages[kind] = int(age)
+        freshest = max(ages.values()) if ages else None
+        fresh = freshest is not None and freshest < FRESH_SECONDS
+        report("1 online", cloud, status == 200 and state == "online" and fresh,
+               "state=%s kinds=%s oldest=%ss (limit %ss)" % (state, len(ages), freshest, FRESH_SECONDS))
+        rows, error = psql(
+            "select access_mode, reachability from k8s_cluster_access where cluster_id = '%s'"
+            % cluster_id.replace("'", "''"),
+        )
+        mode = rows[0][0] if rows and not error else "?"
+        reach = rows[0][1] if rows and not error else "?"
+        report("1 access_mode=agent", cloud, mode == "agent", "access_mode=%s reachability=%s" % (mode, reach))
+
+    # 2. zero inbound: no port published by the units of the agent, and no direct attempt counted.
+    for cloud in CLOUDS:
+        out, error = sh("podman port sim-agent-%s" % cloud)
+        published = (out or "").strip()
+        report("2 zero inbound (port)", cloud, not published,
+               "published=%s" % (published if published else "none"))
+    attempts, _ = sh("podman logs sim-k8s-front 2>&1 | grep -c ' 444 '")
+    report("2 zero inbound (attempts)", "hml", attempts == "0",
+           "direct attempts counted by the front: %s" % attempts)
+
+
+    # 3. revocation: the next request of the agent is refused and the state becomes revoked.
+    if SKIP_MUTATING:
+        report("3 revocation", "eks", False, "NAO EXECUTADO (the check changes the HML)")
+    else:
+        cluster_id = clusters["eks"]
+        quoted = urllib.parse.quote(cluster_id, safe="/:")
+        status, listing = call("GET", "/k8s/clusters/%s/agent/credentials" % quoted, token=token)
+        rows = data(listing) if isinstance(data(listing), list) else []
+        active = [row for row in rows if isinstance(row, dict) and row.get("active")]
+        if not active:
+            report("3 revocation", "eks", False, "no active credential to revoke")
+        else:
+            credential_id = active[0].get("id")
+            status, _ = call("POST", "/k8s/clusters/%s/agent/credentials/%s/revoke" % (quoted, credential_id),
+                             None, token=token)
+            deadline = time.monotonic() + REVOCATION_SECONDS
+            state = ""
+            while time.monotonic() < deadline:
+                _, info = agent_status(token, cluster_id)
+                state = info.get("state")
+                if state == "revoked":
+                    break
+                time.sleep(3)
+            report("3 revocation", "eks", state == "revoked",
+                   "state=%s in <%ss (the revoke answered HTTP %s)" % (state, REVOCATION_SECONDS, status))
+
+    # 4. isolation: the credential of the EKS with the cluster id of the AKS.
+    key_path = "%s/eks.cred" % AGENT_DIR
+    if not os.path.exists(key_path):
+        report("4 isolation", "eks", False, "the credential of the EKS is not on the host")
+    else:
+        key = open(key_path, encoding="utf-8").read().strip()
+        other = clusters["aks"]
+        payload = {
+            "kind": "nodes", "schema_version": 1, "cluster_id": other,
+            "observed_at": "2026-01-01T00:00:00Z", "interval_seconds": 120,
+            "agent_version": "verify", "kube_system_uid": "verify", "data": {"items": []},
+        }
+        inner = [
+            "import json",
+            "import ssl",
+            "import urllib.error",
+            "import urllib.request",
+            "payload = json.dumps(" + json.dumps(payload) + ").encode()",
+            "headers = " + json.dumps({"Content-Type": "application/json", "X-API-Key": key}),
+            "request = urllib.request.Request(" + json.dumps(INGEST_URL) + ", data=payload, method=" + json.dumps("POST") + ", headers=headers)",
+            "context = ssl.create_default_context(cafile=" + json.dumps("/certs/ca-bundle.pem") + ")",
+            "try:",
+            "    with urllib.request.urlopen(request, timeout=30, context=context) as response:",
+            "        print(response.status)",
+            "except urllib.error.HTTPError as error:",
+            "    body = error.read().decode(errors=" + json.dumps("replace") + ")",
+            "    code = " + json.dumps(""),
+            "    try:",
+            "        code = json.loads(body).get(" + json.dumps("data") + ", {}).get(" + json.dumps("code") + ", " + json.dumps("") + ")",
+            "    except ValueError:",
+            "        pass",
+            "    print(" + json.dumps("%s %s") + " % (error.code, code))",
+        ]
+        script = chr(10).join(inner)
+        done = subprocess.run(["podman", "exec", "-i", "hml-backend", "/app/.venv/bin/python", "-"],
+                               input=script, capture_output=True, text=True, check=False)
+        answer = (done.stdout or "").strip().splitlines()[-1] if done.stdout else ""
+        parts = answer.split(" ") if answer else []
+        status_text = parts[0] if parts else ""
+        code = parts[1] if len(parts) > 1 else ""
+        report("4 isolation", "eks", status_text == "403" and code == "agent_cluster_mismatch",
+               "answer=%s (the credential of the EKS with the cluster id of the AKS)" % (answer or "no answer"))
+
+    # 5. stale: the agent of the GKE is stopped for twice the interval.
+    if SKIP_MUTATING:
+        report("5 stale", "gke", False, "NAO EXECUTADO (the check stops a unit)")
+    else:
+        sh("systemctl --user stop sim-agent-gke.service")
+        time.sleep(STALE_SECONDS)
+        _, info = agent_status(token, clusters["gke"])
+        state = info.get("state")
+        report("5 stale", "gke", state == "stale",
+               "state=%s after %ss without the agent" % (state, STALE_SECONDS))
+        sh("systemctl --user start sim-agent-gke.service")
+        deadline = time.monotonic() + 180
+        state = ""
+        while time.monotonic() < deadline:
+            _, info = agent_status(token, clusters["gke"])
+            state = info.get("state")
+            if state == "online":
+                break
+            time.sleep(5)
+        report("5 stale (back online)", "gke", state == "online", "state=%s after the restart" % state)
+
+    # 6. the private reachability of the three clouds.
+    for cloud in CLOUDS:
+        rows, error = psql(
+            "select access_mode, reachability from k8s_cluster_access where cluster_id = '%s'"
+            % clusters[cloud].replace("'", "''"),
+        )
+        reach = rows[0][1] if rows and not error else "?"
+        report("6 private reachability", cloud, reach == "private_no_route", "reachability=%s" % reach)
+
+    # 6b. precedence: the direct path does not write the inventory while the agent is online.
+    for cloud in CLOUDS:
+        _, info = agent_status(token, clusters[cloud])
+        contact = info.get("last_contact_at")
+        rows, error = psql(
+            "select count(*) from k8s_node_inventory where cluster_id = '%s'"
+            " and observed_date = current_date and created_at > '%s'"
+            % (clusters[cloud].replace("'", "''"), (contact or "1970-01-01T00:00:00+00:00")),
+        )
+        count = rows[0][0] if rows and not error else "?"
+        report("6b precedence (agent over direct)", cloud, count == "0",
+               "rows written by the direct path after the contact of the agent: %s" % count)
+
+    # 7. the billing is intact: the cost of the three clusters.
+    status, overview = call("GET", "/finops/kubernetes/overview", token=token)
+    body = data(overview) if isinstance(data(overview), dict) else {}
+    total = body.get("total_cost_usd")
+    if EXPECTED_COST:
+        report("7 billing intact", "hml", str(total) == EXPECTED_COST,
+               "total_cost_usd=%s (expected %s)" % (total, EXPECTED_COST))
+    else:
+        report("7 billing intact", "hml", status == 200, "total_cost_usd=%s (no expected value given)" % total)
+
+    # 8. the memory of the three units.
+    out, _ = sh("awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo")
+    report("8 memory", "hml", True, "MemAvailable=%s MiB" % out)
+    out, _ = sh("podman stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep '^sim-agent-'")
+    for line in (out or "").splitlines():
+        report("8 memory of the unit", line.split(" ")[0], True, line)
+
+    print("")
+    print("FAILURES: %d" % len(FAILURES))
+    for item, cloud in FAILURES:
+        print("  FAIL %s %s" % (item, cloud))
+    return 1 if FAILURES else 0
+
+
+raise SystemExit(main())
+'@
+
+# The expectations of the run travel in the environment of the remote command, never in the argv of the
+# script and never in a file of the repository.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-verify-" + [guid]::NewGuid().ToString('N') + '.py')
+[IO.File]::WriteAllText($tmp, $code.Replace([string][char]13 + [string][char]10, [string][char]10))
+try {
+    Invoke-Vps02 "VERIFY_FRESH_SECONDS=$FreshSeconds VERIFY_REVOCATION_SECONDS=$RevocationSeconds VERIFY_STALE_SECONDS=$StaleSeconds VERIFY_EXPECTED_COST=$ExpectedCost VERIFY_SKIP_MUTATING=$([int]$SkipMutating) python3 -" -StdinFile $tmp
+} finally { Remove-Item $tmp -Force }

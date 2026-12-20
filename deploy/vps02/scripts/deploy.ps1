@@ -45,6 +45,14 @@
               -Mode Off is the public scenario again (the rollback). It restarts sim-aws and
               sim-k8s-front ONLY (job-mode=ignore-requirements: sim-front Requires=sim-aws and would
               be restarted too): the hml-* units and the kwok clusters are not touched.
+    AgentImages verify the signature of the agent image (cosign) and pull it by digest on vps-02.
+    AgentUnits  install the units of the three agents (sim-agent-eks|aks|gke) with the digest of the
+              published release and the cluster id the CloudPilot registered, apply the RBAC of the agent
+              (the ClusterRole rendered from its chart) in the three clusters, and start them.
+    AgentCreds  create the credential of the agent of each cluster (seed-hml-agent.ps1): one credential per
+              cluster, the secret written on the host in 0600 and never printed.
+    AgentVerify the verification of the agents of the HML (verify-agent.ps1): online, zero inbound,
+              revocation, isolation, stale, private, precedence, billing and memory.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -53,7 +61,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'K8sPrivate', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'K8sPrivate', 'AgentImages', 'AgentUnits', 'AgentCreds', 'AgentVerify', 'Status')][string]$Action,
     [string]$SimTag = '',
     [string]$CpTag = 'f8ac5a1c',
     # Tag of cloudpilot-backend when it differs from $CpTag (vps-02 runs f8ac5a1c-costfix-hml next to the frontend f8ac5a1c-hml).
@@ -69,7 +77,10 @@ param(
     [ValidateSet('On', 'Off')][string]$Mode = 'On',
     # K8sPrivate only: the cloud whose endpoint is private (eks = the SIM-AG-1, aks and gke the SIM-AG-1b).
     [ValidateSet('eks', 'aks', 'gke', 'all')][string]$Cloud = 'eks',
-    [string]$K8sDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\k8s')
+    [string]$K8sDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\k8s'),
+    # The image of the outbound agent of the AG-2, BY DIGEST (sha256:<64 hex>): the release publishes it and
+    # the orchestrator hands it over. A tag is refused: a tag can be moved, a digest cannot.
+    [string]$AgentImage = ''
 )
 . "$PSScriptRoot\_common.ps1"
 # Get-SimTag lives in _common.ps1, which is not loaded yet when the param defaults are evaluated.
@@ -94,6 +105,7 @@ function New-Stage {
     Copy-Item (Join-Path $script:Vps02Dir 'postgres-init\*') "$stage\cloudpilot-hml\postgres-init"
     Copy-Item (Join-Path $script:RepoRoot 'deploy\synthetic-clouds\tls-front\nginx.conf') "$stage\cloudpilot-hml\nginx\nginx.conf"
     Copy-Item (Join-Path $script:Vps02Dir 'nginx\k8s-front.conf') "$stage\cloudpilot-hml\nginx\k8s-front.conf"
+    Copy-Item (Join-Path $script:Vps02Dir 'nginx\agent-ingest.conf') "$stage\cloudpilot-hml\nginx\agent-ingest.conf"
     Copy-Item (Join-Path $script:Vps02Dir 'k8s\kwok.yaml') "$stage\cloudpilot-hml\k8s\kwok.yaml"
 }
 
@@ -139,6 +151,10 @@ function Send-K8sSecrets {
             }
         }
         Copy-Item (Join-Path $K8sDir 'front') "$k8sStage\front" -Recurse
+        # The agent of the SIM-AG-2: the token of the static user (0600) and the RBAC rendered from its chart.
+        if (Test-Path (Join-Path $K8sDir 'agent')) {
+            Copy-Item (Join-Path $K8sDir 'agent') "$k8sStage\agent" -Recurse
+        }
         # FEAT-006: the SSM document CloudPilot publishes (its read program runs on aws-sim's simulated node), read from
         # the CloudPilot repository with git show (read-only: the working tree is never touched).
         New-Item -ItemType Directory "$k8sStage\ssm" | Out-Null
@@ -150,6 +166,7 @@ function Send-K8sSecrets {
     } finally { Remove-Item $k8sStage -Recurse -Force }
     # Files stay readable by the owner; the world-readable ones (public certs, kubeconfig-karpenter, cloudpilot-token) are
     # opened because their consumers run as another uid; the directory (mode 700) is what keeps other host users out.
+    Invoke-Vps02 "chmod 700 $($script:RemoteBase)/k8s/agent && chmod 600 $($script:RemoteBase)/k8s/agent/*.token && chmod 644 $($script:RemoteBase)/k8s/agent/*.yaml"
     Invoke-Vps02 "chmod 700 $($script:RemoteBase)/k8s && chmod 600 $($script:RemoteBase)/k8s/*/pki/admin.key $($script:RemoteBase)/k8s/*/tokens.csv $($script:RemoteBase)/k8s/*/token && chmod 644 $($script:RemoteBase)/k8s/*/pki/*.crt $($script:RemoteBase)/k8s/*/kubeconfig $($script:RemoteBase)/k8s/*/kubeconfig-karpenter $($script:RemoteBase)/k8s/*/cloudpilot-token $($script:RemoteBase)/k8s/front/* $($script:RemoteBase)/k8s/ssm/*"
 }
 function Invoke-K8sSeed([int]$Stage) {
@@ -405,6 +422,116 @@ function Restore-K8sPrivateState {
     Write-Host "==> the private scenario was on ($($on -join ', ')): restoring it after the upload"
     Invoke-K8sPrivate -Mode On -Clouds $on
 }
+function Invoke-AgentImages {
+    # The image of the agent: pulled on vps-02 BY DIGEST (public registry, no credential) and verified
+    # with cosign BEFORE it is used. A failed verification (or a missing cosign) stops here: an image
+    # nobody verified is an image nobody may run.
+    param([Parameter(Mandatory)][string]$Image)
+    if ($Image -notmatch '^sha256:[0-9a-f]{64}$') { throw "the image of the agent is not a digest: $Image" }
+    $ref = "$($script:Registry)/cloudpilot-cluster-agent@$Image"
+    Assert-Memory
+    $cosign = ((Invoke-Vps02Capture 'command -v cosign || true') -join '').Trim()
+    if (-not $cosign) {
+        throw 'cosign is not installed on vps-02: the image of the agent cannot be verified, so it is not pulled'
+    }
+    Write-Host "==> verify the signature of $ref"
+    Invoke-Vps02 "cosign verify --keyless $ref"
+    Write-Host "==> pull $ref"
+    Invoke-Vps02 "podman pull -q $ref"
+}
+
+function Invoke-AgentRbac {
+    # The RBAC of the agent in the three clusters: the ClusterRole rendered from the chart of the agent
+    # and the binding of the group cloudpilot-agent. The apiserver is reached from inside the network of
+    # the HML (the host is not on it), with the seed token of the cluster (system:masters, inside the HML).
+    $code = @'
+"""Apply the RBAC of the outbound agent in the three kwok clusters (SIM-AG-2).
+
+Runs inside the network of the HML (the host is not on it). The identity is the seed token of the
+cluster (system:masters, inside the HML only). The objects are the ClusterRole rendered from the
+chart of the agent and the binding of the group cloudpilot-agent: the agent READS the cluster and
+never writes in it.
+"""
+import ssl
+import urllib.error
+import urllib.request
+
+CLUSTERS = ("eks", "aks", "gke")
+PATHS = {"ClusterRole": "clusterroles", "ClusterRoleBinding": "clusterrolebindings"}
+
+
+def meta_name(text: str) -> str:
+    """The name of the object: the first name: of the metadata block."""
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("metadata:"):
+            inside = True
+            continue
+        if inside:
+            if line.startswith("  name:"):
+                return line.split(":", 1)[1].strip()
+            if line and not line.startswith(" "):
+                break
+    return ""
+
+
+for cloud in CLUSTERS:
+    token = open(f"/k8s/{cloud}/token", encoding="utf-8").read().strip()
+    context = ssl.create_default_context(cafile=f"/k8s/{cloud}/pki/ca.crt")
+    base = f"https://k8s-{cloud}:6443/apis/rbac.authorization.k8s.io/v1"
+    for file_name, kind in ((f"{cloud}.role.yaml", "ClusterRole"), (f"{cloud}.binding.yaml", "ClusterRoleBinding")):
+        body = open(f"/k8s/agent/{file_name}", "rb").read()
+        name = meta_name(body.decode("utf-8"))
+        headers = {"Content-Type": "application/yaml", "Authorization": f"Bearer {token}"}
+        request = urllib.request.Request(f"{base}/{PATHS[kind]}", data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=30, context=context) as response:
+                print(cloud, kind, name, response.status)
+        except urllib.error.HTTPError as error:
+            if error.code != 409:
+                print(cloud, kind, name, "FAILED", error.code)
+                continue
+            # It is already there: the object is replaced, so a chart that changed is applied.
+            request = urllib.request.Request(f"{base}/{PATHS[kind]}/{name}", data=body, method="PUT", headers=headers)
+            try:
+                with urllib.request.urlopen(request, timeout=30, context=context) as response:
+                    print(cloud, kind, name, "replaced", response.status)
+            except urllib.error.HTTPError as replace_error:
+                print(cloud, kind, name, "FAILED", replace_error.code)
+'@
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-rbac-" + [guid]::NewGuid().ToString('N') + '.py')
+    [IO.File]::WriteAllText($tmp, $code.Replace([string][char]13 + [string][char]10, [string][char]10))
+    try {
+        Invoke-Vps02 "podman run --rm -i --network cloudpilot-hml -v $($script:RemoteBase)/k8s:/k8s:ro $($script:Registry)/simulador-generator:$SimTag python -" -StdinFile $tmp
+    } finally { Remove-Item $tmp -Force }
+}
+
+function Invoke-AgentUnits {
+    # The units of the agent: rendered with the digest of the published release and with the cluster id
+    # the CloudPilot REGISTERED (read from the file the credential seeding wrote on the host: the agent
+    # never rebuilds it). The RBAC of the agent is applied in the three clusters before the units start.
+    param([Parameter(Mandatory)][string]$Image)
+    Assert-Memory
+    $agentStage = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $agentStage | Out-Null
+    try {
+        & pwsh -NoProfile -File (Join-Path $script:Vps02Dir 'scripts\gen-k8s-units.ps1') -AgentImage $Image -OutRoot $agentStage
+        if ($LASTEXITCODE -ne 0) { throw 'the generation of the agent units failed' }
+        # The cluster id of each agent: the id the CloudPilot registered, read on the host.
+        foreach ($c in 'eks', 'aks', 'gke') {
+            $id = ((Invoke-Vps02Capture "cat $($script:RemoteBase)/agent/$c.cluster-id 2>/dev/null || true") -join '').Trim()
+            if (-not $id) { throw "the registered cluster id of `$c is not on the host (run -Action AgentCreds)" }
+            $unit = Join-Path $agentStage "quadlet\sim-agent-$c.container"
+            $text = [IO.File]::ReadAllText($unit).Replace('__AGENT_CLUSTER_ID__', $id)
+            [IO.File]::WriteAllText($unit, $text.Replace([string][char]13 + [string][char]10, [string][char]10))
+        }
+        Send-Tree "$agentStage\quadlet" $script:QuadletDir
+    } finally { Remove-Item $agentStage -Recurse -Force }
+    Invoke-AgentRbac
+    Invoke-Vps02 'systemctl --user daemon-reload'
+    Start-Step @('sim-agent-ingest', 'sim-agent-eks', 'sim-agent-aks', 'sim-agent-gke')
+    Assert-Memory
+}
 switch ($Action) {
     'Plan' {
         New-Stage
@@ -485,6 +612,10 @@ switch ($Action) {
     'K8sPrivate' { Invoke-K8sPrivate -Mode $Mode -Clouds (Get-K8sPrivateClouds -Cloud $Cloud) }
     'K8sStatus' { Invoke-K8sStatus }
     'Backup' { Backup-HmlDatabase }
+    'AgentImages' { Invoke-AgentImages -Image $AgentImage }
+    'AgentUnits' { Invoke-AgentUnits -Image $AgentImage }
+    'AgentCreds' { & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') }
+    'AgentVerify' { & (Join-Path $PSScriptRoot 'verify-agent.ps1') }
     'Status' {
         Invoke-Vps02 "systemctl --user list-units 'hml-*' 'sim-*' --no-legend --no-pager; podman ps --format '{{.Names}} {{.Status}}' | grep -E '^(hml|sim)-' ; free -m; df -h /"
     }
