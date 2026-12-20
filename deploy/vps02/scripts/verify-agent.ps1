@@ -125,6 +125,48 @@ def psql(query):
     return [line.split("|") for line in done.stdout.splitlines() if line], None
 
 
+def read_secret(path):
+    """The secret on the host, or None when the file is not there (or is not readable)."""
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
+def matching_credential(active, secret):
+    """The active credential whose secret is the one on the host.
+
+    The API shows the secret only once: the prefix is what says whether the file of the host
+    still carries the secret of an ACTIVE credential. The mere existence of the file proves
+    nothing -- a revoked secret stays on the disk and the agent then answers 401 and dies
+    (the crash loop of the EKS, measured on 2026-12-20).
+    """
+    if not secret:
+        return None
+    for row in active:
+        prefix = str(row.get("prefix") or "")
+        if prefix and secret.startswith(prefix):
+            return row
+    return None
+
+
+def cost_of(overview):
+    """The cost the overview publishes.
+
+    The API of the overview answers ``total_cost``; ``total_cost_usd`` is accepted as a
+    fallback. The old name was read here and it never existed in the answer: the comparison of
+    the criterion 7 compared ``None`` with the expected value and proved nothing.
+    """
+    body = data(overview)
+    if not isinstance(body, dict):
+        return None
+    value = body.get("total_cost")
+    if value is None:
+        value = body.get("total_cost_usd")
+    return value
+
+
 def main():
     email = container_env("ADMIN_BOOTSTRAP_EMAIL")
     password = container_env("ADMIN_BOOTSTRAP_SECRET")
@@ -150,6 +192,10 @@ def main():
     if len(clusters) != len(CLOUDS):
         print("FAIL | the three clusters of the HML | found %s" % sorted(clusters))
         return 2
+
+    # The cost of the HML BEFORE the check: the criterion is that the billing does not change
+    # because of the agent, so the comparison happens inside the run.
+    cost_before = cost_of(call("GET", "/finops/kubernetes/overview", token=token)[1])
 
     # 1. online, access_mode=agent and a fresh reading, per cloud.
     for cloud in CLOUDS:
@@ -244,10 +290,18 @@ def main():
         status, listing = call("GET", "/k8s/clusters/%s/agent/credentials" % quoted, token=token)
         rows = data(listing) if isinstance(data(listing), list) else []
         active = [row for row in rows if isinstance(row, dict) and row.get("active")]
-        if not active:
-            report("3 revocation", "eks", False, "no active credential to revoke")
+        # The credential that is revoked is the one the AGENT uses: the secret of the host says
+        # which one it is (the API shows the secret only once; the prefix identifies it).
+        # Revoking another one would leave the agent delivering and the state would never
+        # become "revoked" -- the check would measure the wrong credential.
+        secret = read_secret("%s/eks.cred" % AGENT_DIR)
+        keep = matching_credential(active, secret)
+        if keep is None:
+            report("3 revocation", "eks", False,
+                   "the secret of the host matches no active credential (%s): nothing was revoked"
+                   % (", ".join(str(row.get("prefix")) for row in active) or "none"))
         else:
-            credential_id = active[0].get("id")
+            credential_id = keep.get("id")
             status, _ = call("POST", "/k8s/clusters/%s/agent/credentials/%s/revoke" % (quoted, credential_id),
                              None, token=token)
             deadline = time.monotonic() + REVOCATION_SECONDS
@@ -259,7 +313,8 @@ def main():
                     break
                 time.sleep(3)
             report("3 revocation", "eks", state == "revoked",
-                   "state=%s in <%ss (the revoke answered HTTP %s)" % (state, REVOCATION_SECONDS, status))
+                   "state=%s in <%ss (the revoke of the prefix %s answered HTTP %s)"
+                   % (state, REVOCATION_SECONDS, keep.get("prefix"), status))
 
     # 5. stale: the agent of the GKE is stopped for twice the interval.
     if SKIP_MUTATING:
@@ -325,14 +380,19 @@ def main():
                "rows written by the direct path after the contact of the agent: %s" % count)
 
     # 7. the billing is intact: the cost of the three clusters.
+    #    The comparison is inside the run: the cost read BEFORE the check (the agent was
+    #    stopped and a credential was revoked in between) has to be the same after it.
     status, overview = call("GET", "/finops/kubernetes/overview", token=token)
-    body = data(overview) if isinstance(data(overview), dict) else {}
-    total = body.get("total_cost_usd")
+    total = cost_of(overview)
     if EXPECTED_COST:
         report("7 billing intact", "hml", str(total) == EXPECTED_COST,
-               "total_cost_usd=%s (expected %s)" % (total, EXPECTED_COST))
+               "total_cost=%s (expected %s; before the check: %s)" % (total, EXPECTED_COST, cost_before))
+    elif cost_before is None:
+        report("7 billing intact", "hml", False,
+               "the cost could not be read before the check: nothing to compare")
     else:
-        report("7 billing intact", "hml", status == 200, "total_cost_usd=%s (no expected value given)" % total)
+        report("7 billing intact", "hml", status == 200 and str(total) == str(cost_before),
+               "total_cost=%s (before the check: %s)" % (total, cost_before))
 
     # 8. the memory of the three units.
     out, _ = sh("awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo")
