@@ -219,6 +219,29 @@ come from `scripts/gen-k8s-units.ps1` (`-Check` exits 0 when the committed files
 | `sim-k8s-front` | the three apiserver hostnames |
 | `sim-aws`, `sim-azure`, `sim-gcp` | now `Requires=sim-k8s-bundle` and read the bundles (`*_K8S_*` env of FEAT-004) |
 
+### The private EKS scenario (`deploy.ps1 -Action K8sPrivate`)
+
+The outbound collection agent (ADR-K8S-01) exists for the cluster whose API server has **no route** from CloudPilot. To prove
+that end to end, one EKS cluster must be published as **private**: the `aws-sim` then answers `eks:DescribeCluster` with
+`endpointPublicAccess: false`, and the product classifies the cluster as `private_no_route` (access mode `cloud_api`)
+instead of dialling the endpoint.
+
+| Piece | What it is |
+|---|---|
+| `AWS_SIM_EKS_PRIVATE_CLUSTERS` | the list of cluster names the `aws-sim` publishes with a private endpoint (comma separated). **Empty = the public scenario**: the published document is byte for byte the one before the flag existed (frozen by `emulators/aws-sim/aws_sim/tests/test_eks_private_cluster.py`) |
+| `gen-k8s-units.ps1 -EksPrivate` | the private variant of `nginx/k8s-front.conf`: the EKS server block refuses the connection with **444** instead of proxying it to the kwok apiserver, and logs every attempt (`access_log /dev/stdout eks_host`) |
+| `deploy.ps1 -Action K8sPrivate -Mode On\|Off` | the switch: it writes (or removes) the optional environment file `~/.config/cloudpilot-hml/sim-aws-private.env`, uploads the matching front conf and restarts **`sim-aws` and `sim-k8s-front` only** |
+
+The counter of the front's access log is the proof that nobody dialled the endpoint directly: in the private scenario it stays
+at zero. `-Mode Off` is the rollback. The action is idempotent and prints the state (the environment variable, the block that
+refuses, the number of attempts counted so far). The committed unit of `sim-aws` is **not** changed by the repository: the
+scenario is a decision of the HML, and the environment file is optional (`EnvironmentFile=-...`, added to the unit on the
+host). `-Action Env` and `-Action Units` re-upload the committed conf and unit, so they restore the scenario at the end.
+
+**Not executed on vps-02**: the HML may be in use and the action needs the owner's authorization (`NAO EXECUTADO`). What the
+scenario changes on the HML: the EKS discovery falls into `private_no_route`, and the direct read and the governed EKS
+writes stay out until `-Mode Off`.
+
 ### Memory sizing (measured 2026-12-04, local Docker harness; limit = peak + 30 %, rounded up)
 
 FEAT-005 measured 5 `docker stats` samples at rest after seeding; FEAT-006 (`deploy/k8s-kwok/measure.ps1`) measured 5 samples in each of

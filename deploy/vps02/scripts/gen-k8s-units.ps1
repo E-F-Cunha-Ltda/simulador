@@ -10,9 +10,14 @@
   Local only: writes nothing on any VPS.
 .PARAMETER Check
   Compare instead of write; exit 0 when the committed units equal the generated ones.
+.PARAMETER EksPrivate
+  The EKS endpoint of the HML is PRIVATE in this scenario (SIM-AG-1): the front refuses the
+  EKS hostname with 444 instead of proxying it to the kwok apiserver, and counts every
+  attempt in its access log. The committed units are the PUBLIC ones: the private variant is
+  generated on demand by deploy.ps1 -Action K8sPrivate -Mode On.
 #>
 [CmdletBinding()]
-param([switch]$Check, [string]$OutRoot = '')
+param([switch]$Check, [switch]$EksPrivate, [string]$OutRoot = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Vps02 = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -196,10 +201,28 @@ Write-Unit 'quadlet/sim-k8s-front.container' $front
 # resolved by aardvark-dns on the network gateway (10.90.0.1) at request time, so a cluster that is down does not stop the front.
 $conf = @($Generated, '# Each cloud has its own hostname family; the front REPLACES the Authorization header with the least-privilege token',
     '# of the cluster (ClusterRole cloudpilot-hml). Tokens and kwok CAs live in ~/.config/cloudpilot-hml/k8s/front (gen_k8s_pki.py).',
-    'include /etc/nginx/k8s/front-token.conf;', 'resolver 10.90.0.1 valid=10s ipv6=off;',
-    'server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}')
+    'include /etc/nginx/k8s/front-token.conf;', 'resolver 10.90.0.1 valid=10s ipv6=off;')
+if ($EksPrivate) {
+    # SIM-AG-1: the counter of the direct attempts to the private endpoint. One line per
+    # request, with the host that was asked for: a client that dials the EKS endpoint leaves
+    # a line here, and the proof that nobody dialed it is that the counter stayed at zero.
+    $conf += @('log_format eks_host ''$host $status "$request";''')
+}
+$conf += @('server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}')
 foreach ($c in $Clusters.Keys) {
     $k = $Clusters[$c]
+    if ($EksPrivate -and $c -eq 'eks') {
+        # The EKS endpoint is PRIVATE in this scenario: the front refuses it (444) and does not
+        # proxy it to the kwok apiserver — there is no route to a private apiserver. The TLS
+        # handshake still completes, so the attempt is counted instead of being a bare reset.
+        $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server);",
+            '    access_log /dev/stdout eks_host;',
+            '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
+            '    client_max_body_size 64m;',
+            '    # SIM-AG-1: the endpoint is private: the front refuses the connection.',
+            '    location / { return 444; }', '}')
+        continue
+    }
     $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server);",
         '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
         '    client_max_body_size 64m;', '    location / {', "        set `$kwok_upstream https://k8s-${c}:6443;", '        proxy_pass $kwok_upstream;',

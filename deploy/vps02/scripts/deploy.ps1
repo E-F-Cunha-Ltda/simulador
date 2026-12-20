@@ -35,6 +35,12 @@
               pods -> seed stage 1 (kube-controller-manager still down) -> kcm -> seed stage 2 -> Karpenter -> sim-k8s-front -> restarts the
               three cloud sims (they read the bundles) -> enables sim-k8s-tick.timer. Aborts if MemAvailable < 6 GiB. Idempotent.
     K8sStatus read-only: k8s-* and sim-k8s-* units, container memory (podman stats), free.
+    K8sPrivate the scenario of the private EKS endpoint (SIM-AG-1): -Mode On publishes the EKS cluster
+              with a PRIVATE endpoint (the aws-sim reads the list of clusters from the optional
+              environment file of the unit) and makes the front REFUSE the EKS hostname with 444 --
+              the counter of the access log of the front is the proof that nobody dialed it directly;
+              -Mode Off is the public scenario again (the rollback). It restarts sim-aws and
+              sim-k8s-front ONLY: the hml-* units and the kwok clusters are not touched.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -43,7 +49,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'K8sPrivate', 'Status')][string]$Action,
     [string]$SimTag = '',
     [string]$CpTag = 'f8ac5a1c',
     # Tag of cloudpilot-backend when it differs from $CpTag (vps-02 runs f8ac5a1c-costfix-hml next to the frontend f8ac5a1c-hml).
@@ -55,6 +61,8 @@ param(
     [string]$CloudPilotRepo = 'D:\Projetos\cloudpilot-deploy',
     [string]$Vps01Host = '86.48.21.112',
     [int]$MinAvailableMiB = 6144,
+    # K8sPrivate only: the scenario of the private EKS endpoint (On = private, Off = public).
+    [ValidateSet('On', 'Off')][string]$Mode = 'On',
     [string]$K8sDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\k8s')
 )
 . "$PSScriptRoot\_common.ps1"
@@ -274,6 +282,78 @@ function Invoke-SyncProd {
 }
 if ($Action -ne 'Plan') { Assert-HostKey }
 
+function Get-EksClusterName {
+    # The EKS cluster of the HML, read from the committed unit that seeds it: one place, no drift.
+    $unit = Join-Path $script:Vps02Dir 'quadlet\sim-k8s-bundle.container'
+    $match = Select-String -Path $unit -Pattern '^Environment=K8S_CLUSTER_EKS=(.+)$' | Select-Object -First 1
+    if (-not $match) { throw "the EKS cluster name is not declared in $unit" }
+    $match.Matches[0].Groups[1].Value
+}
+function Get-K8sPrivateEnvFile { "$($script:RemoteBase)/sim-aws-private.env" }
+function Set-K8sPrivateState {
+    # The environment of sim-aws: the list of the clusters published with a PRIVATE endpoint.
+    # The unit reads an OPTIONAL file (EnvironmentFile=-...), so the toggle never rewrites the
+    # unit itself: the file is the state, and its absence is the public scenario.
+    param([Parameter(Mandatory)][ValidateSet('On', 'Off')][string]$Mode, [string]$Cluster)
+    $envFile = Get-K8sPrivateEnvFile
+    $unitPath = "$($script:QuadletDir)/sim-aws.container"
+    if ($Mode -eq 'On') {
+        Invoke-Vps02 "echo AWS_SIM_EKS_PRIVATE_CLUSTERS=$Cluster > $envFile"
+        # The line is added once and only once (idempotent): the unit of the repository does
+        # not carry it, because the scenario is a decision of the HML, not of the repository.
+        Invoke-Vps02 "grep -q '^EnvironmentFile=' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=-$envFile' $unitPath"
+    } else {
+        Invoke-Vps02 "rm -f $envFile"
+        Invoke-Vps02 "sed -i '/sim-aws-private\.env/d' $unitPath"
+    }
+}
+function Send-K8sFrontConf {
+    # The conf of the front is GENERATED (gen-k8s-units.ps1): the private variant refuses the
+    # EKS hostname with 444. The committed file is the public one; the variant is built here.
+    param([switch]$EksPrivate)
+    $frontStage = Join-Path ([IO.Path]::GetTempPath()) ("hml-front-" + [guid]::NewGuid().ToString('N'))
+    try {
+        $gen = Join-Path $script:Vps02Dir 'scripts\gen-k8s-units.ps1'
+        if ($EksPrivate) { & pwsh -NoProfile -File $gen -EksPrivate -OutRoot $frontStage } else { & pwsh -NoProfile -File $gen -OutRoot $frontStage }
+        if ($LASTEXITCODE -ne 0) { throw 'the generation of the units failed' }
+        Send-Tree "$frontStage\nginx" "$($script:RemoteBase)/nginx"
+    } finally { Remove-Item $frontStage -Recurse -Force }
+}
+function Show-K8sPrivateState {
+    $envFile = Get-K8sPrivateEnvFile
+    $value = ((Invoke-Vps02Capture "cat $envFile 2>/dev/null || true") -join ' ').Trim()
+    $refusals = ((Invoke-Vps02Capture "grep -c 'return 444' $($script:RemoteBase)/nginx/k8s-front.conf || echo 0") -join '').Trim()
+    $attempts = ((Invoke-Vps02Capture "podman logs sim-k8s-front 2>&1 | grep -c ' 444 ' || echo 0") -join '').Trim()
+    Write-Host "    AWS_SIM_EKS_PRIVATE_CLUSTERS: $(if ($value) { $value } else { '(unset: the public scenario)' })"
+    Write-Host "    front refuses the EKS hostname: $refusals block(s)"
+    Write-Host "    direct attempts counted by the front: $attempts"
+}
+function Invoke-K8sPrivate {
+    # The switch of the scenario (SIM-AG-1). It touches the environment of sim-aws and the conf
+    # of the front, and it restarts those two units ONLY: the hml-* units and the kwok clusters
+    # are not touched. The rollback is the same command with -Mode Off.
+    param([Parameter(Mandatory)][ValidateSet('On', 'Off')][string]$Mode)
+    $cluster = Get-EksClusterName
+    Write-Host "==> EKS private scenario: $Mode (cluster $cluster)"
+    Set-K8sPrivateState -Mode $Mode -Cluster $cluster
+    Send-K8sFrontConf -EksPrivate:($Mode -eq 'On')
+    Invoke-Vps02 'systemctl --user daemon-reload'
+    # The same guard of the other actions: the aws-sim alone asks for 1,8 GiB.
+    Assert-Memory
+    Invoke-Vps02 'systemctl --user restart sim-aws.service sim-k8s-front.service'
+    Show-K8sPrivateState
+    if ($Mode -eq 'On') { Write-Host '==> rollback: -Action K8sPrivate -Mode Off' }
+}
+function Restore-K8sPrivateState {
+    # -Action Env / -Action Units re-upload the committed conf and the committed unit: the
+    # private scenario would be lost with them. The state of the scenario is the env file on the
+    # VPS, so it is re-applied here (the same two units, the same rollback).
+    $envFile = Get-K8sPrivateEnvFile
+    $present = ((Invoke-Vps02Capture "test -f $envFile && echo yes || echo no") -join '').Trim()
+    if ($present -ne 'yes') { return }
+    Write-Host '==> the private EKS scenario was on: restoring it after the upload'
+    Invoke-K8sPrivate -Mode On
+}
 switch ($Action) {
     'Plan' {
         New-Stage
@@ -288,6 +368,9 @@ switch ($Action) {
         New-Stage
         Send-Tree "$stage\cloudpilot-hml" $script:RemoteBase
         Invoke-Vps02 "sh $($script:RemoteBase)/bin/init-env.sh && chmod 755 $($script:RemoteBase)/bin/*.sh $($script:RemoteBase)/postgres-init/*.sh"
+        # The upload carries the committed (public) conf of the front: the private scenario, if
+        # it was on, is restored after it.
+        Restore-K8sPrivateState
     }
     'Certs' {
         foreach ($f in 'ca.crt', 'server.crt', 'server.key', 'server-clouds.crt', 'server-clouds.key') {
@@ -314,6 +397,9 @@ switch ($Action) {
         Send-Tree "$stage\containers\systemd" $script:QuadletDir
         Send-Tree "$stage\systemd-user" '/home/deploy/.config/systemd/user'
         Invoke-Vps02 'systemctl --user daemon-reload'
+        # The upload carries the committed unit of sim-aws (without the optional environment
+        # file line): the private scenario, if it was on, is restored after it.
+        Restore-K8sPrivateState
         Write-Host 'units installed; nothing started (Units never enables or disables sim-generate.timer)'
     }
     'Up' {
@@ -345,6 +431,7 @@ switch ($Action) {
     }
     'SyncProd' { Invoke-SyncProd }
     'K8s' { Invoke-K8s }
+    'K8sPrivate' { Invoke-K8sPrivate -Mode $Mode }
     'K8sStatus' { Invoke-K8sStatus }
     'Backup' { Backup-HmlDatabase }
     'Status' {
