@@ -27,10 +27,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+try:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+except ImportError:  # the render of the RBAC of the agent does NOT need the PKI (--agent-rbac-only)
+    x509 = None  # type: ignore[assignment]
 
 CLUSTERS = ("eks", "aks", "gke")
 CLOUDPILOT_GROUP = "cloudpilot-hml"  # tools.synthetic_clouds.k8s_seed.harness.CLOUDPILOT_GROUP (a test pins both)
@@ -65,21 +68,38 @@ def sans(cluster: str) -> list[str]:
 
 def make_ca(cluster: str) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
     key = _key()
+    return key, _issue_ca(cluster, key)
+
+
+def _issue_ca(cluster: str, key: rsa.RSAPrivateKey) -> x509.Certificate:
+    """The CA of the cluster: the SubjectKeyIdentifier is NOT optional.
+
+    The OpenSSL 3.x of the image of the agent (the one that reads the cluster) verifies the chain in the
+    strict mode: a CA without the SubjectKeyIdentifier is refused with "Missing Authority Key
+    Identifier" (measured on 2026-12-20, in the HML: the agent could not open the connection to the
+    apiserver). The CA of the lab (kwokctl) carries it, and the CA of the HML did not.
+    """
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"kwok-{cluster}-hml-ca")])
     now = dt.datetime.now(dt.UTC)
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
-            .not_valid_after(now + dt.timedelta(days=DAYS))
-            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-            .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False,
+    return (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=DAYS))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False,
                                          key_encipherment=False, data_encipherment=False, key_agreement=False,
                                          encipher_only=False, decipher_only=False), critical=True)
-            .sign(key, hashes.SHA256()))
-    return key, cert
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+        .sign(key, hashes.SHA256())
+    )
 
 
-def make_admin(cluster: str, ca_key: rsa.RSAPrivateKey, ca: x509.Certificate) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
-    key = _key()
+def _issue_admin(cluster: str, key: rsa.RSAPrivateKey, ca_key: rsa.RSAPrivateKey, ca: x509.Certificate) -> x509.Certificate:
+    """The certificate of the admin of the cluster (it is also the serving certificate of the apiserver).
+
+    It carries the AuthorityKeyIdentifier of the CA: the strict verification of the OpenSSL 3.x requires it
+    too (the leaf points at the key of the CA).
+    """
     names = sans(cluster)
     general: list[x509.GeneralName] = []
     for n in names:
@@ -90,13 +110,20 @@ def make_admin(cluster: str, ca_key: rsa.RSAPrivateKey, ca: x509.Certificate) ->
     now = dt.datetime.now(dt.UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "system:masters"),
                          x509.NameAttribute(NameOID.COMMON_NAME, "kubernetes-admin")])
-    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(ca.subject).public_key(key.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
-            .not_valid_after(now + dt.timedelta(days=DAYS))
-            .add_extension(x509.SubjectAlternativeName(general), critical=False)
-            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
-            .sign(ca_key, hashes.SHA256()))
-    return key, cert
+    return (
+        x509.CertificateBuilder().subject_name(subject).issuer_name(ca.subject).public_key(key.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=DAYS))
+        .add_extension(x509.SubjectAlternativeName(general), critical=False)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+
+
+def make_admin(cluster: str, ca_key: rsa.RSAPrivateKey, ca: x509.Certificate) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
+    key = _key()
+    return key, _issue_admin(cluster, key, ca_key, ca)
 
 
 def _kubeconfig(cluster: str, ca_pem: bytes, user: dict[str, str], tls_server_name: str | None = None) -> str:
@@ -111,10 +138,39 @@ def _kubeconfig(cluster: str, ca_pem: bytes, user: dict[str, str], tls_server_na
     )
 
 
+def _has_ski(cert: x509.Certificate) -> bool:
+    """Whether the certificate carries the SubjectKeyIdentifier (the OpenSSL 3.x in strict mode wants it).
+    """
+    return any(ext.oid == x509.ExtensionOID.SUBJECT_KEY_IDENTIFIER for ext in cert.extensions)
+
+
 def generate_cluster(out: Path, cluster: str, force: bool) -> None:
     base = out / cluster
     if (base / "pki" / "ca.crt").is_file() and not force:
-        print(f"keep   {cluster} (exists; --force to regenerate)")
+        # A CA without the SubjectKeyIdentifier is refused by the OpenSSL 3.x of the image of the agent
+        # ("Missing Authority Key Identifier", measured on 2026-12-20 in the HML). The certificate is
+        # re-issued with the SAME key: the identities, the tokens and the kubeconfigs do not move.
+        ca_path = base / "pki" / "ca.crt"
+        try:
+            current = x509.load_pem_x509_certificate(ca_path.read_bytes())
+        except ValueError:
+            current = None
+        if current is not None and _has_ski(current):
+            print(f"keep   {cluster} (exists; --force to regenerate)")
+            return
+        key_path = base / "ca.key"
+        if not key_path.is_file():
+            print(f"keep   {cluster} (exists without the SubjectKeyIdentifier and the key is gone: --force to regenerate)")
+            return
+        ca_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+        ca = _issue_ca(cluster, ca_key)
+        _write(ca_path, ca.public_bytes(serialization.Encoding.PEM), 0o644)
+        admin_key_path = base / "pki" / "admin.key"
+        if admin_key_path.is_file():
+            admin_key = serialization.load_pem_private_key(admin_key_path.read_bytes(), password=None)
+            admin = _issue_admin(cluster, admin_key, ca_key, ca)
+            _write(base / "pki" / "admin.crt", admin.public_bytes(serialization.Encoding.PEM), 0o644)
+        print(f"reissued {cluster} (the CA now carries the SubjectKeyIdentifier; the key and the tokens are the same)")
         return
     ca_key, ca = make_ca(cluster)
     admin_key, admin = make_admin(cluster, ca_key, ca)
@@ -238,7 +294,20 @@ def main() -> int:
         action="store_true",
         help="do not render the RBAC of the agent (helm is not installed, for instance)",
     )
+    parser.add_argument(
+        "--agent-rbac-only",
+        action="store_true",
+        help=("render ONLY the RBAC of the agent: the identity of the static user is created on the host "
+               "(the clusters live there), and this mode needs neither the PKI nor the cryptography package"),
+    )
     args = parser.parse_args()
+    if args.agent_rbac_only:
+        for cluster in CLUSTERS:
+            render_agent_rbac(args.out, cluster, args.agent_chart)
+        print(f"wrote the RBAC of the agent in {args.out}")
+        return 0
+    if x509 is None:
+        raise SystemExit("the cryptography package is required to generate the PKI of the clusters")
     for cluster in CLUSTERS:
         generate_cluster(args.out, cluster, args.force)
         ensure_agent_identity(args.out, cluster)
