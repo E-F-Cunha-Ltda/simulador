@@ -15,9 +15,17 @@
   EKS hostname with 444 instead of proxying it to the kwok apiserver, and counts every
   attempt in its access log. The committed units are the PUBLIC ones: the private variant is
   generated on demand by deploy.ps1 -Action K8sPrivate -Mode On.
+.PARAMETER AksPrivate
+  The AKS endpoint of the HML is PRIVATE in this scenario (SIM-AG-1b): the front refuses the
+  AKS hostname with 444 and counts every attempt in its access log, the same way the EKS
+  variant does. The committed units are the PUBLIC ones.
+.PARAMETER GkePrivate
+  The GKE endpoint of the HML is PRIVATE in this scenario (SIM-AG-1b): the front refuses the
+  GKE hostname (and the DNS endpoint of the cluster) with 444 and counts every attempt in
+  its access log. The committed units are the PUBLIC ones.
 #>
 [CmdletBinding()]
-param([switch]$Check, [switch]$EksPrivate, [string]$OutRoot = '')
+param([switch]$Check, [switch]$EksPrivate, [switch]$AksPrivate, [switch]$GkePrivate, [string]$OutRoot = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Vps02 = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -41,19 +49,23 @@ $Clusters = [ordered]@{
         kcm = 'registry.k8s.io/kube-controller-manager:v1.37.1@sha256:d470c1b85aebb466e971c06239cc6a31a4ac337a78600cef80375a79a1be1641'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.37.1@sha256:b6e2474a6c20309f0df1e7337364281fda95c6a0722259ba7f032a1e177d3f29'
         hosts = @('ip-10-77-235-233.ec2.internal', 'ip-10-77-100-79.ec2.internal')
-        server = '~^[0-9a-f]+\.gr7\.[a-z0-9-]+\.eks\.amazonaws\.com$'; alias = 'ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com' }
+        server = '~^[0-9a-f]+\.gr7\.[a-z0-9-]+\.eks\.amazonaws\.com$'; alias = 'ff27be19366b1597.gr7.us-east-1.eks.amazonaws.com'; dns = '' }
     aks = @{ cloud = 'azure'; version = 'v1.36.5'; ip = '10.90.0.202'; ns = 'kube-system'; shim = $false
         apiserver = 'registry.k8s.io/kube-apiserver:v1.36.5@sha256:4b3e69973a1d58d3c1f670d3477a9b9f14a03a271823113e8e0c9a333eb84f48'
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.5@sha256:2d717af134451db77ea053c3426bc82edc0e55415eb36e1260313c636ebe9a4d'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.5@sha256:3804f66442962cefbe11fcd5330d5e7a797bfb3dc8535c322d005637b404a85f'
         hosts = @('aks-nodepool1-64325254-vmss000000', 'default-b6cwd')
-        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-3d216905be.westeurope.azmk8s.io' }
+        server = '~^[a-z0-9-]+\.[a-z0-9-]+\.azmk8s\.io$'; alias = 'aks-cluster-0043-3d216905be.westeurope.azmk8s.io'; dns = '' }
     gke = @{ cloud = 'gcp'; version = 'v1.36.4'; ip = '10.90.0.203'; ns = 'karpenter-system'; shim = $true
         apiserver = 'registry.k8s.io/kube-apiserver:v1.36.4@sha256:cfcdb01653308b975d589b528bfafe54011dfae925d85059177d95963a622748'
         kcm = 'registry.k8s.io/kube-controller-manager:v1.36.4@sha256:232878d552ad5395562c8a9091a6c963f897ffbcf08f39be8f57ba8776bb3821'
         scheduler = 'registry.k8s.io/kube-scheduler:v1.36.4@sha256:7d84d58f091f16399673c87ccf579de50ac6ede39a2d6b82946c2dd5d7838ffc'
         hosts = @('gke-gke-cluster-0077-default-pool-f6a8479a-2lhb', 'karpenter-default-m4xrd')
-        server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com' }
+        server = '"~^[0-9a-f-]{36}\.container\.googleapis\.com$"'; alias = '7d60cd54-8c70-5ec0-b90f-5a716f946b3f.container.googleapis.com'
+        # The DNS endpoint of the control plane (SIM-AG-1b): the shape the Kubernetes Engine publishes
+        # (uid.<location>.gke.goog), the location of the seeded cluster. The front serves it in the
+        # scenario where the cluster HAS a route (the DNS-only variant) and refuses it in the private one.
+        dns = 'uid.southamerica-east1.gke.goog' }
 }
 # Memory per container (MiB) = peak of the `docker stats` samples on the local harness + 30 %, rounded up: FEAT-005 idle peaks,
 # raised by the FEAT-006 measurement over four phases (idle, seed, CloudPilot read burst, kcm scale; deploy/k8s-kwok/measure.ps1,
@@ -190,7 +202,12 @@ Write-Unit 'systemd/sim-k8s-tick.timer' @($Generated, '[Unit]', 'Description=Hou
 # ---- TLS front of the three apiserver hostnames -------------------------------------------------------------------------
 $front = @($Generated, '[Unit]', 'Description=TLS front: the three apiserver hostnames (EKS, AKS, GKE) -> kwok apiservers (static CloudPilot token)', 'After=hml-network.service',
     '[Container]', 'ContainerName=sim-k8s-front', 'Network=hml.network', 'Image=docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10')
-foreach ($c in $Clusters.Keys) { $front += "NetworkAlias=$($Clusters[$c].alias)" }
+foreach ($c in $Clusters.Keys) {
+    $front += "NetworkAlias=$($Clusters[$c].alias)"
+    # The DNS endpoint of the control plane (GKE, SIM-AG-1b): the name the cluster answers on
+    # when the traffic goes through the DNS endpoint.
+    if ($Clusters[$c].dns) { $front += "NetworkAlias=$($Clusters[$c].dns)" }
+}
 $front += @("Volume=$Config/tls:/certs:ro", "Volume=$Config/nginx/k8s-front.conf:/etc/nginx/conf.d/default.conf:ro", "Volume=$Config/k8s/front:/etc/nginx/k8s:ro",
     'DropCapability=ALL', 'AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE', 'NoNewPrivileges=true', (Get-PodmanArgs 192 64 700),
     'HealthCmd=wget -qO- http://127.0.0.1/healthz', 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=10s', 'Notify=healthy',
@@ -202,28 +219,36 @@ Write-Unit 'quadlet/sim-k8s-front.container' $front
 $conf = @($Generated, '# Each cloud has its own hostname family; the front REPLACES the Authorization header with the least-privilege token',
     '# of the cluster (ClusterRole cloudpilot-hml). Tokens and kwok CAs live in ~/.config/cloudpilot-hml/k8s/front (gen_k8s_pki.py).',
     'include /etc/nginx/k8s/front-token.conf;', 'resolver 10.90.0.1 valid=10s ipv6=off;')
-if ($EksPrivate) {
-    # SIM-AG-1: the counter of the direct attempts to the private endpoint. One line per
-    # request, with the host that was asked for: a client that dials the EKS endpoint leaves
-    # a line here, and the proof that nobody dialed it is that the counter stayed at zero.
-    $conf += @('log_format eks_host ''$host $status "$request"'';')
+# SIM-AG-1 / SIM-AG-1b: which cloud is PRIVATE in this scenario. The switch of one cloud
+# does not touch the others: the EKS one is the SIM-AG-1, the AKS and the GKE ones the SIM-AG-1b.
+$Private = @{ eks = [bool]$EksPrivate; aks = [bool]$AksPrivate; gke = [bool]$GkePrivate }
+foreach ($c in $Clusters.Keys) {
+    if ($Private[$c]) {
+        # The counter of the direct attempts to the private endpoint. One line per request, with
+        # the host that was asked for: a client that dials the private endpoint leaves a line
+        # here, and the proof that nobody dialed it is that the counter stayed at zero.
+        $conf += @("log_format ${c}_host " + '$host $status "$request";')
+    }
 }
 $conf += @('server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}')
 foreach ($c in $Clusters.Keys) {
     $k = $Clusters[$c]
-    if ($EksPrivate -and $c -eq 'eks') {
-        # The EKS endpoint is PRIVATE in this scenario: the front refuses it (444) and does not
-        # proxy it to the kwok apiserver — there is no route to a private apiserver. The TLS
-        # handshake still completes, so the attempt is counted instead of being a bare reset.
-        $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server);",
-            '    access_log /dev/stdout eks_host;',
+    # The DNS endpoint of the control plane (GKE, SIM-AG-1b) joins the hostname family of the
+    # cluster: the front serves it when the cluster HAS a route and refuses it when it does not.
+    $dns = if ($k.dns) { " $($k.dns)" } else { '' }
+    if ($Private[$c]) {
+        # The endpoint of this cloud is PRIVATE in this scenario: the front refuses it (444) and
+        # does not proxy it to the kwok apiserver — there is no route to a private apiserver. The
+        # TLS handshake still completes, so the attempt is counted instead of being a bare reset.
+        $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server)$($dns);",
+            "    access_log /dev/stdout ${c}_host;",
             '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
             '    client_max_body_size 64m;',
             '    # SIM-AG-1: the endpoint is private: the front refuses the connection.',
             '    location / { return 444; }', '}')
         continue
     }
-    $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server);",
+    $conf += @('server {', '    listen 443 ssl;', "    server_name $($k.server)$($dns);",
         '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
         '    client_max_body_size 64m;', '    location / {', "        set `$kwok_upstream https://k8s-${c}:6443;", '        proxy_pass $kwok_upstream;',
         '        proxy_http_version 1.1;', '        proxy_ssl_server_name on;', '        proxy_ssl_name localhost;', '        proxy_ssl_verify on;',
