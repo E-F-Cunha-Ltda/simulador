@@ -202,12 +202,7 @@ Write-Unit 'systemd/sim-k8s-tick.timer' @($Generated, '[Unit]', 'Description=Hou
 # ---- TLS front of the three apiserver hostnames -------------------------------------------------------------------------
 $front = @($Generated, '[Unit]', 'Description=TLS front: the three apiserver hostnames (EKS, AKS, GKE) -> kwok apiservers (static CloudPilot token)', 'After=hml-network.service',
     '[Container]', 'ContainerName=sim-k8s-front', 'Network=hml.network', 'Image=docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10')
-foreach ($c in $Clusters.Keys) {
-    $front += "NetworkAlias=$($Clusters[$c].alias)"
-    # The DNS endpoint of the control plane (GKE, SIM-AG-1b): the name the cluster answers on
-    # when the traffic goes through the DNS endpoint.
-    if ($Clusters[$c].dns) { $front += "NetworkAlias=$($Clusters[$c].dns)" }
-}
+foreach ($c in $Clusters.Keys) { $front += "NetworkAlias=$($Clusters[$c].alias)" }
 $front += @("Volume=$Config/tls:/certs:ro", "Volume=$Config/nginx/k8s-front.conf:/etc/nginx/conf.d/default.conf:ro", "Volume=$Config/k8s/front:/etc/nginx/k8s:ro",
     'DropCapability=ALL', 'AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE', 'NoNewPrivileges=true', (Get-PodmanArgs 192 64 700),
     'HealthCmd=wget -qO- http://127.0.0.1/healthz', 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=10s', 'Notify=healthy',
