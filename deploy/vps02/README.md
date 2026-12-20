@@ -418,20 +418,43 @@ caminho do simulador (units Quadlet do usuário `deploy`, rede `cloudpilot-hml`)
 # 1. a imagem do agente: verificada com cosign e puxada por digest (sem cosign, a ação aborta)
 pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentImages -AgentImage sha256:<digest>
 
-# 2. as units, o RBAC do agente nos três clusters e o start
-pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentUnits -AgentImage sha256:<digest>
-
-# 3. a credencial de cada cluster (o segredo fica no host em 0600 e nunca é impresso)
+# 2. a credencial de cada cluster (o segredo fica no host em 0600 e nunca é impresso)
 pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentCreds
+
+# 3. as units, a identidade estática, o RBAC do agente nos três clusters e o start
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentUnits -AgentImage sha256:<digest>
 
 # 4. a verificação da HML (PASS/FAIL por nuvem, com o valor medido)
 pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentVerify
+
+# a credencial de uma fase anterior cujo segredo NÃO está no host é inutilizável (o segredo só sai uma vez):
+# com -RevokeStale ela é revogada pela API e outra é criada; sem ele, o script diz qual está no caminho.
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentCreds -RevokeStale
 ```
 
 **A ordem importa.** `AgentCreds` grava o id registrado do cluster (que a API devolve) e o segredo da credencial
 em `~/.config/cloudpilot-hml/agent/<cloud>.cred` e `<cloud>.cluster-id` (0600); `AgentUnits` usa esse id para
-renderizar a unit (`__AGENT_CLUSTER_ID__`) e aplica o RBAC do agente (o `ClusterRole` renderizado do chart e o
+renderizar a unit (o `--cluster-id` da unit) e cria no host a identidade estática do agente (o usuário
+`cloudpilot-agent` no arquivo de tokens do apiserver e o `ClusterRole` renderizado do chart do agente, ligado ao
 `ClusterRoleBinding` do grupo `cloudpilot-agent`) antes de subir as units.
+
+**A assinatura da imagem.** A imagem é verificada com `cosign` em modo keyless: o cosign exige a IDENTIDADE do
+certificado e o emissor do token, senão ele recusa a verificação (`--certificate-identity or
+`--certificate-identity-regexp is required for verification in keyless mode`, o que quebrou o release v0.1.1 do
+agente). A identidade medida é o workflow de release do repositório do agente:
+
+```
+cosign verify --certificate-identity-regexp '^https://github\.com/efcunha/cloudpilot-cluster-agent/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' ghcr.io/efcunha/cloudpilot-cluster-agent@sha256:<digest>
+```
+
+**O usuário do agente.** A imagem é distroless e roda como `65532`; os arquivos do host (o token do cluster, a
+credencial) são 0600 do usuário `deploy`. A unit declara `UserNS=keep-id:uid=1000,gid=1000` **e** `User=1000`:
+sem o `User=1000` o agente roda como 65532 e não lê o token (`Permission denied`, medido em 2026-12-20).
+
+**O CA dos clusters.** O agente abre a conexão com o apiserver pelo CA do cluster. O OpenSSL 3.x da imagem do
+agente verifica em modo estrito: um CA sem `SubjectKeyIdentifier` é recusado (`Missing Authority Key
+Identifier`, medido em 2026-12-20 na HML). `gen_k8s_pki.py` emite o SKI no CA e o AKI na folha, e reemite o
+certificado do CA **com a mesma chave** quando ele é antigo (as identidades e os tokens não mudam).
 
 **O certificado.** O SAN `agent-ingest.synthetic-clouds.test` entra no leaf do front pelo alias da unit nova
 (`front_leaf.py` deriva a lista de nomes das linhas `NetworkAlias=` das units). O `ca.key` continua na máquina
@@ -442,6 +465,15 @@ AG: depois de um `SyncProd`, `K8S_AGENT_INGEST_ENABLED=true` precisa ser posto d
 (`-Action Env`) e `hml-backend/worker/beat` reiniciados. O rollback do agente é o inverso: a flag `false` e o
 restart dos três serviços; a migração 182 não é revertida.
 
-**O que não foi executado (2026-12-20).** A imagem da AG-2 não foi publicada ainda (sem digest não há unit) e o
-backend da HML roda o contrato v1 (o v2 está no PR #613 do CloudPilot, aberto). O deploy e a verificação da HML
-ficaram para depois dessas duas peças — o código está pronto e o contrato local passou.
+**O que foi medido na vps-02 (2026-12-20).** A imagem `sha256:6d3b22bc...de6b4` (release v0.1.2 do agente) foi
+verificada com `cosign` (sujeito medido: `...release.yml@refs/tags/v0.1.2`, log de transparência conferido) e
+puxada por digest; as três credenciais foram criadas (a do AKS de uma fase anterior, sem o segredo no host, foi
+revogada pela API e outra criada); a identidade estática `cloudpilot-agent` e o RBAC (ClusterRole +
+ClusterRoleBinding do grupo) foram aplicados nos três clusters (201 Created); as quatro units
+(sim-agent-ingest e os três agentes) subiram.
+
+**O que não foi executado (2026-12-20).** O backend da HML roda o contrato **v1** (o v2 está no PR #613 do
+CloudPilot, aberto): a ingestão do payload v2 do agente é recusada pelo produto, o que impede o critério
+online e os que dependem dele — é dependência da AG-1b, não defeito do agente. E o CA dos clusters da HML
+ainda é o de 2026-12-04 (sem `SubjectKeyIdentifier`): o gerador já o reemite com a mesma chave, mas a
+reemissão e o restart dos clusters são uma operação da HML que precisa ser sequenciada com o dono.

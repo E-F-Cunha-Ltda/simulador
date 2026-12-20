@@ -191,8 +191,8 @@ KWOK locais, e o `expected` do bundle:
 |---|---|---|---|
 | `nodes` | nós do bundle | nós do bundle | nós do bundle |
 | `pods` / `namespaces` | do bundle | do bundle | do bundle |
+| `karpenter` | `NodePool` + `NodeClaim` + `EC2NodeClass` (`karpenter.k8s.aws`) | `NodePool` + `NodeClaim` + `AKSNodeClass` (`karpenter.azure.com`) | `NodePool` + `NodeClaim` + `GCENodeClass` (`karpenter.k8s.gcp`) |
 | `usage_nodes` / `usage_pods` | `usage_at(t)` do tick | idem | idem |
-| `karpenter` | `NodePool` + `NodeClaim` + `EC2NodeClass` (`karpenter.k8s.aws`) | `NodePool` + `AKSNodeClass` (`karpenter.azure.com`), **sem `NodeClaim`** | `NodePool` + `GCENodeClass` (`karpenter.k8s.gcp`) |
 | `compute_classes` | — | — | os **objetos** do bundle (zero quando o bundle não semeia nenhum; a presença do CRD não conta) |
 | `vpa` / `addons` | do cluster | do cluster | do cluster |
 
@@ -206,3 +206,13 @@ Regras que o contrato local fixa:
 **Limite medido (2026-12-20):** o log do apiserver KWOK local não registra as requisições (o apiserver roda sem
 `-v`), então a contagem de "só `get`/`list`/`watch`" não pôde ser feita pelo log: a prova é o verbo do
 `ClusterRole` renderizado do chart, mais o fato de o payload não traz nada de escrita.
+
+**O AKS tem `NodeClaim` no harness local** (o `cluster.ps1 -Action karpenter` semeia um em cada nuvem, e o
+bundle do AKS o declara): a afirmação de que o AKS é um NAP gerenciado sem `NodeClaim` vale para o cenário
+privado da SIM-AG-1b, não para o harness local. O contrato confronta o payload com o **bundle**, que é a
+verdade do cluster semeado.
+
+**Defeito medido do agente (2026-12-20):** o `usage_pods` chega vazio. O agente lê o uso no topo da medição
+(`collectors.py::_collect_usage`): o `NodeMetrics` traz o uso no topo, o `PodMetrics` não (o uso de um pod
+vive em `containers[].usage`). O `usage_nodes` está certo; o `usage_pods` vem com o uso de nenhum pod. O teste
+de contrato marca esse caso como falha esperada (`xfail`, estrito) e a razão aponta o arquivo e a linha.
