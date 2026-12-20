@@ -204,31 +204,6 @@ def main():
             "observed_at": datetime.now(timezone.utc).isoformat(), "interval_seconds": 120,
             "agent_version": "verify", "kube_system_uid": "verify", "data": {"items": []},
         }
-    # 3. revocation: the next request of the agent is refused and the state becomes revoked.
-    if SKIP_MUTATING:
-        report("3 revocation", "eks", False, "NAO EXECUTADO (the check changes the HML)")
-    else:
-        cluster_id = clusters["eks"]
-        quoted = urllib.parse.quote(cluster_id, safe="/:")
-        status, listing = call("GET", "/k8s/clusters/%s/agent/credentials" % quoted, token=token)
-        rows = data(listing) if isinstance(data(listing), list) else []
-        active = [row for row in rows if isinstance(row, dict) and row.get("active")]
-        if not active:
-            report("3 revocation", "eks", False, "no active credential to revoke")
-        else:
-            credential_id = active[0].get("id")
-            status, _ = call("POST", "/k8s/clusters/%s/agent/credentials/%s/revoke" % (quoted, credential_id),
-                             None, token=token)
-            deadline = time.monotonic() + REVOCATION_SECONDS
-            state = ""
-            while time.monotonic() < deadline:
-                _, info = agent_status(token, cluster_id)
-                state = info.get("state")
-                if state == "revoked":
-                    break
-                time.sleep(3)
-            report("3 revocation", "eks", state == "revoked",
-                   "state=%s in <%ss (the revoke answered HTTP %s)" % (state, REVOCATION_SECONDS, status))
         inner = [
             "import json",
             "import ssl",
@@ -259,6 +234,32 @@ def main():
         code = parts[1] if len(parts) > 1 else ""
         report("4 isolation", "eks", status_text == "403" and code == "agent_cluster_mismatch",
                "answer=%s (the credential of the EKS with the cluster id of the AKS)" % (answer or "no answer"))
+
+    # 3. revocation: the next request of the agent is refused and the state becomes revoked.
+    if SKIP_MUTATING:
+        report("3 revocation", "eks", False, "NAO EXECUTADO (the check changes the HML)")
+    else:
+        cluster_id = clusters["eks"]
+        quoted = urllib.parse.quote(cluster_id, safe="/:")
+        status, listing = call("GET", "/k8s/clusters/%s/agent/credentials" % quoted, token=token)
+        rows = data(listing) if isinstance(data(listing), list) else []
+        active = [row for row in rows if isinstance(row, dict) and row.get("active")]
+        if not active:
+            report("3 revocation", "eks", False, "no active credential to revoke")
+        else:
+            credential_id = active[0].get("id")
+            status, _ = call("POST", "/k8s/clusters/%s/agent/credentials/%s/revoke" % (quoted, credential_id),
+                             None, token=token)
+            deadline = time.monotonic() + REVOCATION_SECONDS
+            state = ""
+            while time.monotonic() < deadline:
+                _, info = agent_status(token, cluster_id)
+                state = info.get("state")
+                if state == "revoked":
+                    break
+                time.sleep(3)
+            report("3 revocation", "eks", state == "revoked",
+                   "state=%s in <%ss (the revoke answered HTTP %s)" % (state, REVOCATION_SECONDS, status))
 
     # 5. stale: the agent of the GKE is stopped for twice the interval.
     if SKIP_MUTATING:
@@ -346,5 +347,4 @@ if (-not $SkipMutating) {
     Write-Host '==> the credential revoked by the check is re-created and the agent of the EKS is restarted'
     & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') -RevokeStale
     Invoke-Vps02 'systemctl --user restart sim-agent-eks.service'
-    Write-Host '==> the agent of the EKS is back; the next reading proves it'
 }
