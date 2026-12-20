@@ -326,3 +326,29 @@ def test_the_agent_only_reads_the_cluster() -> None:
         verbs.update(re.findall(r"\"([a-z]+)\"", group))
     assert verbs, "the chart of the agent does not declare any verb"
     assert verbs == {"get", "list", "watch"}, sorted(verbs)
+
+#: The subject of the signature of the image of the agent (the keyless signature of the release workflow).
+AGENT_SIGNATURE_SUBJECT = (
+    "https://github.com/efcunha/cloudpilot-cluster-agent/.github/workflows/release.yml@refs/tags/v0.1.2"
+)
+
+
+def test_the_signature_of_the_image_is_verified_with_its_identity() -> None:
+    """The cosign verify of the deploy carries the identity of the certificate: keyless without it fails.
+
+    The image of the agent is signed in keyless mode by the release workflow of its repository. The cosign of
+    keyless mode REQUIRES the identity of the certificate and the issuer of the OIDC token: the release
+    v0.1.1 of the agent failed exactly here ("--certificate-identity or --certificate-identity-regexp is
+    required for verification in keyless mode"), and the signature itself was never the problem.
+    """
+    script = ROOT / "deploy" / "vps02" / "scripts" / "deploy.ps1"
+    text = script.read_text(encoding="utf-8")
+    lines = [line.strip() for line in text.splitlines() if "cosign verify" in line]
+    assert lines, "the deploy does not verify the signature of the image of the agent"
+    for line in lines:
+        assert "--certificate-identity-regexp" in line or "--certificate-identity" in line, line
+        assert "--certificate-oidc-issuer" in line, line
+        assert "token.actions.githubusercontent.com" in line, line
+        found = re.search(r"--certificate-identity-regexp\s+'([^']+)'", line)
+        assert found, line
+        assert re.match(found.group(1), AGENT_SIGNATURE_SUBJECT), found.group(1)

@@ -435,7 +435,7 @@ function Invoke-AgentImages {
         throw 'cosign is not installed on vps-02: the image of the agent cannot be verified, so it is not pulled'
     }
     Write-Host "==> verify the signature of $ref"
-    Invoke-Vps02 "cosign verify --keyless $ref"
+    Invoke-Vps02 "cosign verify --certificate-identity-regexp '^https://github\.com/efcunha/cloudpilot-cluster-agent/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' $ref"
     Write-Host "==> pull $ref"
     Invoke-Vps02 "podman pull -q $ref"
 }
