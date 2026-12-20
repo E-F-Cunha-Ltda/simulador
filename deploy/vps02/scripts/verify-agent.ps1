@@ -282,9 +282,14 @@ def main():
             time.sleep(STALE_SECONDS)
             _, info = agent_status(token, clusters["gke"])
             state = info.get("state")
+            # The evidence carries the INPUTS of the rule: the contact the state
+            # is measured from and the interval it is measured against. Without
+            # them a "online" that contradicts the stop cannot be read.
             report("5 stale", "gke", state == "stale",
-                   "state=%s after %ss without the agent (unit=%s, container=%s)"
-                   % (state, STALE_SECONDS, active, running or "none"))
+                   "state=%s after %ss without the agent (unit=%s, container=%s, "
+                   "last_contact_at=%s, interval=%s)"
+                   % (state, STALE_SECONDS, active, running or "none",
+                      info.get("last_contact_at"), info.get("interval_seconds")))
         _, start_error = sh("systemctl --user start sim-agent-gke.service")
         deadline = time.monotonic() + 180
         state = ""
