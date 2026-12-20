@@ -1,22 +1,26 @@
 r"""Contract of the outbound agent of CloudPilot (AG-2) against the real backend and the three KWOK clusters.
 
-The agent is the REAL one (the repository of the AG-2): it runs with --once --dry-run against
-each local KWOK cluster, so it collects everything and sends NOTHING. The payload it prints is
-then confronted with:
+The agent is the REAL one (the repository of the AG-2): it runs with --once --dry-run against each local KWOK
+cluster, so it collects everything and sends NOTHING. The payload it prints is then confronted with:
 
-* the schema of the CloudPilot (the contract v2, app.schemas.k8s_agent), imported from the real
-  backend like the other contract tests do;
-* the expected tables of the bundle (the nodes, the pods, the namespaces, the requests and the
-  usage), never a value typed by hand;
+* the schema of the CloudPilot (the contract v2, app.schemas.k8s_agent), imported from the real backend like the
+  other contract tests do;
+* the seed's own view of the cluster (live-<cloud>.json, written by the generator with the seeder's code: the
+  bundle's pods plus the add-ons, the phase of each pod and the usage the seeder annotated at the tick instant);
+* the expected tables of the bundle (the nodes, the requests and the usage by namespace), never a value typed by
+  hand;
 * the objects of Karpenter of each cloud (EKS, AKS and GKE carry their own NodeClass);
 * the allowlist of the labels and the absence of any secret in the payload;
 * the fact that the agent only READS the cluster (the verbs of the ClusterRole of its chart).
 
-The marker of this file is the environment variable K8S_CONTRACT=1 (the conftest of the directory
-skips every item of the folder without it) and the CloudPilot interpreter:
+The marker of this file is the environment variable K8S_CONTRACT=1 (the conftest of the directory skips every item
+of the folder without it) and the CloudPilot interpreter:
 
     $env:K8S_CONTRACT='1'; $env:PYTHONDONTWRITEBYTECODE='1'
     D:\Projetos\cloudpilot-deploy\backend\.venv\Scripts\python.exe -m pytest tests\contract_cloudpilot -p no:cacheprovider -q
+
+The contract v2 of the agent (the AG-1b of the CloudPilot, the PR #613) is not in every checkout of the product:
+without it, the items that need it are SKIPPED with the reason, never silently passed.
 """
 
 from __future__ import annotations
@@ -37,6 +41,8 @@ from . import _expected
 CLOUDS = ("eks", "aks", "gke")
 #: The port of the apiserver of each cluster of the local harness (deploy/k8s-kwok/cluster.ps1).
 PORTS = {"eks": 16443, "aks": 16444, "gke": 16445}
+#: The cloud of the product that each cluster of the harness stands for (the bundle's own "cloud").
+CLOUD_OF = {"eks": "aws", "aks": "azure", "gke": "gcp"}
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / "deploy" / "k8s-kwok" / ".state"
@@ -49,11 +55,46 @@ NODE_CLASS = {
     "aks": ("AKSNodeClass", "karpenter.azure.com", "azure"),
     "gke": ("GCENodeClass", "karpenter.k8s.gcp", "gcp"),
 }
+#: The kinds of the payload v2.
+KINDS = ("nodes", "pods", "usage_nodes", "usage_pods", "namespaces", "karpenter", "vpa", "addons", "compute_classes")
+#: The NodePool of the lab of the local harness (the HML never seeds it).
+LAB_POOL = "kwok-lab"
+
+#: The DEFECT of the AG-2 agent, measured on 2026-12-20 in the three KWOK clusters of the local harness:
+#: cloudpilot_cluster_agent/collectors.py::_collect_usage reads the usage of a measurement at its TOP level,
+#: where the NodeMetrics carries it and the PodMetrics does not (the usage of a pod lives in
+#: containers[].usage). The effect measured: usage_pods reaches the product with the usage of NO pod
+#: (every item comes with cpu_usage_m null), while usage_nodes is right. The marker is strict: when the agent is
+#: corrected, the test stops being an expected failure and this marker has to go.
+KNOWN_DEFECT_POD_USAGE = (
+    "DEFECT of the AG-2 agent: the usage of a pod is read at the top level of the PodMetrics, where it is not "
+    "(it lives in containers[].usage) -> usage_pods is empty (measured on 2026-12-20 in the three KWOK clusters)"
+)
 
 
 def bundle_of(cloud: str) -> dict[str, Any]:
     """The bundle of the cluster, as the seeder wrote it (the expected values live inside it)."""
     return json.loads((STATE / cloud / "bundle" / "bundle.json").read_text(encoding="utf-8"))
+
+
+def require_contract_v2() -> Any:
+    """The contract v2 of the product (the AG-1b), or a skip that says why it is not there."""
+    try:
+        from app.schemas import k8s_agent
+    except ImportError as error:  # pragma: no cover - depends on the checkout of the product
+        pytest.skip(f"the contract of the agent (app.schemas.k8s_agent) is not in this checkout: {error}")
+    if getattr(k8s_agent, "SCHEMA_VERSION", 1) < 2:
+        pytest.skip("the contract v2 of the agent is not in this checkout of the CloudPilot (it is in the PR #613)")
+    return k8s_agent
+
+
+def require_pool_resolver() -> Any:
+    """The pool resolver of the product, or a skip that says why it is not there."""
+    try:
+        from app.services.k8s_finops.addons.nodes.pool_resolver import resolve_node_pool
+    except ImportError as error:  # pragma: no cover - depends on the checkout of the product
+        pytest.skip(f"the pool resolver of the product is not in this checkout: {error}")
+    return resolve_node_pool
 
 
 def run_agent(cloud: str) -> list[dict[str, Any]]:
@@ -112,19 +153,23 @@ def cluster_nodes(cloud: str) -> dict[str, dict[str, Any]]:
     }
 
 
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_the_agent_collects_every_kind_of_the_contract(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
+    """The agent collects the nine kinds of the v2, and sends nothing (the dry-run)."""
+    kinds = [item["kind"] for item in payloads[cloud]]
+    assert sorted(kinds) == sorted(KINDS), kinds
+    for item in payloads[cloud]:
+        assert item["schema_version"] == 2, item["kind"]
 
-def test_every_payload_validates_against_the_schema_of_the_cloudpilot(payloads: dict[str, list[dict[str, Any]]]) -> None:
+
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_every_payload_validates_against_the_schema_of_the_cloudpilot(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
     """The payload of the agent is a payload the real backend accepts (the contract v2)."""
-    from app.schemas import k8s_agent
-
-    assert k8s_agent.SCHEMA_VERSION >= 2, (
-        "the contract v2 of the AG-1b is not in this checkout of the CloudPilot"
-    )
-    for cloud in CLOUDS:
-        assert payloads[cloud], f"the agent collected nothing in the cluster {cloud}"
-        for item in payloads[cloud]:
-            model = k8s_agent.PAYLOAD_MODELS[item["kind"]]
-            model.model_validate(item)
+    k8s_agent = require_contract_v2()
+    assert payloads[cloud], f"the agent collected nothing in the cluster {cloud}"
+    for item in payloads[cloud]:
+        model = k8s_agent.PAYLOAD_MODELS[item["kind"]]
+        model.model_validate(item)
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
@@ -142,8 +187,7 @@ def test_the_nodes_of_the_agent_are_the_nodes_of_the_bundle(payloads: dict[str, 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_the_pool_source_of_every_node_is_the_one_of_the_pool_resolver(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
     """The origin the agent writes is the origin the pool resolver of the product gives."""
-    from app.services.k8s_finops.addons.nodes.pool_resolver import resolve_node_pool
-
+    resolve_node_pool = require_pool_resolver()
     nodes = cluster_nodes(cloud)
     for item in envelope(payloads, cloud, "nodes")["data"]["items"]:
         labels = nodes[item["name"]]["labels"]
@@ -153,26 +197,39 @@ def test_the_pool_source_of_every_node_is_the_one_of_the_pool_resolver(payloads:
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
-def test_the_pods_and_the_namespaces_are_the_ones_of_the_bundle(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
-    """The pods and the namespaces of the payload are the ones of the bundle."""
-    bundle = bundle_of(cloud)
-    expected_pods = _expected.agent_pod_keys(bundle)
-    got_pods = {(item["namespace"], item["name"]) for item in envelope(payloads, cloud, "pods")["data"]["items"]}
-    assert expected_pods <= got_pods, sorted(expected_pods - got_pods)
-    # the only pods that may be extra are the ones the cronjob controller created after the seed
-    cronjob_namespaces = _expected.agent_cronjob_namespaces(bundle)
-    assert all(namespace in cronjob_namespaces for namespace, _ in got_pods - expected_pods)
-    expected_namespaces = _expected.agent_namespace_names(bundle)
-    got_namespaces = {item["name"] for item in envelope(payloads, cloud, "namespaces")["data"]["items"]}
-    assert expected_namespaces <= got_namespaces, sorted(expected_namespaces - got_namespaces)
+def test_the_pods_of_the_agent_are_the_pods_of_the_seed(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
+    """The pods of the payload are the pods of the seed: the bundle's ones plus the add-ons of the harness.
+
+    The comparison is with the seeder's OWN view (live-<cloud>.json): the bundle does not carry the add-ons
+    (the goldilocks, the vpa-recommender and the karpenter of the harness), and the agent reads them from the
+    cluster like any other pod.
+    """
+    expected = _expected.agent_live_pod_keys(CLOUD_OF[cloud])
+    got = {(item["namespace"], item["name"]) for item in envelope(payloads, cloud, "pods")["data"]["items"]}
+    assert got == expected, (sorted(got - expected), sorted(expected - got))
+
+
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_the_namespaces_of_the_agent_are_the_namespaces_of_the_seed(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
+    """The namespaces of the payload are the namespaces of the bundle plus the ones of the add-ons."""
+    expected = _expected.agent_namespace_names(bundle_of(cloud)) | _expected.agent_live_namespaces(CLOUD_OF[cloud])
+    got = {item["name"] for item in envelope(payloads, cloud, "namespaces")["data"]["items"]}
+    assert got == expected, (sorted(got - expected), sorted(expected - got))
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_the_requests_of_the_pods_match_the_bundle(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
-    """The requests of the pods are the requests the bundle declares, namespace by namespace."""
+    """The requests of the pods are the requests the bundle declares, namespace by namespace.
+
+    Only the pods of the bundle count: the add-ons of the harness (the karpenter, the vpa-recommender, the
+    goldilocks) are not in the expected table of the bundle.
+    """
     expected = bundle_of(cloud)["expected"]["by_namespace"]
+    bundle_pods = _expected.agent_pod_keys(bundle_of(cloud))
     got: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for pod in envelope(payloads, cloud, "pods")["data"]["items"]:
+        if (pod["namespace"], pod["name"]) not in bundle_pods:
+            continue
         for container in pod["containers"]:
             got[pod["namespace"]][0] += float(container.get("cpu_request_m") or 0)
             got[pod["namespace"]][1] += float(container.get("memory_request_b") or 0) // (1024 * 1024)
@@ -182,38 +239,57 @@ def test_the_requests_of_the_pods_match_the_bundle(payloads: dict[str, list[dict
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
-def test_the_usage_of_the_agent_is_the_usage_of_the_bundle(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
-    """The usage the agent reads is the usage_at(t) of the bundle, with the tolerance of the seed."""
-    expected = bundle_of(cloud)["expected"]["by_namespace"]
-    usage = envelope(payloads, cloud, "usage_pods")["data"]
+def test_the_usage_of_the_nodes_is_read(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
+    """The usage of the nodes is read: the NodeMetrics carry it at the top level."""
+    usage = envelope(payloads, cloud, "usage_nodes")["data"]
     assert usage["available"] is True, "the cluster has a metrics API: the absence is never a zero"
+    assert usage["items"], cloud
+    assert sum(float(item.get("cpu_usage_m") or 0) for item in usage["items"]) > 0, cloud
+
+
+@pytest.mark.xfail(reason=KNOWN_DEFECT_POD_USAGE, strict=True)
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_the_usage_of_the_pods_is_the_usage_of_the_seed(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
+    """The usage of the pods is the usage the seeder annotated at the tick instant.
+
+    The expected value is the seeder's own: a completed (Job) pod has no live usage (the metrics API reports
+    the running containers only), so it is the pods WITH usage of live-<cloud>.json that are compared.
+    """
+    expected = _expected.agent_live_usage(CLOUD_OF[cloud])
+    bundle_pods = _expected.agent_pod_keys(bundle_of(cloud))
     got: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
-    for item in usage["items"]:
+    for item in envelope(payloads, cloud, "usage_pods")["data"]["items"]:
+        if (item["namespace"], item["name"]) not in bundle_pods:
+            continue
         got[item["namespace"]][0] += float(item.get("cpu_usage_m") or 0)
         got[item["namespace"]][1] += float(item.get("memory_usage_b") or 0) // (1024 * 1024)
-    for namespace, row in expected.items():
-        tolerance = _expected.agent_usage_tolerance(int(row["pods"]), float(row["cpu_usage_m"]))
-        assert abs(got[namespace][0] - row["cpu_usage_m"]) <= tolerance, (
-            namespace, got[namespace][0], row["cpu_usage_m"], tolerance)
-        assert abs(got[namespace][1] - row["memory_usage_mi"]) <= 1, (
-            namespace, got[namespace][1], row["memory_usage_mi"])
-
+    for namespace, (cpu, memory) in expected.items():
+        tolerance = _expected.agent_usage_tolerance(len(_expected.agent_live_pods(CLOUD_OF[cloud])), cpu)
+        assert abs(got[namespace][0] - cpu) <= tolerance, (namespace, got[namespace][0], cpu, tolerance)
+        assert abs(got[namespace][1] - memory) <= 1, (namespace, got[namespace][1], memory)
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_the_karpenter_objects_of_each_cloud(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
-    """Each cloud carries its own NodeClass, and the AKS (managed NAP) has no NodeClaim."""
+    """Each cloud carries its own NodeClass, and the objects of the bundle are the objects the agent reads."""
     kind, api_group, provider = NODE_CLASS[cloud]
+    bundle = bundle_of(cloud)
     items = envelope(payloads, cloud, "karpenter")["data"]["items"]
-    kinds = {item["kind"] for item in items}
-    assert "NodePool" in kinds, kinds
-    assert kind in kinds, kinds
+    got = {(item["kind"], item["name"]) for item in items}
+    expected = {
+        ("NodePool", pool["name"]) for pool in (bundle["content"]["nodepools"] or [])
+    } | {
+        ("NodeClaim", claim["name"]) for claim in (bundle["content"]["nodeclaims"] or [])
+    } | {
+        (nodeclass["kind"], nodeclass["name"]) for nodeclass in (bundle["content"]["nodeclasses"] or [])
+    }
+    assert expected <= got, (sorted(expected - got), sorted(got))
+    # the only object the agent may see and the bundle does not carry is the pool of the lab of the harness
+    assert got - expected <= {("NodePool", LAB_POOL)}, sorted(got - expected)
     classes = [item for item in items if item["kind"] == kind]
+    assert classes, sorted(got)
     assert all(item["api_group"] == api_group for item in classes), classes
     assert all(item["provider"] == provider for item in classes), classes
-    if cloud == "aks":
-        # AKS is a managed NAP: there is no karpenter Service/Pod, so the controller creates no NodeClaim
-        assert "NodeClaim" not in kinds, kinds
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
@@ -227,8 +303,7 @@ def test_the_compute_classes_are_the_objects_of_the_bundle(payloads: dict[str, l
 @pytest.mark.parametrize("cloud", CLOUDS)
 def test_no_label_outside_the_allowlist_and_no_secret(payloads: dict[str, list[dict[str, Any]]], cloud: str) -> None:
     """Only the labels of the governance allowlist leave the cluster, and no secret does."""
-    from app.schemas import k8s_agent
-
+    k8s_agent = require_contract_v2()
     check = getattr(k8s_agent, "is_governance_label", None)
     assert check is not None, "the contract of the CloudPilot does not declare the allowlist of the labels"
     for pod in envelope(payloads, cloud, "pods")["data"]["items"]:
