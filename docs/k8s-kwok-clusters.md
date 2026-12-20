@@ -364,3 +364,91 @@ allowlist da fase: corrigi-lo é tarefa do repositório, não deste cenário.
 **execução na vps-02 é `NAO EXECUTADO`** — a HML pode estar em uso e a ação exige autorização do dono. O que a HML ganha
 com o cenário ligado: a descoberta do EKS cai em `private_no_route`, e a leitura direta e as escritas governadas do EKS
 ficam fora até o `-Mode Off`.
+
+
+## 10. Cenário de AKS e GKE privados (SIM-AG-1b)
+
+O mesmo desenho da SIM-AG-1, agora nas outras duas nuvens: o cluster semeado de cada uma
+(`aks-cluster-0043` na `sub-01`, `gke-cluster-0077` no `contoso-prod-01`) pode ser publicado
+como **privado**, e o front da vps-02 passa a recusar o hostname do apiserver daquela nuvem.
+
+**AKS.** O `azure-sim` publica, no cluster listado, os três membros que a referência do AKS
+documenta para um cluster privado:
+
+- `properties.apiServerAccessProfile.enablePrivateCluster` = `true` ("Whether to create the cluster as a private cluster or not");
+- `properties.apiServerAccessProfile.enablePrivateClusterPublicFQDN` = `false` ("Whether to create additional public FQDN for private cluster or not");
+- `properties.privateFQDN` = o FQDN privado ("The FQDN of private cluster").
+
+Fonte (consultada em 2026-12-20): *Managed Clusters - Get*,
+https://learn.microsoft.com/en-us/rest/api/aks/managed-clusters/get?view=rest-aks-2025-09-01 —
+o membro é publicado ali com o nome `privateFQDN`, que é o nome emitido aqui. O wire real do
+ARM usa `privateFqdn` (captura real de um cluster público, 2026-12-03:
+`cloudpilot-deploy/docs/cloud-100-operational/evidence/p34/up-p34-attempt2-rbac-appid-forbidden.txt`):
+a divergência entre o nome publicado e o nome do wire fica registrada aqui e no docstring da
+projeção — **o nome publicado pela documentação é o que o simulador emite**.
+
+O FQDN privado é o **rótulo do próprio FQDN do cluster** sob a zona privada que o AKS publica
+(`privatelink.<region>.azmk8s.io`, *Private AKS clusters*, consultado em 2026-12-20). O FQDN
+público (`properties.fqdn`) **continua publicado**: a referência não diz que ele desaparece num
+cluster sem FQDN público, e o que a página não publica fica fora do artefato.
+
+**GKE.** O `gcp-sim` publica, no cluster listado, `controlPlaneEndpointsConfig` com os membros
+que a referência do Kubernetes Engine publica:
+
+- `ipEndpointsConfig.enabled` = `true` ("Controls whether to allow direct IP access");
+- `ipEndpointsConfig.enablePublicEndpoint` = `false` ("Controls whether the control plane allows access through a public IP");
+- `ipEndpointsConfig.privateEndpoint` = o endereço interno do control plane (RFC 1918, derivado da identidade do cluster, como o estate deriva o seu);
+- `dnsEndpointConfig.endpoint` = `uid.<location>.gke.goog` ("A DNS format address ... Ex: uid.us-central1.gke.goog");
+- `dnsEndpointConfig.allowExternalTraffic` = `false` ("Controls whether user traffic is allowed over this endpoint").
+
+Fonte (consultada em 2026-12-20): *Cluster* (v1),
+https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters
+
+O espelho **deprecated** `privateClusterConfig.enablePrivateEndpoint` **não é publicado**: a
+mesma página diz que ele e `enablePublicEndpoint` "cannot be specified at the same time", e o
+próprio membro está marcado como deprecated.
+
+**A alternância (padrão desligada).** Uma lista por emulador: `AZURE_SIM_AKS_PRIVATE_CLUSTERS` e
+`GCP_SIM_GKE_PRIVATE_CLUSTERS` (nomes separados por vírgula). **Vazias** = todos os clusters
+seguem públicos, com o documento publicado byte a byte igual ao de antes da flag (congelado por
+teste: `emulators/azure-sim/azure_sim/tests/test_aks_private_cluster.py` e
+`emulators/gcp-sim/tests/test_gke_private_cluster.py`). A lista segue o **nome**, e o estate
+reutiliza o nome entre as subscrições (Azure) e entre os projetos (GCP): um nome listado torna
+privado o cluster desse nome em cada um deles.
+
+**A variante DNS do GKE.** A segunda lista, `GCP_SIM_GKE_DNS_ONLY_CLUSTERS`, publica o cluster
+com o IP público **desligado** e o endpoint DNS **aberto** (`allowExternalTraffic: true`): o
+cluster **tem rota** (pelo DNS) e a classificação não pode chamá-lo de privado. O front serve o
+endpoint DNS do cluster (`uid.southamerica-east1.gke.goog`, o endereço que o simulador publica)
+e, no cenário privado, recusa-o junto com a família do hostname.
+
+**O front recusa e conta.** Com o cenário ligado, o bloco da nuvem em `nginx/k8s-front.conf`
+gerado responde `444` em vez de fazer proxy para o apiserver do kwok — não há rota para um
+apiserver privado. Cada tentativa fica no log de acesso do front (`access_log /dev/stdout
+aks_host` / `gke_host`, com o host e o status): **o contador do front é a prova** de que o
+produto não tentou conectar direto (o contador fica em zero). Os blocos privados são gerados sob
+demanda (`gen-k8s-units.ps1 -AksPrivate` / `-GkePrivate`); o arquivo versionado continua sendo o
+público.
+
+**O interruptor na vps-02.** `deploy/vps02/scripts/deploy.ps1 -Action K8sPrivate -Mode On|Off
+-Cloud eks|aks|gke|all` (padrão `eks`, o da SIM-AG-1):
+
+```powershell
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode On -Cloud aks   # o cenário privado do AKS
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode On -Cloud gke   # o cenário privado do GKE
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode Off -Cloud all  # rollback: o cenário público
+```
+
+A ação escreve o arquivo de ambiente do cenário da nuvem escolhida
+(`~/.config/cloudpilot-hml/sim-azure-private-env`, `sim-gcp-private-env`), acrescenta
+`EnvironmentFile=<caminho absoluto>` à unit do emulador no host, gera a conf do front com a
+recusa de **todas** as nuvens cujo cenário está ligado e **reinicia só o emulador da nuvem e o
+`sim-k8s-front`** — os `hml-*` e os clusters kwok não são tocados. O rollback é o mesmo comando
+com `-Mode Off`, e o estado do cenário é o arquivo no host, então o `-Action Env` e o
+`-Action Units` o restauram no fim.
+
+**O teste de contrato da classificação é da SIM-AG-2.** A classificação do produto para AKS e
+GKE (`classify_aks_reachability` / `classify_gke_reachability`) vive na AG-1b do CloudPilot, que
+**não está mergeada** na `main`: sem ela não há o que chamar, e o teste que a prova é da SIM-AG-2.
+O que esta fase fecha é o lado do simulador (os membros publicados e o congelamento do cenário
+público) e o lado do front (a recusa e a contagem).
