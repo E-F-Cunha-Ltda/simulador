@@ -28,7 +28,10 @@
   The units of the agent (sim-agent-eks|aks|gke) are written ONLY when this parameter is given: the
   digest is a fact of the published release and the repository cannot hold one that nobody published
   yet (a committed unit with a made-up digest would be a lie the deploy would later push to the host).
-  The deploy renders them with the digest it receives (deploy.ps1 -Action AgentUnits).
+  The digest of the published release IS committed with the units (deploy/vps02/quadlet/sim-agent-eks|aks|gke.
+  container): the image that runs in the HML is a fact of the repository, like the digest of every other
+  image of the stack. The deploy renders the units on the host anyway, because the cluster id of each unit
+  is the one the product registered (deploy.ps1 -Action AgentUnits).
 #>
 [CmdletBinding()]
 param([switch]$Check, [switch]$EksPrivate, [switch]$AksPrivate, [switch]$GkePrivate, [string]$OutRoot = '', [string]$AgentImage = '')
@@ -264,8 +267,9 @@ Write-Unit 'nginx/k8s-front.conf' $conf
 # listens on a port and no port of it is published. It runs as a podman unit of the hml.network, because the pods
 # of the KWOK do not run containers.
 # The image is referenced BY DIGEST: the release of the AG-2 publishes it and the orchestrator hands the digest to
-# this generator. The units are written only when the digest is given (a committed unit with a made-up digest
-# would be a lie the deploy would later push to the host); the deploy renders them on the host
+# this generator. The units are written only when the digest is given (a unit with a made-up digest would be a lie
+# the deploy would later push to the host). The digest of the published release is committed with the units; the
+# deploy renders them on the host anyway, because the cluster id of each unit is the one the product registered
 # (deploy.ps1 -Action AgentUnits).
 $AgentRepo = 'ghcr.io/efcunha/cloudpilot-cluster-agent'
 $AgentInterval = 120
