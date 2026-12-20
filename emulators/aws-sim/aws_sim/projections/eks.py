@@ -65,6 +65,7 @@ untouched.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -88,6 +89,24 @@ NODE_GROUP_SUFFIX = "ng"
 
 #: Access mode AWS uses for a cluster created by the console or the SDK default path.
 AUTHENTICATION_MODE = "API_AND_CONFIG_MAP"
+
+#: The ``resourcesVpcConfig`` AWS publishes for a cluster whose endpoint answers on the public
+#: internet: the three members EKS documents, with the open CIDR set.
+PUBLIC_VPC_CONFIG: dict[str, Any] = {
+    "endpointPublicAccess": True,
+    "endpointPrivateAccess": False,
+    "publicAccessCidrs": ["0.0.0.0/0"],
+}
+
+#: The same three members for a cluster whose endpoint is PRIVATE (SIM-AG-1): no public access
+#: at all, the private access on, and no CIDR set — there is no public endpoint to restrict.
+#: The members are the ones EKS documents; only the VALUES change, and the switch that
+#: chooses between the two configurations is the operator's (the list of cluster names).
+PRIVATE_VPC_CONFIG: dict[str, Any] = {
+    "endpointPublicAccess": False,
+    "endpointPrivateAccess": True,
+    "publicAccessCidrs": [],
+}
 
 
 def _cluster_resources(estate: CanonicalEstate) -> tuple[Resource, ...]:
@@ -193,8 +212,18 @@ def _epoch(value: datetime) -> float:
     return value.astimezone(UTC).timestamp()
 
 
-def cluster_document(estate: CanonicalEstate, cluster: Resource) -> dict[str, Any]:
-    """The ``DescribeCluster`` cluster document for one estate cluster."""
+def cluster_document(
+    estate: CanonicalEstate,
+    cluster: Resource,
+    private_clusters: Sequence[str] = (),
+) -> dict[str, Any]:
+    """The ``DescribeCluster`` cluster document for one estate cluster.
+
+    ``private_clusters`` names the clusters published with a PRIVATE endpoint (SIM-AG-1).
+    It is empty by default, and then the document is the one this simulator published
+    before the switch existed: the switch changes the SCENARIO of one cluster, never the
+    contract of the surface. A name that matches no cluster changes nothing.
+    """
     uuid = cluster.identity.uuid
     name = cluster.resource_name
     document: dict[str, Any] = {
@@ -205,11 +234,11 @@ def cluster_document(estate: CanonicalEstate, cluster: Resource) -> dict[str, An
         # The role is an IAM name: it stays on the derived id, because the estate's
         # own names are not names IAM accepts.
         "roleArn": f"arn:aws:iam::{cluster.parent_scope_id}:role/{ids.resource_id(cluster)}-cluster-role",
-        "resourcesVpcConfig": {
-            "endpointPublicAccess": True,
-            "endpointPrivateAccess": False,
-            "publicAccessCidrs": ["0.0.0.0/0"],
-        },
+        # A copy: the document carries the segment of the cluster below, and a constant
+        # that a document mutated would leak one cluster's network into the next one.
+        "resourcesVpcConfig": dict(
+            PRIVATE_VPC_CONFIG if name in private_clusters else PUBLIC_VPC_CONFIG
+        ),
         "identity": {
             "oidc": {
                 "issuer": (
