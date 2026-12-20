@@ -135,3 +135,38 @@ def workload_labels(cloud: str) -> dict[tuple[str, str], dict[str, str]]:
         for w in live(cloud)["workloads"]
         if w["kind"] in ("Deployment", "StatefulSet", "DaemonSet")
     }
+
+
+# ── the agent of CloudPilot (SIM-AG-2) ─────────────────────────────────────────────────────────────────────────────────
+# The helpers below are ADDITIVE: they read the expected tables of the bundle (the file the seeder wrote) and
+# never a value typed by hand. The contract of the agent confronts them with the payload of the real agent.
+
+
+def agent_node_names(bundle: dict[str, Any]) -> list[str]:
+    """The names of the nodes the agent must deliver (the expected table of the bundle)."""
+    return list(bundle["expected"]["node_names"])
+
+
+def agent_pod_keys(bundle: dict[str, Any]) -> set[tuple[str, str]]:
+    """The (namespace, name) of the pods the bundle declares."""
+    return {(pod["namespace"], pod["name"]) for pod in bundle["content"]["pods"]}
+
+
+def agent_namespace_names(bundle: dict[str, Any]) -> set[str]:
+    """The names of the namespaces the bundle declares."""
+    return {namespace["name"] for namespace in bundle["content"]["namespaces"]}
+
+
+def agent_cronjob_namespaces(bundle: dict[str, Any]) -> set[str]:
+    """The namespaces of the CronJobs: the only ones where a pod may appear after the seed."""
+    return {workload["namespace"] for workload in bundle["content"]["workloads"] if workload["kind"] == "CronJob"}
+
+
+def agent_compute_class_names(bundle: dict[str, Any]) -> set[str]:
+    """The ComputeClasses of the bundle (empty when the bundle seeds none: the CRD alone proves nothing)."""
+    return {str(item["name"]) for item in bundle["content"].get("compute_classes", [])}
+
+
+def agent_usage_tolerance(pods: int, cpu: float) -> float:
+    """The tolerance of the seeded usage: max(2m, 2 %) per pod (the same of the contract of the overview)."""
+    return max(2 * pods, cpu * 0.02 + 2)
