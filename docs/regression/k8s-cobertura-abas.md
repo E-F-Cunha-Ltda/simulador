@@ -180,3 +180,29 @@ Latência de `kubectl top pods -A`: EKS 187 ms, AKS 169 ms, GKE 171 ms.
 <!-- measure:end -->
 
 Retorno ao dimensionamento da FEAT-005 (limite = pico + 30 %): apiserver 330 → **420m** (pico 318,8), etcd 64 → **75m** (pico 56,1), shim 96 → **136m** (pico 103,1); os demais cabiam. Units regeneradas (`gen-k8s-units.ps1 -Check` = 0). Limites somados: EKS 895 + AKS 759 + GKE 895 = **2 549 MiB** ≤ 4 GiB. Podman rootless na vps-02 continua **não medido**.
+
+## O agente outbound por nuvem (SIM-AG-2, medido no contrato local)
+
+O agente lê o cluster e **empurra** o inventário; o caminho direto do produto continua existindo, e quem
+manda é o agente. A tabela é o que o agente real (`--once --dry-run`) entregou contra os três clusters
+KWOK locais, e o `expected` do bundle:
+
+| Kind | EKS | AKS (NAP gerenciado) | GKE |
+|---|---|---|---|
+| `nodes` | nós do bundle | nós do bundle | nós do bundle |
+| `pods` / `namespaces` | do bundle | do bundle | do bundle |
+| `usage_nodes` / `usage_pods` | `usage_at(t)` do tick | idem | idem |
+| `karpenter` | `NodePool` + `NodeClaim` + `EC2NodeClass` (`karpenter.k8s.aws`) | `NodePool` + `AKSNodeClass` (`karpenter.azure.com`), **sem `NodeClaim`** | `NodePool` + `GCENodeClass` (`karpenter.k8s.gcp`) |
+| `compute_classes` | — | — | os **objetos** do bundle (zero quando o bundle não semeia nenhum; a presença do CRD não conta) |
+| `vpa` / `addons` | do cluster | do cluster | do cluster |
+
+Regras que o contrato local fixa:
+
+* o `pool_source` de cada nó é o que o `pool_resolver` do produto dá (a mesma precedência de labels);
+* o `kwok-lab` (só do harness local) fica fora da comparação com o bundle — a HML não semeia o lab;
+* só saem do cluster os labels da allowlist de governança, e nenhum segredo viaja no payload;
+* o `ClusterRole` do agente concede `get`, `list` e `watch`: o agente não escreve no cluster.
+
+**Limite medido (2026-12-20):** o log do apiserver KWOK local não registra as requisições (o apiserver roda sem
+`-v`), então a contagem de "só `get`/`list`/`watch`" não pôde ser feita pelo log: a prova é o verbo do
+`ClusterRole` renderizado do chart, mais o fato de o payload não traz nada de escrita.

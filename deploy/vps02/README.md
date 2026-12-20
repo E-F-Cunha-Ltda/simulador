@@ -407,3 +407,41 @@ synthetic accounts fit; the `free` plan allows 2). Seeded: AWS (cur-legacy), GCP
 * [ ] On vps-02 run `systemctl --user show -p MemoryHigh` for a few `sim-*`/`hml-*` units. If it reports `infinity`, the memory controller is not delegated to the `deploy` user and only the `--memory` hard cap applies.
 * [ ] The sum of the memory ceilings (about 24 GB) exceeds the 23 GiB host, which has no swap. `deploy.ps1 -Action Up` checks `MemAvailable` only between steps. Keep `sim-generate.timer` disabled until one generate run is measured (peak RAM, duration), then size the ceilings.
 * [ ] `hml-frontend` has no `DropCapability=ALL`. Add it only after confirming the nginx image runs unprivileged on 8080.
+
+## O agente outbound da HML (SIM-AG-2)
+
+As três units `sim-agent-eks|aks|gke` e o front do ingest `sim-agent-ingest` entram na HML pelo mesmo
+caminho do simulador (units Quadlet do usuário `deploy`, rede `cloudpilot-hml`), com quatro ações novas do
+`deploy.ps1`:
+
+```powershell
+# 1. a imagem do agente: verificada com cosign e puxada por digest (sem cosign, a ação aborta)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentImages -AgentImage sha256:<digest>
+
+# 2. as units, o RBAC do agente nos três clusters e o start
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentUnits -AgentImage sha256:<digest>
+
+# 3. a credencial de cada cluster (o segredo fica no host em 0600 e nunca é impresso)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentCreds
+
+# 4. a verificação da HML (PASS/FAIL por nuvem, com o valor medido)
+pwsh -File deploy\vps02\scripts\deploy.ps1 -Action AgentVerify
+```
+
+**A ordem importa.** `AgentCreds` grava o id registrado do cluster (que a API devolve) e o segredo da credencial
+em `~/.config/cloudpilot-hml/agent/<cloud>.cred` e `<cloud>.cluster-id` (0600); `AgentUnits` usa esse id para
+renderizar a unit (`__AGENT_CLUSTER_ID__`) e aplica o RBAC do agente (o `ClusterRole` renderizado do chart e o
+`ClusterRoleBinding` do grupo `cloudpilot-agent`) antes de subir as units.
+
+**O certificado.** O SAN `agent-ingest.synthetic-clouds.test` entra no leaf do front pelo alias da unit nova
+(`front_leaf.py` deriva a lista de nomes das linhas `NetworkAlias=` das units). O `ca.key` continua na máquina
+do operador e nunca sobe.
+
+**`SyncProd` desfaz a flag.** `-Action SyncProd` alinha a HML à tag da produção, e a produção ainda não tem a
+AG: depois de um `SyncProd`, `K8S_AGENT_INGEST_ENABLED=true` precisa ser posto de novo em `hml-app.env`
+(`-Action Env`) e `hml-backend/worker/beat` reiniciados. O rollback do agente é o inverso: a flag `false` e o
+restart dos três serviços; a migração 182 não é revertida.
+
+**O que não foi executado (2026-12-20).** A imagem da AG-2 não foi publicada ainda (sem digest não há unit) e o
+backend da HML roda o contrato v1 (o v2 está no PR #613 do CloudPilot, aberto). O deploy e a verificação da HML
+ficaram para depois dessas duas peças — o código está pronto e o contrato local passou.

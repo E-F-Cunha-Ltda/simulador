@@ -452,3 +452,51 @@ GKE (`classify_aks_reachability` / `classify_gke_reachability`) vive na AG-1b do
 **não está mergeada** na `main`: sem ela não há o que chamar, e o teste que a prova é da SIM-AG-2.
 O que esta fase fecha é o lado do simulador (os membros publicados e o congelamento do cenário
 público) e o lado do front (a recusa e a contagem).
+
+## 11. Agente outbound (SIM-AG-2)
+
+O `cloudpilot-cluster-agent` (AG-2, repositório `efcunha/cloudpilot-cluster-agent`) lê os três clusters
+KWOK da HML e **empurra** o inventário para o CloudPilot de HML. Ele nunca escuta uma porta e a HML nunca
+alça uma conexão para ele: o caminho é só de saída, do agente para o produto.
+
+### As units
+
+| Unit | O que é | Rede | Memória | Porta |
+|---|---|---|---|---|
+| `sim-agent-eks` / `sim-agent-aks` / `sim-agent-gke` | o agente de cada cluster (`gen-k8s-units.ps1 -AgentImage`) | `hml.network` | 160 MiB | nenhuma |
+| `sim-agent-ingest` | o front TLS do ingest (`agent-ingest.synthetic-clouds.test`) | `hml.network` | 192 MiB | nenhuma |
+
+A unit do agente referencia a imagem **por digest** (`ghcr.io/efcunha/cloudpilot-cluster-agent@sha256:<digest>`),
+nunca por tag. O digest é um **parâmetro** do gerador (`-AgentImage`): o repositório não guarda uma digest que
+ninguém publicou ainda, e a unit é renderizada no host pela ação `AgentUnits` com a digest recebida.
+A imagem é verificada com `cosign verify` **antes** do uso — sem cosign na vps-02 a ação aborta e a imagem
+não é puxada.
+
+O front do ingest é uma unit **à parte** (`sim-agent-ingest`), não o `sim-front`: o hostname
+`agent-ingest.synthetic-clouds.test` carrega **uma** rota (`/api/v1/k8s/agent/`) e nada mais — o resto é
+404. O `nginx/agent-ingest.conf` é gerado por `gen-k8s-units.ps1` e o certificado do front ganha o nome novo
+pelo alias da unit (`front_leaf.py` deriva o SAN das linhas `NetworkAlias=`).
+
+### A leitura do cluster
+
+O agente lê cada cluster com um usuário estático novo, `cloudpilot-agent` (grupo `cloudpilot-agent`), cujo
+token fica em `~/.config/cloudpilot-hml/k8s/agent/<cloud>.token` (0600). O `ClusterRole` é **renderizado do
+chart** do agente (`helm template charts/cloudpilot-cluster-agent -s templates/clusterrole.yaml`) e o
+`ClusterRoleBinding` liga o **grupo** (o chart liga um ServiceAccount; o agente da HML se autentica com token
+estático). O verbo é só `get`, `list` e `watch`: o agente nunca escreve no cluster.
+
+### A saída
+
+`--cloudpilot-url https://agent-ingest.synthetic-clouds.test`, com a CA da HML em `--ca-bundle`. O `--cluster-id`
+é **o id que o CloudPilot registrou** (ARN do EKS, ARM resource id do AKS, id do container API do GKE): o
+`seed-hml-agent.ps1` lê o id da própria API e o grava em `~/.config/cloudpilot-hml/agent/<cloud>.cluster-id`; o
+agente nunca o reconstrói.
+
+### O que foi medido e o que não foi
+
+* **Medido (local, 2026-12-20):** o contrato local (`tests/contract_cloudpilot/test_agent_contract.py`) — o agente
+  real com `--once --dry-run` contra os três clusters, o payload contra o esquema v2 do CloudPilot, as contagens
+  contra o `expected` do bundle, os objetos de Karpenter por nuvem e a allowlist de labels.
+* **Não executado:** o deploy do agente na vps-02 e a verificação da HML — a imagem da AG-2 ainda não foi
+  publicada (sem digest não há unit) e o backend da HML ainda roda o contrato **v1** (o v2 está no PR #613 do
+  CloudPilot, aberto). Ver o HANDOFF da SIM-AG-2.
