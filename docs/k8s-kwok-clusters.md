@@ -347,6 +347,14 @@ arquivo opcional `~/.config/cloudpilot-hml/sim-aws-private-env` (a unit do `sim-
 a unit versionada **não** é alterada, porque o cenário é uma decisão da HML e não do repositório. O `-Action Env` e o
 `-Action Units` reenviam o conf e a unit versionados, então a ação os restaura no fim (mesma unit, mesmo rollback).
 
+**O contrato no host local (medido, 2026-12-19).** O contrato contra o código real do CloudPilot roda com 60 falhas
+pré-existentes **neste host**, todas pela mesma causa: o harness (`tests/contract_cloudpilot/_product.py`) cifra a
+credencial da conta no formato Fernet legado, e o produto (INFISICAL-F5, `a655795b`, 2026-12-16) só aceita o envelope
+`infisical:v` — `CredentialEncryptionError: Unsupported credential ciphertext format`. Dos 3 testes deste cenário, 2 passam
+(o simulador privado publica o endpoint privado; o classificador real responde `private_no_route`/`cloud_api` sem tocar o
+front) e o 3º — a coleta completa, que precisa do cliente AWS da conta — cai nessa causa ambiental. O harness não é da
+allowlist da fase: corrigi-lo é tarefa do repositório, não deste cenário.
+
 **Estado:** o desenho e o teste local estão medidos (unit do `aws-sim` + contrato contra o código real do CloudPilot); a
 **execução na vps-02 é `NAO EXECUTADO`** — a HML pode estar em uso e a ação exige autorização do dono. O que a HML ganha
 com o cenário ligado: a descoberta do EKS cai em `private_no_route`, e a leitura direta e as escritas governadas do EKS
