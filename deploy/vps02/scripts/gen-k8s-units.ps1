@@ -22,10 +22,16 @@
 .PARAMETER GkePrivate
   The GKE endpoint of the HML is PRIVATE in this scenario (SIM-AG-1b): the front refuses the
   GKE hostname (and the DNS endpoint of the cluster) with 444 and counts every attempt in
-  its access log. The committed units are the PUBLIC ones.
+  access log. The committed units are the PUBLIC ones.
+.PARAMETER AgentImage
+  The image of the CloudPilot outbound agent (phase AG-2), BY DIGEST: ghcr.io/efcunha/cloudpilot-cluster-agent@sha256:<digest>.
+  The units of the agent (sim-agent-eks|aks|gke) are written ONLY when this parameter is given: the
+  digest is a fact of the published release and the repository cannot hold one that nobody published
+  yet (a committed unit with a made-up digest would be a lie the deploy would later push to the host).
+  The deploy renders them with the digest it receives (deploy.ps1 -Action AgentUnits).
 #>
 [CmdletBinding()]
-param([switch]$Check, [switch]$EksPrivate, [switch]$AksPrivate, [switch]$GkePrivate, [string]$OutRoot = '')
+param([switch]$Check, [switch]$EksPrivate, [switch]$AksPrivate, [switch]$GkePrivate, [string]$OutRoot = '', [string]$AgentImage = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Vps02 = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -252,6 +258,79 @@ foreach ($c in $Clusters.Keys) {
         '        proxy_buffering off;', '    }', '}')
 }
 Write-Unit 'nginx/k8s-front.conf' $conf
+
+# ---- the outbound agent of the three clusters (SIM-AG-2) -------------------------------------------------------------
+# The agent of the CloudPilot reads the cluster and PUSHES the inventory to the CloudPilot of the HML: it never
+# listens on a port and no port of it is published. It runs as a podman unit of the hml.network, because the pods
+# of the KWOK do not run containers.
+# The image is referenced BY DIGEST: the release of the AG-2 publishes it and the orchestrator hands the digest to
+# this generator. The units are written only when the digest is given (a committed unit with a made-up digest
+# would be a lie the deploy would later push to the host); the deploy renders them on the host
+# (deploy.ps1 -Action AgentUnits).
+$AgentRepo = 'ghcr.io/efcunha/cloudpilot-cluster-agent'
+$AgentInterval = 120
+$AgentMemory = 160
+$AgentSwap = 32
+$AgentHealth = '/tmp/health'
+# The credential of the agent, the token of the static user cloudpilot-agent and the two CAs: files of the host,
+# mounted read-only. The unit runs as the deploy user (UserNS=keep-id), so the 0600 files are readable and nobody
+# else is.
+if ($AgentImage) {
+    $AgentRef = "$AgentRepo@$AgentImage"
+    foreach ($c in $Clusters.Keys) {
+        $apiserver = "k8s-$c"
+        $lines = @($Generated, '[Unit]', "Description=CloudPilot outbound agent of the kwok $c cluster (outbound only: no port is published)",
+            'After=hml-network.service', "Requires=$apiserver-apiserver.service",
+            '[Container]', "ContainerName=sim-agent-$c", 'Network=hml.network', "Image=$AgentRef",
+            'UserNS=keep-id:uid=1000,gid=1000',
+            "Volume=$Config/agent/$($c).cred:/etc/cloudpilot-agent/credential:ro",
+            "Volume=$Config/k8s/agent/$($c).token:/etc/cloudpilot-agent/kube-token:ro",
+            "Volume=$Config/k8s/$($c)/pki/ca.crt:/etc/cloudpilot-agent/kube-ca.crt:ro",
+            "Volume=$Config/tls/ca.crt:/etc/cloudpilot-agent/cloudpilot-ca.crt:ro",
+            'Tmpfs=/tmp',
+            "Exec=--cloudpilot-url https://agent-ingest.synthetic-clouds.test --credential-file /etc/cloudpilot-agent/credential --cluster-id __AGENT_CLUSTER_ID__ --interval $AgentInterval --apiserver-url https://$($apiserver):6443 --token-file /etc/cloudpilot-agent/kube-token --ca-file /etc/cloudpilot-agent/kube-ca.crt --ca-bundle /etc/cloudpilot-agent/cloudpilot-ca.crt --health-file $AgentHealth",
+            'DropCapability=ALL', 'NoNewPrivileges=true', (Get-PodmanArgs $AgentMemory $AgentSwap 400),
+            '[Service]', 'OOMScoreAdjust=400', "MemoryHigh=$(Get-High $AgentMemory)M", 'Restart=always', 'RestartSec=10', 'TimeoutStartSec=120',
+            "MemoryMax=${AgentMemory}M", "MemorySwapMax=${AgentSwap}M", '[Install]', 'WantedBy=default.target')
+        Write-Unit "quadlet/sim-agent-$c.container" $lines
+    }
+}
+
+# ---- the TLS front of the ingest of the agent (SIM-AG-2) -------------------------------------------------------------
+# The agent reaches the CloudPilot of the HML by ONE hostname of the network of the HML:
+# agent-ingest.synthetic-clouds.test. The front is a unit of its own (not sim-front): the hostname carries ONE
+# route and nothing else, so the egress of the agent cannot reach anything else of the product. No port is
+# published.
+$ingest = @($Generated, '[Unit]', 'Description=TLS front of the ingest of the outbound agent (agent-ingest.synthetic-clouds.test -> hml-backend)', 'After=hml-network.service',
+    '[Container]', 'ContainerName=sim-agent-ingest', 'Network=hml.network', 'Image=docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10',
+    'NetworkAlias=agent-ingest.synthetic-clouds.test',
+    "Volume=$Config/tls:/certs:ro", "Volume=$Config/nginx/agent-ingest.conf:/etc/nginx/conf.d/default.conf:ro",
+    'DropCapability=ALL', 'AddCapability=CHOWN SETGID SETUID NET_BIND_SERVICE DAC_OVERRIDE', 'NoNewPrivileges=true', (Get-PodmanArgs 192 64 700),
+    'HealthCmd=wget -qO- http://127.0.0.1/healthz', 'HealthInterval=30s', 'HealthRetries=3', 'HealthStartPeriod=10s', 'Notify=healthy',
+    '[Service]', 'OOMScoreAdjust=700', "MemoryHigh=$(Get-High 192)M", 'Restart=always', 'RestartSec=10', 'TimeoutStartSec=120', 'MemoryMax=192M', 'MemorySwapMax=64M', '[Install]', 'WantedBy=default.target')
+Write-Unit 'quadlet/sim-agent-ingest.container' $ingest
+
+# The conf of the ingest front: ONE hostname, ONE route. Everything else is 404.
+$ingestConf = @($Generated,
+    '# The hostname of the ingest of the outbound agent (SIM-AG-2). The ONLY route is the ingest itself:',
+    '# the egress of the agent reaches the endpoint of the agent and nothing else of the product.',
+    'log_format agent_host $host $status "$request";',
+    'resolver 10.90.0.1 valid=10s ipv6=off;',
+    'server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}',
+    'server {', '    listen 443 ssl;', '    server_name agent-ingest.synthetic-clouds.test;',
+    '    access_log /dev/stdout agent_host;',
+    '    ssl_certificate     /certs/server-clouds.crt;', '    ssl_certificate_key /certs/server-clouds.key;', '    ssl_protocols       TLSv1.2 TLSv1.3;',
+    '    client_max_body_size 8m;',
+    '    location /api/v1/k8s/agent/ {',
+    '        set $hml_backend http://hml-backend:8000;',
+    '        proxy_pass $hml_backend;',
+    '        proxy_set_header Host $host;',
+    '        proxy_set_header X-API-Key $http_x_api_key;',
+    '        proxy_read_timeout 120s;',
+    '    }',
+    '    location / { return 404; }',
+    '}')
+Write-Unit 'nginx/agent-ingest.conf' $ingestConf
 
 # ---- compare ----------------------------------------------------------------------------------------------------------
 if ($Check) {
