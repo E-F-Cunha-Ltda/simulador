@@ -1,12 +1,12 @@
 # Cobertura do CloudPilot pelo Simulador
 
-> Medido em 2026-12-17, `main` do CloudPilot em `c70c3c77` (arvore limpa, somente leitura). As linhas das tabelas vem de `tools/synthetic_clouds/fidelity/cloudpilot_reads.py`; `tests/test_cloudpilot_reads.py` confere contagens, ids, estados e as duas pontas (arquivo do Simulador e `arquivo:linha` do CloudPilot). Este documento e escrito a mao e nao e gerado por `specs/_tools/`.
+> Medido em 2026-12-17, `main` do CloudPilot em `c70c3c77` (arvore limpa, somente leitura). Contagens de formulario remedidas em 2026-12-20 contra a `main` em `acdb17bc` (a AG-3, PR #612, traz o painel do agente: `AgentCredentialDialog.tsx` entra na busca ampla). As linhas das tabelas vem de `tools/synthetic_clouds/fidelity/cloudpilot_reads.py`; `tests/test_cloudpilot_reads.py` confere contagens, ids, estados e as duas pontas (arquivo do Simulador e `arquivo:linha` do CloudPilot). Este documento e escrito a mao e nao e gerado por `specs/_tools/`.
 
 ## 1. Resumo
 
 <!-- counts: covered=91 partial=35 missing=0 not-needed=7 total=133 -->
 
-<!-- forms: strict=32 broad=155 generated=60 -->
+<!-- forms: strict=32 broad=156 generated=60 -->
 
 Leituras inventariadas: **133** = **92 covered**, **35 partial**, **0 missing**, **6 not-needed**.
 
@@ -196,9 +196,9 @@ Leituras inventariadas: **133** = **92 covered**, **35 partial**, **0 missing**,
 
 ## 5. Formularios
 
-Arquivos `.tsx` de `frontend/src` (sem testes/stories): busca estrita `<form|useForm(|<Form` = **31**; busca ampla (`<input|<select|<textarea|onSubmit|FormCard|FormField|<Input|<Select|<Textarea`) = **153**, dos quais **60** sao os pares `components/forms/generated/*.{skeleton,behavior}.tsx` (30 formularios) e **93** sao escritos a mao.
+Arquivos `.tsx` de `frontend/src` (sem testes/stories): busca estrita `<form|useForm(|<Form` = **32**; busca ampla (`<input|<select|<textarea|onSubmit|FormCard|FormField|<Input|<Select|<Textarea`) = **156**, dos quais **60** sao os pares `components/forms/generated/*.{skeleton,behavior}.tsx` (30 formularios) e **96** sao escritos a mao.
 
-**Reconciliacao com os 34 do brief:** a busca estrita reproduz **31**, nao 34, e nenhuma variante testada chega a 34 (a ampla da 153 e 93 sem os gerados). Os 3 arquivos de diferenca nao puderam ser identificados a partir do brief; por isso a matriz cobre os 153 arquivos da busca ampla, agrupados em familias abaixo, e o numero 34 fica registrado como nao reproduzido.
+**Reconciliacao com os 34 do brief:** a busca estrita reproduz **32**, nao 34, e nenhuma variante testada chega a 34 (a ampla da 156 e 96 sem os gerados). Os 2 arquivos de diferenca nao puderam ser identificados a partir do brief; por isso a matriz cobre os 156 arquivos da busca ampla, agrupados em familias abaixo, e o numero 34 fica registrado como nao reproduzido.
 
 Classes: **INTERNAL** = configuracao do proprio CloudPilot, nenhuma opcao ou validacao vem de API de nuvem; **CLOUD-CONFIG** = credenciais/endpoint que apontam o CloudPilot para o Simulador (configuracao, nao dados); **CLOUD-SOURCED** = opcoes ou dados vem de leituras de nuvem (ver secoes 2 e 3).
 
@@ -288,7 +288,7 @@ Rastreio dos membros nao comprovados da Fase 3: os membros que a documentacao na
 **Atualizacao Fase 3, Bloco 5 (2026-11-29):** as duas ultimas leituras `missing` ganharam rota. `aws-xray` passou a `covered` (X-Ray REST-JSON no aws-sim: `GetTraceSummaries`, `BatchGetTraces` e `GetServiceGraph`; traces derivados das instancias EC2 e do RDS da mesma conta e regiao em `model/xray.py`, sem recurso faturado novo, com `HasError`/`HasFault`/`HasThrottle` vindos dos sinais). `aws-pricing` passou a `partial` (Price List JSON-1.1: `GetProducts`, `DescribeServices`, `GetAttributeValues`; catalogo EC2 e RDS sobre o `ListPrice` do estado em `model/price_catalog.py`). **Limitacao do Price List, corrigida em 2026-12-07:** o `capacitystatus=Used` que os filtros literais do consumidor mandam **e** documentado — o dicionario do CUR publica `product/capacitystatus` (valores de amostra UnusedCapacityReservation/AllocatedCapacityReservation/Used, servico Amazon EC2) e a coluna ja estava `verified` em `specs/aws/cur-legacy.schema.json`; o catalogo passou a emiti-la com o valor `Used` nos produtos On-Demand, e o filtro literal casa o produto: o preco do no do EKS deixa de ser ausente. Continuam sem pagina oficial, e sem serem emitidos, `instanceType`, `deploymentOption` e `databaseEngine` do RDS — um `TERM_MATCH` sobre eles devolve `PriceList` vazio (o consumidor responde `not_found`). A tela de Rightsizing so consulta o Price List com `RIGHTSIZING_PRICE_BASIS_ENABLED` ligado (padrao desligado). `GetServiceGraph` e `BatchGetTraces` sao servidos mas nao lidos por este coletor.
 **Atualizacao Fase 3, Bloco 6 (2026-11-29):** decisao por evidencia sobre as leituras de compromisso do Cost Explorer. `GetSavingsPlansCoverage`, `GetSavingsPlansUtilization` e `GetReservationUtilization` seguem `DataUnavailableException` (400, documentada): o estate marca como cobertas linhas que um Compute Savings Plan nao cobre, o `committed_amount` do plano e placeholder, nao ha linhas de taxa recorrente/negacao do plano e as horas diarias de uma instancia coberta passam de 24. As duas recomendacoes de compra ficam vazias (a AWS as calcula do historico de uso). Contagens inalteradas; a prova esta em `tools/synthetic_clouds/tests/test_phase3_block6_ce_decision.py`.
 **Restantes (0 `missing`):** nenhuma leitura de tela fica sem rota. Ficam `partial` (cada nota diz o membro que falta e por que) as que dependem de dado que nenhuma fonte oficial publica ou de campo que o consumidor le e o esquema nao define.
-**Formularios:** 31 arquivos (busca estrita), 153 (ampla; 60 gerados + 93 a mao); o 34 do brief nao foi reproduzido. 17 familias; INTERNAL nao precisam de dado do Simulador; as CLOUD-SOURCED dependem das leituras acima.
+**Formularios:** 32 arquivos (busca estrita), 156 (ampla; 60 gerados + 96 a mao); o 34 do brief nao foi reproduzido. 17 familias; INTERNAL nao precisam de dado do Simulador; as CLOUD-SOURCED dependem das leituras acima.
 
 **Decisoes abertas (levantadas, nao respondidas):**
 1. **CUR legado vs `focus`/`cur2`.** `CurExportFormat` so aceita `cur-legacy` e `focus` (`schemas/cur_ingestion.py:28`); `cur2` nao e valor permitido: uma conta CUR 2.0 e configurada como `focus` e o parser detecta `cur2` pelas colunas. O legado foi implementado na Fase 2 (Bloco 1) por decisao do usuario: as contas HML AWS usam `cur-legacy`.

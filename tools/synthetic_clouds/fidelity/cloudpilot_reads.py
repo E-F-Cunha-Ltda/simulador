@@ -1937,8 +1937,11 @@ PENDING_CONTRACT_TEST: frozenset[str] = frozenset()
 #: Arquivos de formulario do frontend do CloudPilot (``frontend/src``, sem testes/stories).
 #: ``strict`` = ``<form|useForm(|<Form``; ``broad`` = tambem ``<input|<select|<textarea|onSubmit|FormCard|FormField|<Input|<Select|<Textarea``;
 #: ``generated`` = os pares ``components/forms/generated/*.{skeleton,behavior}.tsx`` (30 formularios x 2).
+#: Medido em 2026-12-20 contra a ``main`` do CloudPilot (`acdb17bc`): o painel do agente (PR #612) traz
+#: ``frontend/src/pages/finops/kubernetes/agent/AgentCredentialDialog.tsx``, que casa ``FormCard``/formulario e
+#: entra na contagem ``broad`` (+1 sobre as 155 medidas antes da AG-3).
 FORM_FILES_STRICT = 32
-FORM_FILES_BROAD = 155
+FORM_FILES_BROAD = 156
 FORM_FILES_GENERATED = 60
 FORM_FILES_BROAD_HANDWRITTEN = FORM_FILES_BROAD - FORM_FILES_GENERATED
 
