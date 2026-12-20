@@ -187,6 +187,23 @@ def main():
            "direct attempts counted by the front: %s" % attempts)
 
 
+    # 4. isolation: the credential of the EKS with the cluster id of the AKS.
+    #    It runs BEFORE the revocation of the item 3: a revoked credential
+    #    answers 401 (agent_credential_invalid) and the mismatch of the
+    #    cluster would never be measured.
+    key_path = "%s/eks.cred" % AGENT_DIR
+    if not os.path.exists(key_path):
+        report("4 isolation", "eks", False, "the credential of the EKS is not on the host")
+    else:
+        key = open(key_path, encoding="utf-8").read().strip()
+        other = clusters["aks"]
+        payload = {
+            "kind": "nodes", "schema_version": 2, "cluster_id": other,
+            # The contract refuses a reading whose timestamp is outside the
+            # window: the probe carries the moment of the probe.
+            "observed_at": datetime.now(timezone.utc).isoformat(), "interval_seconds": 120,
+            "agent_version": "verify", "kube_system_uid": "verify", "data": {"items": []},
+        }
     # 3. revocation: the next request of the agent is refused and the state becomes revoked.
     if SKIP_MUTATING:
         report("3 revocation", "eks", False, "NAO EXECUTADO (the check changes the HML)")
@@ -212,19 +229,6 @@ def main():
                 time.sleep(3)
             report("3 revocation", "eks", state == "revoked",
                    "state=%s in <%ss (the revoke answered HTTP %s)" % (state, REVOCATION_SECONDS, status))
-
-    # 4. isolation: the credential of the EKS with the cluster id of the AKS.
-    key_path = "%s/eks.cred" % AGENT_DIR
-    if not os.path.exists(key_path):
-        report("4 isolation", "eks", False, "the credential of the EKS is not on the host")
-    else:
-        key = open(key_path, encoding="utf-8").read().strip()
-        other = clusters["aks"]
-        payload = {
-            "kind": "nodes", "schema_version": 1, "cluster_id": other,
-            "observed_at": "2026-01-01T00:00:00Z", "interval_seconds": 120,
-            "agent_version": "verify", "kube_system_uid": "verify", "data": {"items": []},
-        }
         inner = [
             "import json",
             "import ssl",
@@ -333,3 +337,14 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-verify-" + [guid]::NewGu
 try {
     Invoke-Vps02 "VERIFY_FRESH_SECONDS=$FreshSeconds VERIFY_REVOCATION_SECONDS=$RevocationSeconds VERIFY_STALE_SECONDS=$StaleSeconds VERIFY_EXPECTED_COST=$ExpectedCost VERIFY_SKIP_MUTATING=$(if ($SkipMutating) { 1 } else { 0 }) python3 -" -StdinFile $tmp
 } finally { Remove-Item $tmp -Force }
+
+# The revocation of the item 3 leaves the EKS without a credential: the
+# secret is shown once by the API, so the credential is re-created here and the
+# agent is restarted (it reads the credential once, at the start). Without this
+# the verification would leave the HML with one cluster offline.
+if (-not $SkipMutating) {
+    Write-Host '==> the credential revoked by the check is re-created and the agent of the EKS is restarted'
+    & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') -RevokeStale
+    Invoke-Vps02 'systemctl --user restart sim-agent-eks.service'
+    Write-Host '==> the agent of the EKS is back; the next reading proves it'
+}
