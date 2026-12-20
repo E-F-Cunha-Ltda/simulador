@@ -305,11 +305,9 @@ Depois do pin, os três bundles ficaram com **213 `cost_days` reais** (2026-05-0
 dias espalhados por sete meses: `2026-06-15` → US$ 4,432289, `2026-08-20` → US$ 6,254590, `2026-09-10` →
 US$ 6,355972, `2026-11-10` → US$ 7,894911. Sem o pin, esses dias voltavam vazios.
 
-
 **A imagem do gerador precisa ser reconstruída a cada mudança do `k8s_content`.** As flags vivem no código, não na
 unit: o `387ede3d` que os `.container` referenciam não tinha `--sim-start`/`--window-days` nem `--cluster`, então o
 bundle falhava com `unrecognized arguments` até a imagem nova (`387ede3d-win2`) ser construída e carregada.
-
 
 ## 9. Cenário de EKS privado (SIM-AG-1)
 
@@ -345,7 +343,7 @@ pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode Off   # roll
 
 A ação é idempotente, imprime o estado (a variável de ambiente, o bloco que recusa e o contador de tentativas) e
 **reinicia só `sim-aws` e `sim-k8s-front`** — os `hml-*` e os clusters kwok não são tocados. O estado do cenário é o
-arquivo opcional `~/.config/cloudpilot-hml/sim-aws-private.env` (a unit do `sim-aws` o lê com `EnvironmentFile=-...`);
+arquivo opcional `~/.config/cloudpilot-hml/sim-aws-private-env` (a unit do `sim-aws` o lê com `EnvironmentFile=-...`);
 a unit versionada **não** é alterada, porque o cenário é uma decisão da HML e não do repositório. O `-Action Env` e o
 `-Action Units` reenviam o conf e a unit versionados, então a ação os restaura no fim (mesma unit, mesmo rollback).
 
