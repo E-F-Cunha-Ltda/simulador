@@ -265,13 +265,27 @@ def main():
     if SKIP_MUTATING:
         report("5 stale", "gke", False, "NAO EXECUTADO (the check stops a unit)")
     else:
-        sh("systemctl --user stop sim-agent-gke.service")
-        time.sleep(STALE_SECONDS)
-        _, info = agent_status(token, clusters["gke"])
-        state = info.get("state")
-        report("5 stale", "gke", state == "stale",
-               "state=%s after %ss without the agent" % (state, STALE_SECONDS))
-        sh("systemctl --user start sim-agent-gke.service")
+        # The paragem e MEDIDA: a unit e o container sao lidos depois do comando.
+        # A medicao anterior engolia o erro do comando e media um "online" que
+        # nao provava nada: com o agente a correr, o estado stale nunca chega.
+        _, stop_error = sh("systemctl --user stop sim-agent-gke.service")
+        active, _ = sh("systemctl --user is-active sim-agent-gke.service")
+        active = (active or "?").strip()
+        running, _ = sh("podman ps --filter name=sim-agent-gke --format {{.Names}}")
+        running = (running or "").strip()
+        stopped = active not in ("active", "activating", "deactivating", "reloading") and not running
+        if not stopped:
+            report("5 stale", "gke", False,
+                   "the agent was not stopped (unit=%s, container=%s, error=%s)"
+                   % (active, running or "none", stop_error or "none"))
+        else:
+            time.sleep(STALE_SECONDS)
+            _, info = agent_status(token, clusters["gke"])
+            state = info.get("state")
+            report("5 stale", "gke", state == "stale",
+                   "state=%s after %ss without the agent (unit=%s, container=%s)"
+                   % (state, STALE_SECONDS, active, running or "none"))
+        _, start_error = sh("systemctl --user start sim-agent-gke.service")
         deadline = time.monotonic() + 180
         state = ""
         while time.monotonic() < deadline:
@@ -280,7 +294,8 @@ def main():
             if state == "online":
                 break
             time.sleep(5)
-        report("5 stale (back online)", "gke", state == "online", "state=%s after the restart" % state)
+        report("5 stale (back online)", "gke", state == "online" and not start_error,
+               "state=%s after the restart (error=%s)" % (state, start_error or "none"))
 
     # 6. the private reachability of the three clouds.
     for cloud in CLOUDS:
