@@ -342,10 +342,15 @@ pwsh -File deploy\vps02\scripts\deploy.ps1 -Action K8sPrivate -Mode Off   # roll
 ```
 
 A ação é idempotente, imprime o estado (a variável de ambiente, o bloco que recusa e o contador de tentativas) e
-**reinicia só `sim-aws` e `sim-k8s-front`** — os `hml-*` e os clusters kwok não são tocados. O estado do cenário é o
-arquivo opcional `~/.config/cloudpilot-hml/sim-aws-private-env` (a unit do `sim-aws` o lê com `EnvironmentFile=-...`);
-a unit versionada **não** é alterada, porque o cenário é uma decisão da HML e não do repositório. O `-Action Env` e o
-`-Action Units` reenviam o conf e a unit versionados, então a ação os restaura no fim (mesma unit, mesmo rollback).
+**reinicia só `sim-aws` e `sim-k8s-front`** — os `hml-*` e os clusters kwok não são tocados. O restart usa
+`systemctl --user --job-mode=ignore-requirements`: o `sim-front.service` tem `Requires=sim-aws.service` e um restart
+comum do `sim-aws` arrastaria o `sim-front` junto. O estado do cenário é o arquivo
+`~/.config/cloudpilot-hml/sim-aws-private-env`: no `On` o deploy escreve o arquivo e acrescenta
+`EnvironmentFile=<caminho absoluto>` à unit do `sim-aws` no host; no `Off` remove os dois. Não há prefixo `-` de
+arquivo opcional: o Quadlet 6.1.4 resolve o valor como caminho relativo (junta o diretório da unit) e o
+`podman --env-file` falha ao abrir. A unit versionada **não** é alterada, porque o cenário é uma decisão da HML e não
+do repositório. O `-Action Env` e o `-Action Units` reenviam o conf e a unit versionados, então a ação os restaura no
+fim (mesma unit, mesmo rollback).
 
 **O contrato no host local (medido, 2026-12-19).** O contrato contra o código real do CloudPilot roda com 60 falhas
 pré-existentes **neste host**, todas pela mesma causa: o harness (`tests/contract_cloudpilot/_product.py`) cifra a

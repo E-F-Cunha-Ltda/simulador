@@ -36,11 +36,12 @@
               three cloud sims (they read the bundles) -> enables sim-k8s-tick.timer. Aborts if MemAvailable < 6 GiB. Idempotent.
     K8sStatus read-only: k8s-* and sim-k8s-* units, container memory (podman stats), free.
     K8sPrivate the scenario of the private EKS endpoint (SIM-AG-1): -Mode On publishes the EKS cluster
-              with a PRIVATE endpoint (the aws-sim reads the list of clusters from the optional
+              with a PRIVATE endpoint (the aws-sim reads the list of clusters from the scenario
               environment file of the unit) and makes the front REFUSE the EKS hostname with 444 --
               the counter of the access log of the front is the proof that nobody dialed it directly;
               -Mode Off is the public scenario again (the rollback). It restarts sim-aws and
-              sim-k8s-front ONLY: the hml-* units and the kwok clusters are not touched.
+              sim-k8s-front ONLY (job-mode=ignore-requirements: sim-front Requires=sim-aws and would
+              be restarted too): the hml-* units and the kwok clusters are not touched.
     Status    read-only: units, podman ps, free, df.
   Image tags are not recorded in the units: to roll back an image, re-run -Action Units with the previous -SimTag and -CpTag (read them from the earlier run output or from `podman ps` before deploying).
 .PARAMETER GhcrReadToken
@@ -292,8 +293,11 @@ function Get-EksClusterName {
 function Get-K8sPrivateEnvFile { "$($script:RemoteBase)/sim-aws-private-env" }
 function Set-K8sPrivateState {
     # The environment of sim-aws: the list of the clusters published with a PRIVATE endpoint.
-    # The unit reads an OPTIONAL file (EnvironmentFile=-...), so the toggle never rewrites the
-    # unit itself: the file is the state, and its absence is the public scenario.
+    # On writes the file and points the unit at it with EnvironmentFile=<absolute path>; Off
+    # removes both, and the absence is the public scenario. There is no "-" optional-file
+    # prefix: Quadlet hands EnvironmentFile= to `podman --env-file`, which on podman 6.1.4 does
+    # not accept one (it resolves the value as a relative path and fails to open it). The file
+    # exists while the line exists, and the toggle never rewrites the committed unit.
     param([Parameter(Mandatory)][ValidateSet('On', 'Off')][string]$Mode, [string]$Cluster)
     $envFile = Get-K8sPrivateEnvFile
     $unitPath = "$($script:QuadletDir)/sim-aws.container"
@@ -301,7 +305,7 @@ function Set-K8sPrivateState {
         Invoke-Vps02 "echo AWS_SIM_EKS_PRIVATE_CLUSTERS=$Cluster > $envFile"
         # The line is added once and only once (idempotent): the unit of the repository does
         # not carry it, because the scenario is a decision of the HML, not of the repository.
-        Invoke-Vps02 "grep -q '^EnvironmentFile=' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=-$envFile' $unitPath"
+        Invoke-Vps02 "grep -q 'sim-aws-private-env' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=$envFile' $unitPath"
     } else {
         Invoke-Vps02 "rm -f $envFile"
         Invoke-Vps02 "sed -i '/sim-aws-private-env/d' $unitPath"
@@ -322,8 +326,8 @@ function Send-K8sFrontConf {
 function Show-K8sPrivateState {
     $envFile = Get-K8sPrivateEnvFile
     $value = ((Invoke-Vps02Capture "cat $envFile 2>/dev/null || true") -join ' ').Trim()
-    $refusals = ((Invoke-Vps02Capture "grep -c 'return 444' $($script:RemoteBase)/nginx/k8s-front.conf || echo 0") -join '').Trim()
-    $attempts = ((Invoke-Vps02Capture "podman logs sim-k8s-front 2>&1 | grep -c ' 444 ' || echo 0") -join '').Trim()
+    $refusals = ((Invoke-Vps02Capture "grep -c 'return 444' $($script:RemoteBase)/nginx/k8s-front.conf || true") -join '').Trim()
+    $attempts = ((Invoke-Vps02Capture "podman logs sim-k8s-front 2>&1 | grep -c ' 444 ' || true") -join '').Trim()
     Write-Host "    AWS_SIM_EKS_PRIVATE_CLUSTERS: $(if ($value) { $value } else { '(unset: the public scenario)' })"
     Write-Host "    front refuses the EKS hostname: $refusals block(s)"
     Write-Host "    direct attempts counted by the front: $attempts"
@@ -335,12 +339,14 @@ function Invoke-K8sPrivate {
     param([Parameter(Mandatory)][ValidateSet('On', 'Off')][string]$Mode)
     $cluster = Get-EksClusterName
     Write-Host "==> EKS private scenario: $Mode (cluster $cluster)"
+    # The same guard of the other actions, before any change: the aws-sim alone asks for 1,8 GiB.
+    Assert-Memory
     Set-K8sPrivateState -Mode $Mode -Cluster $cluster
     Send-K8sFrontConf -EksPrivate:($Mode -eq 'On')
     Invoke-Vps02 'systemctl --user daemon-reload'
-    # The same guard of the other actions: the aws-sim alone asks for 1,8 GiB.
-    Assert-Memory
-    Invoke-Vps02 'systemctl --user restart sim-aws.service sim-k8s-front.service'
+    # sim-front.service has Requires=sim-aws.service: a plain restart of sim-aws is propagated and
+    # restarts sim-front too. ignore-requirements keeps the switch to the two units named here.
+    Invoke-Vps02 'systemctl --user --job-mode=ignore-requirements restart sim-aws.service sim-k8s-front.service'
     Show-K8sPrivateState
     if ($Mode -eq 'On') { Write-Host '==> rollback: -Action K8sPrivate -Mode Off' }
 }
@@ -397,7 +403,7 @@ switch ($Action) {
         Send-Tree "$stage\containers\systemd" $script:QuadletDir
         Send-Tree "$stage\systemd-user" '/home/deploy/.config/systemd/user'
         Invoke-Vps02 'systemctl --user daemon-reload'
-        # The upload carries the committed unit of sim-aws (without the optional environment
+        # The upload carries the committed unit of sim-aws (without the scenario environment
         # file line): the private scenario, if it was on, is restored after it.
         Restore-K8sPrivateState
         Write-Host 'units installed; nothing started (Units never enables or disables sim-generate.timer)'

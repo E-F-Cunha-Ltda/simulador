@@ -206,7 +206,7 @@ if ($EksPrivate) {
     # SIM-AG-1: the counter of the direct attempts to the private endpoint. One line per
     # request, with the host that was asked for: a client that dials the EKS endpoint leaves
     # a line here, and the proof that nobody dialed it is that the counter stayed at zero.
-    $conf += @('log_format eks_host ''$host $status "$request";''')
+    $conf += @('log_format eks_host ''$host $status "$request"'';')
 }
 $conf += @('server {', '    listen 80;', '    location = /healthz { return 200 "ok"; }', '}')
 foreach ($c in $Clusters.Keys) {

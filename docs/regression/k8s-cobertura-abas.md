@@ -76,7 +76,7 @@ A13; nada foi alterado no repositório do CloudPilot.
 | Ações | logs/exec de pod | OK: nenhum uso em `backend/app` (`read_namespaced_pod_log`, `connect_get_namespaced_pod_exec`, `pods/log`, `pods/exec`) | — | — |
 | CUR (decisão 4) | CUR legado publicado pelo entregador real no S3 do aws-sim e lido pelo `CurS3Reader` + parser do produto pela conta | OK (custo do dia do cluster = estate) | — | — |
 | CUR | tag do cluster no CUR legado | **ACHADO**: o parser só lê `resourceTags/user:*`; `resourceTags/aws:eks:cluster-name` é descartada e o tier RESOURCE_TAG não casa (cai no tier da conta inteira). O FOCUS 1.2 preserva | — | — |
-| Cenário | EKS privado (endpoint sem rota) | OK (SIM-AG-1): o `aws-sim` publica `endpointPublicAccess: false` e o produto classifica `private_no_route` + `cloud_api`; **o contador do front fica em 0** — nenhuma tentativa de conexão direta. Medido no contrato (`tests/contract_cloudpilot/test_agent_private_cluster.py`); execução na vps-02: `NAO EXECUTADO` (autorização do dono) | — | — |
+| Cenário | EKS privado (endpoint sem rota) | OK parcial (SIM-AG-1): o `aws-sim` publica `endpointPublicAccess: false` e o produto classifica `private_no_route` + `cloud_api` (2 dos 3 testes de contrato passam). A coleta completa — e a prova de 0 tentativa direta pelo contador do front durante o sync — **não fecha neste host**: o harness cifra a credencial em Fernet legado e o produto só aceita `infisical:v` (`CredentialEncryptionError`), causa das 60 falhas pré-existentes. Execução na vps-02: `NAO EXECUTADO` (autorização do dono) | — | — |
 
 ## Achados A13 (CloudPilot, só registrados)
 
