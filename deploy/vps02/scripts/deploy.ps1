@@ -289,7 +289,7 @@ function Get-EksClusterName {
     if (-not $match) { throw "the EKS cluster name is not declared in $unit" }
     $match.Matches[0].Groups[1].Value
 }
-function Get-K8sPrivateEnvFile { "$($script:RemoteBase)/sim-aws-private.env" }
+function Get-K8sPrivateEnvFile { "$($script:RemoteBase)/sim-aws-private-env" }
 function Set-K8sPrivateState {
     # The environment of sim-aws: the list of the clusters published with a PRIVATE endpoint.
     # The unit reads an OPTIONAL file (EnvironmentFile=-...), so the toggle never rewrites the
@@ -304,7 +304,7 @@ function Set-K8sPrivateState {
         Invoke-Vps02 "grep -q '^EnvironmentFile=' $unitPath || sed -i '/^\[Container\]/a EnvironmentFile=-$envFile' $unitPath"
     } else {
         Invoke-Vps02 "rm -f $envFile"
-        Invoke-Vps02 "sed -i '/sim-aws-private\.env/d' $unitPath"
+        Invoke-Vps02 "sed -i '/sim-aws-private-env/d' $unitPath"
     }
 }
 function Send-K8sFrontConf {

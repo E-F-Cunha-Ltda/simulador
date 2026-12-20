@@ -230,7 +230,7 @@ instead of dialling the endpoint.
 |---|---|
 | `AWS_SIM_EKS_PRIVATE_CLUSTERS` | the list of cluster names the `aws-sim` publishes with a private endpoint (comma separated). **Empty = the public scenario**: the published document is byte for byte the one before the flag existed (frozen by `emulators/aws-sim/aws_sim/tests/test_eks_private_cluster.py`) |
 | `gen-k8s-units.ps1 -EksPrivate` | the private variant of `nginx/k8s-front.conf`: the EKS server block refuses the connection with **444** instead of proxying it to the kwok apiserver, and logs every attempt (`access_log /dev/stdout eks_host`) |
-| `deploy.ps1 -Action K8sPrivate -Mode On\|Off` | the switch: it writes (or removes) the optional environment file `~/.config/cloudpilot-hml/sim-aws-private.env`, uploads the matching front conf and restarts **`sim-aws` and `sim-k8s-front` only** |
+| `deploy.ps1 -Action K8sPrivate -Mode On\|Off` | the switch: it writes (or removes) the optional environment file `~/.config/cloudpilot-hml/sim-aws-private-env`, uploads the matching front conf and restarts **`sim-aws` and `sim-k8s-front` only** |
 
 The counter of the front's access log is the proof that nobody dialled the endpoint directly: in the private scenario it stays
 at zero. `-Mode Off` is the rollback. The action is idempotent and prints the state (the environment variable, the block that
