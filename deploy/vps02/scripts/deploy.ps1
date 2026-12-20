@@ -80,7 +80,14 @@ param(
     [string]$K8sDir = (Join-Path $env:LOCALAPPDATA 'simulador-vps02\k8s'),
     # The image of the outbound agent of the AG-2, BY DIGEST (sha256:<64 hex>): the release publishes it and
     # the orchestrator hands it over. A tag is refused: a tag can be moved, a digest cannot.
-    [string]$AgentImage = ''
+    [string]$AgentImage = '',
+    # AgentCreds only: revoke an active credential of the agent whose secret is not on the host (the secret
+    # is shown once, so such a credential is unusable) and create a new one.
+    [switch]$RevokeStale,
+    # AgentUnits only: the python that renders the RBAC of the agent (the render needs helm, not the
+    # packages of the generator) and the chart of the agent, whose ClusterRole is rendered (read-only).
+    [string]$PythonExe = 'python',
+    [string]$AgentChart = 'D:\Projetos\cloudpilot-cluster-agent\charts\cloudpilot-cluster-agent'
 )
 . "$PSScriptRoot\_common.ps1"
 # Get-SimTag lives in _common.ps1, which is not loaded yet when the param defaults are evaluated.
@@ -452,12 +459,47 @@ cluster (system:masters, inside the HML only). The objects are the ClusterRole r
 chart of the agent and the binding of the group cloudpilot-agent: the agent READS the cluster and
 never writes in it.
 """
+import os
+import secrets
 import ssl
 import urllib.error
 import urllib.request
 
 CLUSTERS = ("eks", "aks", "gke")
 PATHS = {"ClusterRole": "clusterroles", "ClusterRoleBinding": "clusterrolebindings"}
+AGENT_USER = "cloudpilot-agent"
+AGENT_GROUP = "cloudpilot-agent"
+AGENT_DIR = "/k8s/agent"
+
+
+def ensure_identity(cloud):
+    """The static user of the agent: a token of its own, added once to the token file of the apiserver.
+
+    The token is written once (0600) and never rotated: the agent would lose the access in the middle
+    of a cycle. The apiserver reads the token file when it starts, so the deploy restarts it after this.
+    The token itself is NEVER printed.
+    """
+    os.makedirs(AGENT_DIR, exist_ok=True)
+    os.chmod(AGENT_DIR, 0o700)
+    path = os.path.join(AGENT_DIR, cloud + ".token")
+    if os.path.exists(path):
+        token = open(path, encoding="utf-8").read().strip()
+        state = "kept"
+    else:
+        token = secrets.token_hex(32)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(token)
+        os.chmod(path, 0o600)
+        state = "created"
+    csv_path = "/k8s/%s/tokens.csv" % cloud
+    text = open(csv_path, encoding="utf-8").read() if os.path.exists(csv_path) else ""
+    if ",%s," % AGENT_USER not in text:
+        line = '%s,%s,%s,"%s"' % (token, AGENT_USER, AGENT_USER, AGENT_GROUP)
+        with open(csv_path, "w", encoding="utf-8") as handle:
+            handle.write(text.rstrip(chr(10)) + chr(10) + line + chr(10))
+        os.chmod(csv_path, 0o600)
+        state += "+line"
+    return state
 
 
 def meta_name(text: str) -> str:
@@ -476,6 +518,7 @@ def meta_name(text: str) -> str:
 
 
 for cloud in CLUSTERS:
+    print(cloud, "identity", ensure_identity(cloud))
     token = open(f"/k8s/{cloud}/token", encoding="utf-8").read().strip()
     context = ssl.create_default_context(cafile=f"/k8s/{cloud}/pki/ca.crt")
     base = f"https://k8s-{cloud}:6443/apis/rbac.authorization.k8s.io/v1"
@@ -502,7 +545,11 @@ for cloud in CLUSTERS:
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-rbac-" + [guid]::NewGuid().ToString('N') + '.py')
     [IO.File]::WriteAllText($tmp, $code.Replace([string][char]13 + [string][char]10, [string][char]10))
     try {
-        Invoke-Vps02 "podman run --rm -i --network cloudpilot-hml -v $($script:RemoteBase)/k8s:/k8s:ro $($script:Registry)/simulador-generator:$SimTag python -" -StdinFile $tmp
+        # The image is the one the HML RUNS (the backend): the script is stdlib python and the image of
+        # the generator would have to be pushed for every commit of the repository.
+        $backendImage = ((Invoke-Vps02Capture "podman ps --filter name=hml-backend --format '{{.Image}}' | head -1") -join '').Trim()
+        if (-not $backendImage) { throw 'the hml-backend container is not running: the RBAC of the agent cannot be applied' }
+        Invoke-Vps02 "podman run --rm -i --user 0 --network cloudpilot-hml --entrypoint /app/.venv/bin/python -v $($script:RemoteBase)/k8s:/k8s $backendImage -" -StdinFile $tmp
     } finally { Remove-Item $tmp -Force }
 }
 
@@ -522,12 +569,35 @@ function Invoke-AgentUnits {
             $id = ((Invoke-Vps02Capture "cat $($script:RemoteBase)/agent/$c.cluster-id 2>/dev/null || true") -join '').Trim()
             if (-not $id) { throw "the registered cluster id of `$c is not on the host (run -Action AgentCreds)" }
             $unit = Join-Path $agentStage "quadlet\sim-agent-$c.container"
-            $text = [IO.File]::ReadAllText($unit).Replace('__AGENT_CLUSTER_ID__', $id)
+            # The id of the unit is the one the product registered: the committed unit carries it and the
+            # placeholder is replaced too (the unit is rendered with the digest of the release).
+            $text = [regex]::Replace([IO.File]::ReadAllText($unit), '--cluster-id\s+\S+', "--cluster-id $id")
+            $text = $text.Replace('__AGENT_CLUSTER_ID__', $id)
             [IO.File]::WriteAllText($unit, $text.Replace([string][char]13 + [string][char]10, [string][char]10))
         }
         Send-Tree "$agentStage\quadlet" $script:QuadletDir
+        # The conf of the front of the ingest (the only route of the vhost of the agent).
+        # The conf of the front of the ingest (the only route of the vhost of the agent).
+        $nginxStage = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-nginx-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force $nginxStage | Out-Null
+        try {
+            Copy-Item "$agentStage\nginx\agent-ingest.conf" $nginxStage
+            Send-Tree $nginxStage "$($script:RemoteBase)/nginx"
+        } finally { Remove-Item $nginxStage -Recurse -Force }
     } finally { Remove-Item $agentStage -Recurse -Force }
+    # The RBAC of the agent: the ClusterRole RENDERED from the chart of the agent and the binding of its
+    # group. The chart is a repository of the agent (read-only here): the render is local and the YAML is
+    # uploaded, because the object is applied from inside the network of the HML.
+    $rbacStage = Join-Path ([IO.Path]::GetTempPath()) ('hml-agent-rbac-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $rbacStage | Out-Null
+    try {
+        & $PythonExe (Join-Path $script:Vps02Dir 'scripts\gen_k8s_pki.py') $rbacStage --agent-rbac-only --agent-chart $AgentChart
+        if ($LASTEXITCODE -ne 0) { throw 'the render of the RBAC of the agent failed' }
+        Send-Tree (Join-Path $rbacStage 'agent') "$($script:RemoteBase)/k8s/agent"
+    } finally { Remove-Item $rbacStage -Recurse -Force }
     Invoke-AgentRbac
+    # The apiserver reads the token file when it starts: the static user of the agent needs that restart.
+    Invoke-Vps02 'systemctl --user restart k8s-eks-apiserver.service k8s-aks-apiserver.service k8s-gke-apiserver.service'
     Invoke-Vps02 'systemctl --user daemon-reload'
     Start-Step @('sim-agent-ingest', 'sim-agent-eks', 'sim-agent-aks', 'sim-agent-gke')
     Assert-Memory
@@ -614,7 +684,11 @@ switch ($Action) {
     'Backup' { Backup-HmlDatabase }
     'AgentImages' { Invoke-AgentImages -Image $AgentImage }
     'AgentUnits' { Invoke-AgentUnits -Image $AgentImage }
-    'AgentCreds' { & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') }
+    'AgentCreds' {
+        $seedArgs = @{}
+        if ($RevokeStale) { $seedArgs['RevokeStale'] = $true }
+        & (Join-Path $PSScriptRoot 'seed-hml-agent.ps1') @seedArgs
+    }
     'AgentVerify' { & (Join-Path $PSScriptRoot 'verify-agent.ps1') }
     'Status' {
         Invoke-Vps02 "systemctl --user list-units 'hml-*' 'sim-*' --no-legend --no-pager; podman ps --format '{{.Names}} {{.Status}}' | grep -E '^(hml|sim)-' ; free -m; df -h /"

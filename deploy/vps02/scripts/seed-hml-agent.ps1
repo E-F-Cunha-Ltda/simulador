@@ -10,13 +10,20 @@
   written in 0600 and is NEVER printed; the id the CloudPilot REGISTERED is written next to it,
   because the agent never rebuilds the id of its cluster.
 
+  An active credential whose secret is NOT on this host is unusable (the secret is shown only once).
+  With -RevokeStale it is revoked through the API and a new one is created; without it, the script
+  only says which credential is in the way and changes nothing.
+
   The result: ~/.config/cloudpilot-hml/agent/<cloud>.cred and <cloud>.cluster-id (both 0600).
 #>
 [CmdletBinding()]
 param(
     [string]$AdminEmail = '',
     [string]$AdminPassword = '',
-    [int]$ExpiresInDays = 90
+    [int]$ExpiresInDays = 90,
+    # Revoke an active credential whose secret is NOT on this host (the secret is shown only once, so
+    # such a credential is unusable) and create a new one. Without this switch the script only says so.
+    [switch]$RevokeStale
 )
 . "$PSScriptRoot\_common.ps1"
 Assert-HostKey
@@ -42,6 +49,7 @@ import urllib.request
 API = os.environ.get("HML_API", "http://127.0.0.1:8020/api/v1").rstrip("/")
 AGENT_DIR = "/home/deploy/.config/cloudpilot-hml/agent"
 EXPIRES_IN_DAYS = int(os.environ.get("HML_AGENT_EXPIRES_DAYS", "90"))
+REVOKE_STALE = os.environ.get("HML_AGENT_REVOKE_STALE") == "1"
 
 
 def call(method, path, body=None, token=None):
@@ -133,10 +141,22 @@ def main():
                       % (cloud, active[0].get("prefix")))
                 write_secret(id_path, cluster_id)
                 continue
-            print("%s: an active credential exists (prefix %s) but its secret is NOT on the host: revoke it"
+            if not REVOKE_STALE:
+                print("%s: an active credential exists (prefix %s) but its secret is NOT on the host: revoke it"
+                      % (cloud, active[0].get("prefix")))
+                failures += 1
+                continue
+            # A credential of a phase that did not leave its secret on this host cannot be used: the secret
+            # is shown only once. It is revoked through the API (the same revocation the criterion #3 of
+            # the M7 measures) and a new one is created below.
+            status, revoked = call("POST", "/k8s/clusters/%s/agent/credentials/%s/revoke" % (quoted, active[0].get("id")), {}, token=token)
+            if status not in (200, 201, 204):
+                print("%s: the stale credential (prefix %s) was not revoked (HTTP %s)"
+                      % (cloud, active[0].get("prefix"), status))
+                failures += 1
+                continue
+            print("%s: the stale credential (prefix %s) was revoked: its secret is not on this host"
                   % (cloud, active[0].get("prefix")))
-            failures += 1
-            continue
         status, created = call("POST", "/k8s/clusters/%s/agent/credentials" % quoted,
                                 {"expires_in_days": EXPIRES_IN_DAYS}, token=token)
         row = data(created)
@@ -172,5 +192,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-seed-" + [guid]::NewGuid
 [IO.File]::WriteAllText($tmp, $code.Replace([string][char]13 + [string][char]10, [string][char]10))
 try {
     # HML_AGENT_EXPIRES_DAYS travels in the environment of the remote command, never in the argv of the script.
-    Invoke-Vps02 "HML_AGENT_EXPIRES_DAYS=$ExpiresInDays python3 -" -StdinFile $tmp
+    $envPrefix = "HML_AGENT_EXPIRES_DAYS=$ExpiresInDays"
+    if ($RevokeStale) { $envPrefix += ' HML_AGENT_REVOKE_STALE=1' }
+    Invoke-Vps02 "$envPrefix python3 -" -StdinFile $tmp
 } finally { Remove-Item $tmp -Force }

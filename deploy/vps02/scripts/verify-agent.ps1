@@ -329,5 +329,5 @@ raise SystemExit(main())
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("hml-agent-verify-" + [guid]::NewGuid().ToString('N') + '.py')
 [IO.File]::WriteAllText($tmp, $code.Replace([string][char]13 + [string][char]10, [string][char]10))
 try {
-    Invoke-Vps02 "VERIFY_FRESH_SECONDS=$FreshSeconds VERIFY_REVOCATION_SECONDS=$RevocationSeconds VERIFY_STALE_SECONDS=$StaleSeconds VERIFY_EXPECTED_COST=$ExpectedCost VERIFY_SKIP_MUTATING=$([int]$SkipMutating) python3 -" -StdinFile $tmp
+    Invoke-Vps02 "VERIFY_FRESH_SECONDS=$FreshSeconds VERIFY_REVOCATION_SECONDS=$RevocationSeconds VERIFY_STALE_SECONDS=$StaleSeconds VERIFY_EXPECTED_COST=$ExpectedCost VERIFY_SKIP_MUTATING=$(if ($SkipMutating) { 1 } else { 0 }) python3 -" -StdinFile $tmp
 } finally { Remove-Item $tmp -Force }
