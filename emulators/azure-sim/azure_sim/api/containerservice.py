@@ -3,14 +3,12 @@
 The read ``service_discovery.py (modulo do consumidor):393`` makes through
 ``ContainerServiceClient.managed_clusters.list()``.
 
-**The api-version strings below could NOT be verified in this environment**: that package
-is not installed here (``azure-mgmt-containerservice`` is imported lazily inside the
-discovery function's ``try`` and is not a declared dependency of the backend), so unlike
-the Compute/Network/SQL/Storage gates in this package they are not read off a client. They
-are emitted as a small tolerance set of the stable versions the service has shipped, which
-is what the ``TODO-verificar`` flag records; the catalogue row this belongs to is
-``docs/synthetic-clouds/UNVERIFIED.md`` (Phase 6 — Azure resource plane), which lives
-outside the package this change was scoped to. A wrong string here is not silent: the gate
+**The api-version strings are read off the installed client, not guessed**: the backend
+declares ``azure-mgmt-containerservice`` as a runtime dependency, and the client it
+installs sends ``api-version=2026-09-01`` (measured on the product's own runtime image,
+on the request the SDK builds). The stable versions the service shipped before stay in the
+gate as tolerance, so an older client is not answered with a 400 that reads as "this
+simulator does not serve the managed clusters". A wrong string here is not silent: the gate
 answers the Azure 400 envelope and the caller's own per-provider ``except`` logs the
 failure, so the tolerance set exists precisely so that an unverified guess cannot disable
 AKS discovery on its own.
@@ -69,9 +67,20 @@ from azure_sim.projections.scope import resources as scope_resources
 
 router = APIRouter()
 
-# TODO-verificar: NOT read off an installed client (azure-mgmt-containerservice is absent);
-# stable versions of the managedClusters list, pending confirmation.
-_MANAGED_CLUSTER_VERSIONS: frozenset[str] = frozenset({"2024-09-01", "2025-01-01"})
+#: The api-version the installed client sends: ``azure-mgmt-containerservice`` 41.9.0's
+#: ``_configuration.py:51`` (``api_version: str = kwargs.pop("api_version", "2026-09-01")``).
+#: Measured on the product's own runtime image: the request the SDK builds carries
+#: ``api-version=2026-09-01``. A gate that refuses it answers the Azure 400 envelope and
+#: the product logs ``azure_aks_discovery_failed`` -- the AKS clusters of the account are
+#: never discovered.
+_CLIENT_API_VERSIONS: frozenset[str] = frozenset({"2026-09-01"})
+
+#: The stable versions of the managedClusters list the service shipped before, kept as
+#: tolerance so an older client is not answered with a 400 that reads as "this simulator
+#: does not serve the managed clusters".
+_MANAGED_CLUSTER_VERSIONS: frozenset[str] = (
+    frozenset({"2024-09-01", "2025-01-01"}) | _CLIENT_API_VERSIONS
+)
 
 #: The api-version CloudPilot pins for the managed cluster read through ``resources.get_by_id``
 #: (``k8s_finops/providers/azure.py:76``); the provider api-version of the resource type.

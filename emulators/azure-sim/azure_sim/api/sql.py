@@ -12,12 +12,13 @@ the resource-group-scoped call the SDK builds and a subscription-scoped one. The
 is read out of the path and the subscription out of the scope, because a server name is not
 unique across the estate's subscriptions.
 
-**The api-version strings are read off the installed client, not guessed**: they are the
-defaults of ``azure-mgmt-sql`` 4.0.0b24's ``build_servers_list_request``
-(``2024-11-01-preview``) and ``build_databases_list_by_server_request``
-(``2023-02-01-preview``) — different per operation, so each endpoint carries its own gate.
-(Those two builders live in that wheel's ``operations/_servers_operations.py`` and
-``operations/_databases_operations.py``.)
+**The api-version strings are read off the installed client, not guessed**: the backend
+declares ``azure-mgmt-sql`` as a runtime dependency, and the client it installs
+(``azure-mgmt-sql`` 5.0.0b2) sends ``api-version=2026-08-01-preview`` on BOTH operations
+this router serves — the servers list and the databases list by server (measured on the
+product's own runtime image, on the request the SDK builds). The versions of the previous
+client (``4.0.0b24``) stay in the gate as tolerance, so an older client is not answered
+with a 400 that reads as "this simulator does not serve the SQL servers".
 """
 
 from __future__ import annotations
@@ -32,9 +33,21 @@ from azure_sim.projections.sql import project_databases, project_servers
 
 router = APIRouter()
 
-#: Read off the installed ``azure-mgmt-sql`` 4.0.0b24 operation builders.
-_SERVER_VERSIONS: frozenset[str] = frozenset({"2024-11-01-preview"})
-_DATABASE_VERSIONS: frozenset[str] = frozenset({"2023-02-01-preview"})
+#: The api-version the installed client sends: ``azure-mgmt-sql`` 5.0.0b2's
+#: ``_configuration.py:52`` (``api_version: str = kwargs.pop("api_version", "2026-08-01-preview")``).
+#: Measured on the product's own runtime image: BOTH operations the discovery makes (the
+#: servers list and the databases list by server) carry ``api-version=2026-08-01-preview``.
+_CLIENT_API_VERSIONS: frozenset[str] = frozenset({"2026-08-01-preview"})
+
+#: The api-versions read off the installed ``azure-mgmt-sql`` 4.0.0b24 operation builders,
+#: kept as tolerance so an older client is not answered with a 400 that reads as "this
+#: simulator does not serve the SQL servers".
+_SERVER_VERSIONS: frozenset[str] = (
+    frozenset({"2024-11-01-preview"}) | _CLIENT_API_VERSIONS
+)
+_DATABASE_VERSIONS: frozenset[str] = (
+    frozenset({"2023-02-01-preview"}) | _CLIENT_API_VERSIONS
+)
 
 
 @router.get("/{scope:path}/providers/Microsoft.Sql/servers")
