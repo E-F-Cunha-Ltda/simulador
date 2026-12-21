@@ -272,6 +272,6 @@ Números **medidos em 2026-12-03**, na revisão `3b9460d7` (branch `feat/simulad
 | Chave de host | `SHA256:fudm3517dGgCIbEtXWJakNcz1Cdxn9uqcW8bhyKhfHk` (ED25519) — conferir no console da Contabo antes de confiar |
 | Runbook | [`deploy/vps02/README.md`](../deploy/vps02/README.md) |
 
-> **Estado da implantação:** a implementação está **no repositório** (`deploy/vps02/`, fase B, 2026-12-03) e **nada foi escrito nas VPS ainda**. Os passos que escrevem são a fase C, e cada um deles está descrito no runbook — inclusive a ordem, o backup do banco antes da migração e o motivo de o timer continuar desligado até a primeira medição.
+> **Estado da implantação:** a implementação está **no repositório** (`deploy/vps02/`, fase B, 2026-12-03) e a **fase C foi executada**: a HML da vps-02 está de pé desde 2026-12-04 (com o simulador, os três clusters KWOK e o backend do CloudPilot). O estado medido e o runbook estão em [`deploy/vps02/README.md`](../deploy/vps02/README.md) — inclusive a ordem das acções, o backup do banco antes da migração e o rollback.
 
 > **Histórico:** a pilha local é `docker compose` (os `scripts/synthetic-clouds/*.ps1`); na VPS o caminho é Quadlet. Os dois mécanismos não são intercambiáveis, e confundir um com o outro é o erro mais comum de quem chega agora.

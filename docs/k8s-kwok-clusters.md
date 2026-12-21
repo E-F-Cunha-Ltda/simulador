@@ -248,7 +248,7 @@ kcm 35,8, scheduler 34,4, KWOK 36,6, metrics-server 27,5 MiB. Semeadura dos trê
 169–187 ms. Limites das units (pico + 30 %): 2549 MiB no total (EKS 895, AKS 759, GKE 895). Nada disso foi medido
 sob podman rootless na vps-02.
 
-## 8. Deploy na vps-02 (pronto, **não executado**, aguarda autorização)
+## 8. Deploy na vps-02 (executado e medido desde 2026-12-04)
 
 Pré-condições: a vps-02 tem ≈13–14 GiB de `MemAvailable` (o deploy aborta abaixo de 6 GiB); o deploy de HML do simulador de 2026-12-03 está de pé;
 a vps-01 (produção) **não** é tocada e nenhum alias de hostname real entra nela (exceção: STS/EKS só no `sim-front` da rede `cloudpilot-hml`).
@@ -360,10 +360,11 @@ credencial da conta no formato Fernet legado, e o produto (INFISICAL-F5, `a65579
 front) e o 3º — a coleta completa, que precisa do cliente AWS da conta — cai nessa causa ambiental. O harness não é da
 allowlist da fase: corrigi-lo é tarefa do repositório, não deste cenário.
 
-**Estado:** o desenho e o teste local estão medidos (unit do `aws-sim` + contrato contra o código real do CloudPilot); a
-**execução na vps-02 é `NAO EXECUTADO`** — a HML pode estar em uso e a ação exige autorização do dono. O que a HML ganha
-com o cenário ligado: a descoberta do EKS cai em `private_no_route`, e a leitura direta e as escritas governadas do EKS
-ficam fora até o `-Mode Off`.
+**Estado (medido na vps-02, 2026-12-21):** o cenário privado do EKS está **ligado** na HML, com a decisão autorizada
+do dono: a unit `sim-aws` carrega o ficheiro de ambiente `sim-aws-private-env` (`AWS_SIM_EKS_PRIVATE_CLUSTERS=
+eks-cluster-0171`) e o front `sim-k8s-front` recusa o hostname do apiserver do EKS com **444**. A descoberta do EKS cai
+em `private_no_route`, e a leitura direta e as escritas governadas do EKS ficam fora enquanto o cenário estiver ligado.
+O rollback é `-Action K8sPrivate -Mode Off`.
 
 
 ## 10. Cenário de AKS e GKE privados (SIM-AG-1b)
@@ -511,7 +512,9 @@ agente nunca o reconstrói.
   e o teste passa a medir o uso dos pods (38 passed). O marcador revelou um defeito do próprio teste — a soma
   esperada incluía os pods de add-on que o harness deixa no cluster e o filtro somava só os pods do bundle — e a
   comparação passou a ser feita sobre o mesmo conjunto dos dois lados.
-* **Não executado:** o ingest do agente na HML — o backend da HML roda o contrato **v1** (o v2 está no PR #613 do
-  CloudPilot, mergeado pelo dono depois desta medição): o produto recusa o payload v2 com **HTTP 422
-  `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É dependência da AG-1b, não
-  defeito do agente. Ver o HANDOFF da SIM-AG-2.
+* **Medido na HML (2026-12-21):** o ingest do agente funciona com o **contrato v2** — o backend da HML corre
+  `ghcr.io/efcunha/cloudpilot-backend:c7998587-hml` (com o PR #613 do CloudPilot mergeado), e o payload v2 do agente
+  é ingerido pelo produto (sem `422 agent_schema_invalid`). A corrida final do marco M7 passou com `FAILURES: 0` e o
+  item `0 environment` PASS (o fingerprint do runtime — contentor, imagem, `StartedAt` e revisão do Alembic — é igual
+  antes e depois), o que prova que a medição não misturou dois ambientes. A tabela final está no README de
+  `deploy/vps02` e no relatório AFFiNE do SIM-AG-2F.
