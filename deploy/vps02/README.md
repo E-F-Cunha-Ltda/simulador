@@ -250,9 +250,11 @@ sim-aws.service sim-k8s-front.service`, because `sim-front.service` has `Require
 would restart `sim-front` too. `-Action Env` and `-Action Units` re-upload the committed conf and unit, so they restore
 the scenario at the end.
 
-**Not executed on vps-02**: the HML may be in use and the action needs the owner's authorization (`NAO EXECUTADO`). What the
-scenario changes on the HML: the EKS discovery falls into `private_no_route`, and the direct read and the governed EKS
-writes stay out until `-Mode Off`.
+**Executed on vps-02 (measured 2026-12-21)**: the scenario is **on**, with the owner's authorization. The three units
+carry the environment file (`sim-aws-private-env`, `sim-azure-private-env`, `sim-gcp-private-env`) and the front
+`sim-k8s-front` refuses the apiserver hostname of each cloud with **444**. What the scenario changes on the HML: the
+discovery of the three clouds falls into `private_no_route`, and the direct read and the governed writes stay out
+until `-Mode Off`.
 
 ### Memory sizing (measured 2026-12-04, local Docker harness; limit = peak + 30 %, rounded up)
 
@@ -484,28 +486,50 @@ leaf: `front_leaf.py` derivava a lista de nomes das linhas `NetworkAlias=` de `s
 (`Hostname mismatch, certificate is not valid for 'agent-ingest.synthetic-clouds.test'`). Com a unit nova na
 lista, o leaf é reemitido pelo mesmo CA e o front do ingest é reiniciado para o ler.
 
-**A verificação do M7 (leitura, `-SkipMutating`, 2026-12-20):**
+**A verificação do M7 (corrida final, mutante, 2026-12-21):**
 
 | Item | Nuvem | Veredito | Valor medido |
 |---|---|---|---|
-| 1 online | eks/aks/gke | FAIL (dependência) | `state=never` — o produto recusa o payload v2 |
-| 1 access_mode=agent | eks/aks/gke | FAIL (dependência) | `access_mode=direct` (eks) |
+| 0 environment | hml | PASS | o runtime não mudou (contentor, imagem, `started_at`, revisão) |
+| 1 online | eks/aks/gke | PASS | `state=online` (kinds=9; oldest=15s/108s/118s, limite 300s) |
+| 1 access_mode=agent | eks/aks/gke | PASS | `access_mode=agent reachability=private_no_route` |
 | 2 zero inbound (porta) | eks/aks/gke | PASS | `published=none` |
 | 2 zero inbound (tentativas) | hml | PASS | `0` tentativas diretas contadas pelo front |
-| 3 revogação | eks | NAO EXECUTADO | o teste muda a HML (revoga a credencial) |
-| 4 isolamento | eks | FAIL (dependência) | `422 agent_schema_invalid` (a credencial é recusada pelo schema antes do cluster) |
-| 5 stale | gke | NAO EXECUTADO | o teste para uma unit |
-| 6 private reachability | eks/aks/gke | FAIL | `reachability=public` — o cenário privado da HML está desligado |
-| 6b precedência | eks/aks/gke | FAIL (dependência) | o caminho direto escreveu 2 linhas depois do contato do agente |
-| 7 billing intacto | hml | PASS | `total_cost_usd=None` (sem valor esperado) |
-| 8 memória | hml | PASS | `MemAvailable=28845 MiB` |
+| 3 revogação | eks | PASS | `state=revoked in <60s` (o revoke do prefixo `cpat_StV` respondeu HTTP 200) |
+| 4 isolamento | eks | PASS | `403 agent_cluster_mismatch` (a credencial do EKS com o cluster id do AKS) |
+| 5 stale | gke | PASS | `state=stale after 300s without the agent` (unit=failed, container=none, interval=120) e `state=online after the restart` |
+| 6 private reachability | eks/aks/gke | PASS | `reachability=private_no_route` |
+| 6b precedência | eks/aks/gke | PASS | `0` linhas escritas pelo caminho direto depois do contato do agente |
+| 7 billing intacto | hml | PASS | `total_cost=318.8419` (antes do check: `318.8419`) |
+| 8 memória | hml | PASS | `MemAvailable=25232 MiB` |
 
-O `grep -c` do front devolvia 1 quando não contava nada, e a leitura tratava a **ausência** de tentativas
-como falha da medição; o item 2 agora é lido com `|| true`.
+`FAILURES: 0`. O item **`0 environment`** é novo (SIM-AG-2F, PR #40): o verificador mede o fingerprint do runtime
+(contentor, imagem, `StartedAt` e revisão do Alembic de `hml-backend`, `hml-worker` e `hml-beat`) **antes** dos items e
+**depois** de restaurar o estado, e a corrida não é evidência se o runtime mudou a meio. Sem ele, uma medição podia
+misturar dois ambientes — o que aconteceu antes com outra sessão a recriar o backend.
 
-**O que não foi executado (2026-12-20).** O backend da HML roda o contrato **v1** (o v2 está no PR #613 do
-CloudPilot, mergeado pelo dono depois desta medição): a ingestão do payload v2 do agente é recusada pelo
-produto — **HTTP 422 `agent_schema_invalid`**, medido com um ciclo real do agente contra as três nuvens. É
-dependência da AG-1b, **não defeito do agente**. Com o contrato v1 o critério online e os que dependem dele
-(stale, revogação, precedência) ainda não são medíveis. O cenário privado da HML também está desligado
-(`reachability=public` no EKS): é uma operação da HML, fora desta fase.
+**O que a corrida final fechou.**
+
+* **O backend da HML corre o contrato v2**: `ghcr.io/efcunha/cloudpilot-backend:c7998587-hml` (PR #613 do CloudPilot,
+  mergeado). O payload v2 do agente é ingerido pelo produto — sem `422 agent_schema_invalid` — e o item 1 mede
+  `state=online` nas três nuvens.
+* **O cenário privado está ligado** nas três nuvens, com a decisão autorizada do dono
+  (`deploy.ps1 -Action K8sPrivate -Mode On -Cloud all`, reversível com `-Mode Off`): os três ficheiros
+  `*-private-env` estão no host e o front `sim-k8s-front` recusa os três hostnames com **444**. O item 6 mede
+  `private_no_route` nas três.
+* **A regra de pinagem por digest está fechada** (`364f499c`, mergeado em `4f19bbb1`): em `test_vps02_units.py` as
+  imagens que o deploy constrói exigem `:__SIM_TAG__` e as que só consome exigem `@sha256:`. As três units
+  `sim-agent-*` passam com o digest `sha256:286532cf...dbd526`.
+* **A descoberta de serviço do Azure não emite mais avisos.** O backend traz `azure-mgmt-web` 11.1.0 e
+  `azure-mgmt-containerservice` 41.9.0, e os gates de api-version do `azure-sim` (PR #41, imagem
+  `ghcr.io/efcunha/simulador-azure-sim:52adbc7b`) aceitam a versão que esses clientes enviam: `2026-08-01` para os
+  sites, `2026-09-01` para os clusters e `2026-08-01-preview` para o SQL. Medido dentro do container: **59 serviços
+  descobertos** (8 `azure_aks`, 24 `azure_app_service`, 27 `azure_sql_database`) e **0** avisos
+  `azure_*_discovery_failed` no log.
+
+**O valor de referência do billing mudou por um facto externo, e a medição não o maquia.** O item 7 compara o custo
+lido **dentro** da corrida: `318.8419` antes e `318.8419` depois — inalterado. O valor não é a referência `316.7180`
+da corrida de 2026-12-20 22:51 UTC porque, **depois** dessa corrida, a ingestão do dia **2026-12-20** entrou na base:
+**14 linhas** criadas entre `2026-12-21 02:00:28` e `02:00:33` UTC, somando **2.1239 USD**
+(`collection_method=cur_last_known_allocation`, 13 linhas) mais uma linha `cur_unattributed` a `0.0000` — e
+`318.8419 − 316.7180 = 2.1239`: a diferença é exactamente a ingestão do dia, nada mais.
