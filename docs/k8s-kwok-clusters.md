@@ -512,9 +512,19 @@ agente nunca o reconstrói.
   e o teste passa a medir o uso dos pods (38 passed). O marcador revelou um defeito do próprio teste — a soma
   esperada incluía os pods de add-on que o harness deixa no cluster e o filtro somava só os pods do bundle — e a
   comparação passou a ser feita sobre o mesmo conjunto dos dois lados.
-* **Medido na HML (2026-12-21):** o ingest do agente funciona com o **contrato v2** — o backend da HML corre
+* **Medido na HML (2026-12-21, SIM-AG-2F):** o ingest do agente funciona com o **contrato v2** — o backend da HML corria
   `ghcr.io/efcunha/cloudpilot-backend:c7998587-hml` (com o PR #613 do CloudPilot mergeado), e o payload v2 do agente
   é ingerido pelo produto (sem `422 agent_schema_invalid`). A corrida final do marco M7 passou com `FAILURES: 0` e o
   item `0 environment` PASS (o fingerprint do runtime — contentor, imagem, `StartedAt` e revisão do Alembic — é igual
   antes e depois), o que prova que a medição não misturou dois ambientes. A tabela final está no README de
-  `deploy/vps02` e no relatório AFFiNE do SIM-AG-2F.
+  `deploy/vps02` e no relatório AFFiNE do SIM-AG-2F. **A imagem em uso foi actualizada pela SIM-AG-2G — ver o addendum no fim.**
+
+## Addendum SIM-AG-2G (2026-12-21) — imagem canónica
+
+* **A HML corre a release `8e129a1b-hml`:** depois do merge do PR #632, o backend foi construído pelo
+  `backend/Dockerfile` com `APP_COMMIT=8e129a1b` (label `org.opencontainers.image.revision=8e129a1b`, id
+  `00b38ead5551…`) e o frontend pelo `build-frontend-hml.ps1` com `-CpTag 8e129a1b` (`8e129a1b-hml`, id
+  `8db41f60ded7…`). Os pins do `main` (PR #635) e as sete units vivas coincidem:
+  `HML_ARTEX_ALIGNMENT: PASS (9 units, pins=main/manifest, healths=200)`. A corrida M7 mutante repetida nessa
+  imagem deu `FAILURES: 0` (`0 environment` PASS, billing `318.8419` antes = depois, `MemAvailable=26110 MiB`).
+  Os detalhes de proveniência estão no addendum do README de `deploy/vps02`.
