@@ -5,6 +5,84 @@ superfície em `specs/<provedor>/*.schema.json` declara colunas que precisam exi
 **oficial** do provedor, com URL e data. Nada é preenchido por analogia, por plausibilidade ou por
 exemplo inventado — o que a fonte não publica fica em `unverified`, **fora** do artefato.
 
+## Sessões paralelas
+
+Estas regras valem para toda sessão que trabalhe neste repositório, inclusive as que só
+editam documentação, e prevalecem sobre rotinas antigas deste arquivo. A branch principal é
+`main` (`origin/HEAD -> origin/main`).
+
+1. **ISOLAMENTO.** Cada sessão usa o seu próprio `git worktree` e a sua própria branch
+   `sessao/<tarefa>`. Nunca duas sessões no mesmo diretório. O checkout principal
+   (`D:\Projetos\Simulador`) fica reservado para integração e deploy da `main`; a sessão não
+   edita nem commita ali. Exemplo, a partir do checkout principal:
+   `git worktree add .worktrees/<tarefa> -b sessao/<tarefa> origin/main`.
+   Em worktree novo, `.venv` é ignorado pelo git e não é copiado: aponte-o para o `.venv` do
+   checkout principal (junção/symlink) para conseguir rodar build e testes.
+
+2. **INÍCIO.** Antes de editar, rode `git fetch --prune origin`, parta da branch principal
+   atualizada (`origin/main`) e verifique `git worktree list` e as branches `sessao/*`
+   (locais e remotas) para saber o que as outras sessões estão alterando. Não edite, faça
+   checkout, rebase ou limpeza no worktree nem na branch de outra sessão; se houver
+   sobreposição, avise o usuário antes de continuar.
+
+3. **COMMITS.** Pequenos, apenas dos arquivos da própria tarefa. Faça `git add` explícito
+   dos caminhos da tarefa; não inclua mudanças nem arquivos de outra sessão, logs, caches
+   ou segredos. Não faça commit no worktree principal nem diretamente na `main`.
+
+4. **PROIBIDO.** `git reset --hard`; `git push --force` na branch principal (e
+   `--force-with-lease`/qualquer reescrita dela); `git checkout`, `git restore`, `git stash`
+   ou `git clean` sobre alterações que a sessão não fez; e reescrever um arquivo inteiro
+   sem antes reler a versão atual. Em conflito, preserve as duas intenções; se houver
+   dúvida, pergunte ao usuário.
+
+### Deploy: só pelo `publicar.ps1`
+
+**A única forma de fazer deploy é:**
+
+```powershell
+pwsh -File deploy\vps02\scripts\publicar.ps1
+```
+
+Ele é o portão obrigatório do deploy do simulador na VPS-02 (HML; a VPS-01 de produção do
+CloudPilot não recebe o simulador). Hoje esse deploy é manual, por scripts PowerShell no
+Windows. O CI (`.github/workflows/sonar-analysis.yml`) só roda a análise SonarQube em
+push/PR para `main`/`master`; não faz build, teste nem deploy. Não há migration neste
+repositório: as migrations são do CloudPilot e, na HML, são aplicadas pelo `hml-migrate`
+(`alembic upgrade head`) dentro do `deploy.ps1 -Action Up`/`SyncProd`, que também toma o
+`pg_dump` antes. O caminho de publicação existente é o `build-push.ps1` (as cinco imagens
+`simulador-*`, tag do commit) seguido das ações `Images`, `Env`, `Units` e `Up` do
+`deploy/vps02/scripts/deploy.ps1`. Essas peças, o `rollback.ps1` e as demais ações de
+manutenção continuam existindo, mas **não podem ser chamadas diretamente para publicar**:
+quem publica é o `publicar.ps1`. `Plan`, `Status`, `K8sStatus`, `Backup` e inspeções
+somente-leitura continuam permitidos diretamente.
+
+O `publicar.ps1` roda do worktree da sessão, com a árvore limpa, e aplica os itens 5 e 6
+nesta ordem: trava; fetch + rebase sobre `origin/main`; em conflito para e manda preservar
+as duas intenções (pergunta ao usuário se houver dúvida); exige a tag `producao` e confere
+com `git merge-base --is-ancestor` que o commit em produção é ancestral do candidato; roda
+o build e a suíte completa (`pytest tools\synthetic_clouds\tests`); integra na `main` com
+push normal (sem force), atualiza o worktree principal por fast-forward e só então publica
+a partir da `main` limpa. Não há deploy com árvore suja nem de outra branch.
+
+**Trava.** É o diretório `<git-common-dir>/deploy-producao.lock`, criado com `mkdir` atômico
+(existe um só para todos os worktrees). Se já existir, pare imediatamente e avise o usuário;
+o script não prossegue. Trava abandonada só pode ser removida com autorização explícita do
+usuário; nunca automaticamente, nunca por outra sessão. O script não tem opção de destravar.
+Só depois dessa autorização a remoção manual é:
+`Remove-Item -LiteralPath (Join-Path (git rev-parse --path-format=absolute --git-common-dir) 'deploy-producao.lock') -Recurse -Force`.
+
+**Tag `producao`.** Registra o último commit efetivamente publicado pelo `publicar.ps1`, no
+`refs/tags` compartilhado pelos worktrees (a tag é local; o script não a empurra ao
+`origin`). Hoje o repositório não tem nenhuma tag; o script falha fechado enquanto
+`producao` não existir. A linha de base inicial (o commit que já está em produção) só pode
+ser estabelecida com autorização do usuário; não invente a tag. O script só move
+`producao` depois de o deploy terminar com sucesso. Se qualquer passo falhar, libera a
+própria trava sem mover a tag. Em caso de dúvida ou de falha depois de o deploy remoto ter
+terminado, não rode outro deploy: avise o usuário e apure.
+
+A trava é liberada pelo próprio script tanto no sucesso quanto na falha; se o processo for
+morto (trava órfã), ela permanece e só sai com autorização do usuário.
+
 ## Documentação, prompts e handoffs vivem no AFFiNE (decidido em 2026-12-03)
 
 **Todo artefato de documentação, prompt e handoff é criado no AFFiNE**
