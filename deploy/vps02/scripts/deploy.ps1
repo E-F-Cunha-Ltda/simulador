@@ -62,6 +62,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Plan', 'Snapshot', 'Images', 'Env', 'Certs', 'Units', 'Backup', 'Up', 'Infisical', 'SyncProd', 'K8s', 'K8sStatus', 'K8sPrivate', 'AgentImages', 'AgentUnits', 'AgentCreds', 'AgentVerify', 'Status')][string]$Action,
+    # Images only: load only the five simulator images; do not require or copy the two CloudPilot images.
+    [switch]$OnlySimulatorImages,
     [string]$SimTag = '',
     [string]$CpTag = 'f8ac5a1c',
     # Tag of cloudpilot-backend when it differs from $CpTag (vps-02 runs f8ac5a1c-costfix-hml next to the frontend f8ac5a1c-hml).
@@ -666,8 +668,10 @@ switch ($Action) {
         foreach ($repo in 'simulador-azure-sim', 'simulador-aws-sim', 'simulador-gcp-sim', 'simulador-k8s-sim', 'simulador-generator') {
             Write-Host "==> load $repo`:$SimTag"; Send-Image "$($script:Registry)/$repo`:$SimTag"
         }
-        foreach ($ref in "cloudpilot-backend:$CpTag", "cloudpilot-frontend:$CpTag-hml") {
-            Write-Host "==> load $ref"; Send-Image "$($script:Registry)/$ref"
+        if (-not $OnlySimulatorImages) {
+            foreach ($ref in "cloudpilot-backend:$CpTag", "cloudpilot-frontend:$CpTag-hml") {
+                Write-Host "==> load $ref"; Send-Image "$($script:Registry)/$ref"
+            }
         }
     }
     'Infisical' {
