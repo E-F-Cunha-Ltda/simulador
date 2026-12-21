@@ -510,9 +510,9 @@ misturar dois ambientes — o que aconteceu antes com outra sessão a recriar o 
 
 **O que a corrida final fechou.**
 
-* **O backend da HML corre o contrato v2**: `ghcr.io/efcunha/cloudpilot-backend:c7998587-hml` (PR #613 do CloudPilot,
+* **O backend da HML corria o contrato v2 na medição da SIM-AG-2F**: `ghcr.io/efcunha/cloudpilot-backend:c7998587-hml` (PR #613 do CloudPilot,
   mergeado). O payload v2 do agente é ingerido pelo produto — sem `422 agent_schema_invalid` — e o item 1 mede
-  `state=online` nas três nuvens.
+  `state=online` nas três nuvens. (A imagem em uso foi actualizada pela SIM-AG-2G — ver o addendum no fim.)
 * **O cenário privado está ligado** nas três nuvens, com a decisão autorizada do dono
   (`deploy.ps1 -Action K8sPrivate -Mode On -Cloud all`, reversível com `-Mode Off`): os três ficheiros
   `*-private-env` estão no host e o front `sim-k8s-front` recusa os três hostnames com **444**. O item 6 mede
@@ -533,3 +533,36 @@ da corrida de 2026-12-20 22:51 UTC porque, **depois** dessa corrida, a ingestão
 **14 linhas** criadas entre `2026-12-21 02:00:28` e `02:00:33` UTC, somando **2.1239 USD**
 (`collection_method=cur_last_known_allocation`, 13 linhas) mais uma linha `cur_unattributed` a `0.0000` — e
 `318.8419 − 316.7180 = 2.1239`: a diferença é exactamente a ingestão do dia, nada mais.
+
+## Addendum SIM-AG-2G (2026-12-21) — backend canónico do commit mergeado
+
+A SIM-AG-2G fechou o resíduo R1: o PR #632 foi mergeado em `8e129a1b` e a HML passou a correr as sete units
+CloudPilot na tag `8e129a1b-hml` — seis units de backend em
+`ghcr.io/efcunha/cloudpilot-backend:8e129a1b-hml` (id `00b38ead5551…`) e `hml-frontend` em
+`ghcr.io/efcunha/cloudpilot-frontend:8e129a1b-hml` (id `8db41f60ded7…`). O PR #635 trouxe os pins versionados
+do `main` para a mesma tag: `Test-ArtexHmlAlignment.ps1` passou de `DRIFT (8)` a
+`HML_ARTEX_ALIGNMENT: PASS (9 units, pins=main/manifest, healths=200)`.
+
+O backend foi construído pelo `backend/Dockerfile` (stage final) num store separado com overlay nativo
+(`/home/deploy/cp-build/r1/root`), comando
+`podman build --format docker --build-arg APP_COMMIT=8e129a1b -t ghcr.io/efcunha/cloudpilot-backend:8e129a1b-hml -f backend/Dockerfile backend`
+(`BUILD_EXIT=0`, 1000 s). A imagem foi transferida por `podman save` → `podman load` com o mesmo id
+(`00b38ead55518e24fe8e940ef6e78bcc2970e0943ef79d88b60b7fbab1cf314c`) e o label
+`org.opencontainers.image.revision=8e129a1b`; o sha256 do `app`+`migrations` (`.py`, sem `__pycache__`),
+`fc5fdb8d5c1368df84a517c82b5253107fb7073241b5b7c95d996762deaccf7f`, é igual ao da árvore do commit. `alembic heads`
+= `186_v186_merge_185_184_heads (head)` única. O frontend foi construído pelo `build-frontend-hml.ps1` com
+`-CpTag 8e129a1b` a partir de um worktree limpo do commit. Antes do restart foi feito `pg_dump` (0600) para
+`~/backups/hml-db-20261221-161325.sql.gz`.
+
+Estado pós-deploy (2026-12-21T19:34Z): seis units de longa duração `healthy`; `hml-migrate` `Result=success`,
+`ExecMainStatus=0`; `alembic current` = `186_v186_merge_185_184_heads (head) (mergepoint)`; `/health` 200
+(`database=ok`, `redis=ok`); frontend 3020, embed 8091 e artex 8787 a 200; os três `sim-agent-*` e
+`sim-agent-ingest` `active`.
+
+A corrida M7 mutante repetida nessa imagem deu `FAILURES: 0`: `0 environment` PASS (fingerprint do runtime
+igual antes/depois), billing `318.8419` antes = depois, três nuvens `access_mode=agent`/`private_no_route`,
+0 tentativas directas, `state=revoked in <60s`, `403 agent_cluster_mismatch`, `stale`→`online`;
+`MemAvailable=26110 MiB`.
+
+Nota: durante o build canónico o healthcheck das units antigas degradou com `unable to find user root` (o mesmo
+incidente medido pela sessão anterior); os containers foram recriados pelas units repontadas e ficaram `healthy`.
