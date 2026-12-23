@@ -9,6 +9,12 @@ response as an opaque ``$skipToken``. The contract it has to honour is:
 * every row carries ``id``, ``name``, ``type``, ``location``, ``tags``;
 * the IaC marker lives INSIDE ``tags`` (``ManagedBy=terraform``), on the assets the
   estate says are IaC-managed, and never as a field of its own.
+
+**These tests do not assume a page size.** The app is session-scoped and another
+test replaces ``app.state.settings.api_page_size`` with 2 to exercise the Cost
+Management paging, so a page here is whatever the emulator is configured to serve,
+narrowed by ``options.$top``. Every assertion that needs "all the rows" therefore
+PAGINATES to the end, following the token the emulator itself hands back.
 """
 
 from __future__ import annotations
@@ -17,10 +23,28 @@ _URL = "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01"
 _MARKER = "ManagedBy"
 
 
+def _pages(client, top: int = 1000) -> list[dict]:
+    """Every page of the Resource Graph, following the continuation to the end."""
+    pages: list[dict] = []
+    token: str | None = None
+    while True:
+        options: dict[str, object] = {"$top": top}
+        if token:
+            options["$skipToken"] = token
+        body = client.post(_URL, json={"options": options}).json()
+        pages.append(body)
+        token = body.get("$skipToken")
+        if not token:
+            break
+    return pages
+
+
 def _rows(client) -> list[dict]:
-    resp = client.post(_URL, json={})
-    assert resp.status_code == 200
-    return resp.json()["data"]
+    """Every row of the Resource Graph."""
+    rows: list[dict] = []
+    for page in _pages(client):
+        rows.extend(page["data"])
+    return rows
 
 
 def test_resource_graph_rows_carry_the_official_fields(api_client) -> None:
@@ -72,11 +96,14 @@ def test_resource_graph_paginates_with_the_body_token(api_client) -> None:
     assert {row["id"] for row in second["data"]}.isdisjoint({row["id"] for row in first["data"]})
 
 
-def test_resource_graph_last_page_has_no_token(api_client) -> None:
+def test_resource_graph_ends_without_a_token(api_client) -> None:
+    """The last page carries no continuation; every earlier one does."""
     client, _ = api_client
-    body = client.post(_URL, json={"options": {"$top": 1000}}).json()
-    assert body["count"] > 0
-    assert "$skipToken" not in body
+    pages = _pages(client)
+    assert pages
+    for page in pages[:-1]:
+        assert page["$skipToken"], "a page that is not the last one carries the continuation"
+    assert "$skipToken" not in pages[-1]
 
 
 def test_resource_graph_malformed_body_token_400(api_client) -> None:
