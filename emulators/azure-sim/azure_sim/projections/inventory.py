@@ -23,12 +23,10 @@ offline-verifiable. Rows are emitted official-shaped and flagged.
 
 from __future__ import annotations
 
+from azure_sim.projections import arm, scope
 from tools.synthetic_clouds.model.estate import CanonicalEstate
 from tools.synthetic_clouds.model.iac import InventoryAsset
 from tools.synthetic_clouds.model.resource import Resource
-
-from azure_sim.projections import arm, scope
-
 
 #: The tag key that marks a resource as managed by IaC.
 #:
@@ -93,13 +91,41 @@ def _tags(asset: InventoryAsset, resource: Resource) -> dict[str, str]:
     return tags
 
 
-def project_resources(estate: CanonicalEstate) -> list[dict[str, object]]:
-    """Return Resource Graph ``resources`` rows for THIS provider, ordered by id."""
-    rows = [_asset_row(estate, asset, resource) for asset, resource in scope.inventory(estate)]
+def _in_subscriptions(resource: Resource | None, subscriptions: frozenset[str] | None) -> bool:
+    """Whether ``resource`` belongs to the subscriptions the request selected.
+
+    ``subscriptions`` carries the estate's scope labels (the router resolves both
+    spellings of the id before calling); ``None`` means the request named no
+    subscription scope and every row remains eligible.
+    """
+    if subscriptions is None:
+        return True
+    return resource is not None and resource.parent_scope_id in subscriptions
+
+
+def project_resources(
+    estate: CanonicalEstate,
+    *,
+    subscriptions: frozenset[str] | None = None,
+) -> list[dict[str, object]]:
+    """Return Resource Graph ``resources`` rows for THIS provider, ordered by id.
+
+    ``subscriptions`` optionally restricts the rows to the estate labels in it;
+    ``None`` keeps every subscription (the request did not select one).
+    """
+    rows = [
+        _asset_row(estate, asset, resource)
+        for asset, resource in scope.inventory(estate)
+        if _in_subscriptions(resource, subscriptions)
+    ]
     return sorted(rows, key=lambda row: str(row["id"]))
 
 
-def project_resource_changes(estate: CanonicalEstate) -> list[dict[str, object]]:
+def project_resource_changes(
+    estate: CanonicalEstate,
+    *,
+    subscriptions: frozenset[str] | None = None,
+) -> list[dict[str, object]]:
     """Return ``resourcechanges`` rows from inventory vs IaC-declared state (C11).
 
     An inventory asset absent from the IaC snapshot's declared states is the
@@ -109,12 +135,15 @@ def project_resource_changes(estate: CanonicalEstate) -> list[dict[str, object]]
 
     The comparison is on the estate's own uuids, but the id a row PUBLISHES is the
     resource's ARM id — the target a caller then asks the resource plane about.
+    ``subscriptions`` optionally restricts the rows to the estate labels in it.
     """
     declared: set[str] = set()
     for snapshot in estate.iac_snapshots:
         declared.update(state.resource_uuid for state in snapshot.resource_states)
     rows: list[dict[str, object]] = []
     for asset, resource in scope.inventory(estate):
+        if not _in_subscriptions(resource, subscriptions):
+            continue
         if asset.managed_by_iac and asset.resource_uuid not in declared:
             # TODO-verificar §11.8: official changeType vocabulary.
             rows.append(
@@ -127,18 +156,25 @@ def project_resource_changes(estate: CanonicalEstate) -> list[dict[str, object]]
     return sorted(rows, key=lambda row: str(row["targetResourceId"]))
 
 
-def project_security_resources(estate: CanonicalEstate) -> list[dict[str, object]]:
+def project_security_resources(
+    estate: CanonicalEstate,
+    *,
+    subscriptions: frozenset[str] | None = None,
+) -> list[dict[str, object]]:
     """Return ``securityresources`` rows (Resource Graph security table).
 
     Native inventory joined with the per-resource finding count — the shape the
     ``securityresources`` table exposes. FinOps computes posture scores from
     these; this emits only native counts (P1).
+    ``subscriptions`` optionally restricts the rows to the estate labels in it.
     """
     finding_counts: dict[str, int] = {}
     for finding in scope.findings(estate):
         finding_counts[finding.resource_uuid] = finding_counts.get(finding.resource_uuid, 0) + 1
     rows: list[dict[str, object]] = []
     for asset, resource in scope.inventory(estate):
+        if not _in_subscriptions(resource, subscriptions):
+            continue
         rows.append(
             {
                 "id": _asset_id(estate, asset, resource),

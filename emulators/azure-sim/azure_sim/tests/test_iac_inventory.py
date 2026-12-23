@@ -120,3 +120,79 @@ def test_resource_graph_unknown_version_400(api_client) -> None:
     )
     assert resp.status_code == 400
     assert "error" in resp.json()
+
+
+_SECURITYRESOURCES_URL = "/providers/Microsoft.ResourceGraph/securityresources?api-version=2022-10-01"
+
+
+def _collect(client, body: dict | None = None, url: str = _URL) -> list[dict]:
+    """Every row of one Resource Graph table, following the continuation to the end."""
+    rows: list[dict] = []
+    token: str | None = None
+    while True:
+        options: dict[str, object] = {"$top": 1000}
+        if token:
+            options["$skipToken"] = token
+        payload = dict(body or {})
+        payload["options"] = options
+        page = client.post(url, json=payload).json()
+        rows.extend(page["data"])
+        token = page.get("$skipToken")
+        if not token:
+            break
+    return rows
+
+
+def test_resource_graph_subscriptions_restrict_the_rows_to_one_subscription(api_client) -> None:
+    """The F3 body selects one subscription and the answer must hold only that scope.
+
+    F3 sends ``subscriptions: [self._subscription_id]`` (the GUID the account holds)
+    and reads the resources of that one subscription. The emulator also accepts the
+    estate's own subscription label here, like its other subscription-scoped surfaces.
+    """
+    from azure_sim.projections import scope
+    from tools.synthetic_clouds.model.identity import azure_subscription_guid
+
+    client, app = api_client
+    estate = app.state.estate
+    guid = azure_subscription_guid(estate.seed, "sub-01")
+    expected = sum(1 for r in scope.resources(estate) if r.parent_scope_id == "sub-01")
+
+    rows = _collect(client, {"subscriptions": [guid]})
+    assert expected > 0
+    assert len(rows) == expected
+    assert {row["subscriptionId"] for row in rows} == {"sub-01"}
+    assert _collect(client, {"subscriptions": ["sub-01"]}) == rows
+    # Without the scope field the estate is still whole (the pre-existing contract).
+    assert len(_collect(client)) > len(rows)
+
+
+def test_resource_graph_unknown_subscription_selects_nothing(api_client) -> None:
+    client, _ = api_client
+    resp = client.post(
+        _URL,
+        json={
+            "subscriptions": ["00000000-0000-0000-0000-000000000000"],
+            "options": {"$top": 1000},
+        },
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["count"] == 0
+    assert payload["data"] == []
+    assert "$skipToken" not in payload
+
+
+def test_resource_graph_subscriptions_also_scope_securityresources(api_client) -> None:
+    from tools.synthetic_clouds.model.identity import azure_subscription_guid
+
+    client, app = api_client
+    guid = azure_subscription_guid(app.state.estate.seed, "sub-01")
+    resource_ids = {row["id"] for row in _collect(client, {"subscriptions": [guid]})}
+
+    scoped = _collect(client, {"subscriptions": [guid]}, url=_SECURITYRESOURCES_URL)
+    whole = _collect(client, url=_SECURITYRESOURCES_URL)
+
+    assert scoped
+    assert {row["id"] for row in scoped} == resource_ids
+    assert len(scoped) < len(whole)

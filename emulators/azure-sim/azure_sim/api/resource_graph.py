@@ -13,6 +13,13 @@ query parameter, for a caller that puts it there) and answers with the opaque to
 itself -- not with a URL. The query parameter ``$top`` is honoured when the body
 carries it, clamped to the official per-query maximum of 1000 rows.
 
+**Subscription scope.** The official request limits the query with ``subscriptions``
+(a list of subscription ids) in the BODY. This router resolves each id to the estate's
+subscription label (the caller's GUID or the estate's ``sub-01`` spelling) and projects
+only rows of those subscriptions. Absent (or empty) means the whole estate, as before;
+a list naming only unknown subscriptions selects none. The ``query`` text itself is not
+evaluated — the table is projected whole and narrowed by the scope fields.
+
 TODO-verificar §11.8: the exact Resource Graph request/response envelope keys and
 the ``$skipToken`` placement are NOT offline-verifiable; emitted official-shaped
 and flagged.
@@ -26,6 +33,7 @@ from fastapi import APIRouter, Request
 
 from azure_sim.api.common import get_estate, get_settings, require_api_version
 from azure_sim.api.paging import encode_token, paginate
+from azure_sim.projections import scope as azure_scope
 from azure_sim.projections.inventory import (
     project_resource_changes,
     project_resources,
@@ -99,25 +107,54 @@ def _page(request: Request, rows: list[dict[str, Any]], body: dict[str, Any]) ->
     return envelope
 
 
+def _requested_subscriptions(estate: Any, body: dict[str, Any]) -> frozenset[str] | None:
+    """The estate subscription labels the request's ``subscriptions`` field selects.
+
+    Resource Graph limits a query to the subscriptions listed in the request body.
+    The caller sends the subscription GUID (F3 holds the account's GUID); the emulator
+    also accepts the estate's own scope label (``sub-01``) through the same alias rule
+    as its other subscription-scoped surfaces. Absent (or empty) means every
+    subscription; a list naming only unknown subscriptions selects none (an empty
+    answer, like a scope the estate does not carry).
+    """
+    raw = body.get("subscriptions")
+    if not isinstance(raw, list) or not raw:
+        return None
+    labels: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        label = azure_scope.subscription_label(estate, item)
+        if label is not None:
+            labels.add(label)
+    return frozenset(labels)
+
+
 @router.post("/providers/Microsoft.ResourceGraph/resources")
 async def resources(request: Request) -> dict[str, Any]:
     """Return Resource Graph ``resources`` rows (native inventory)."""
     require_api_version(request, _API_VERSIONS)
+    estate = get_estate(request)
     body = await _body(request)
-    return _page(request, project_resources(get_estate(request)), body)
+    rows = project_resources(estate, subscriptions=_requested_subscriptions(estate, body))
+    return _page(request, rows, body)
 
 
 @router.post("/providers/Microsoft.ResourceGraph/resourcechanges")
 async def resource_changes(request: Request) -> dict[str, Any]:
     """Return ``resourcechanges`` rows (drift INPUT: cloud-present, not declared)."""
     require_api_version(request, _API_VERSIONS)
+    estate = get_estate(request)
     body = await _body(request)
-    return _page(request, project_resource_changes(get_estate(request)), body)
+    rows = project_resource_changes(estate, subscriptions=_requested_subscriptions(estate, body))
+    return _page(request, rows, body)
 
 
 @router.post("/providers/Microsoft.ResourceGraph/securityresources")
 async def security_resources(request: Request) -> dict[str, Any]:
     """Return ``securityresources`` rows (native inventory + finding counts)."""
     require_api_version(request, _API_VERSIONS)
+    estate = get_estate(request)
     body = await _body(request)
-    return _page(request, project_security_resources(get_estate(request)), body)
+    rows = project_security_resources(estate, subscriptions=_requested_subscriptions(estate, body))
+    return _page(request, rows, body)
