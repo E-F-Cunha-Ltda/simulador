@@ -142,7 +142,12 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     "aws/s3-get-bucket-location": ("aws-sim", "GET /{bucket}?location", ""),
     # --- GCP ---------------------------------------------------------------
     "gcp/asset-search-all-iam-policies": ("gcp-sim", "POST /v1/{scope}:searchAllIamPolicies", ""),
-    "gcp/asset-search-all-resources": ("gcp-sim", "POST /v1/{scope}:searchAllResources", ""),
+    "gcp/asset-search-all-resources": (
+        "gcp-sim",
+        "GET /v1/{scope}:searchAllResources",
+        "a rota GET projeta o estado (labels + marcador IaC) e pagina por nextPageToken; "
+        "a POST serve o fixture estatico",
+    ),
     "gcp/billing-budgets": ("gcp-sim", "GET /v1/billingAccounts/{billing_account}/budgets", ""),
     "gcp/catalog-services": ("gcp-sim", "GET /v1/services", ""),
     "gcp/catalog-skus": ("gcp-sim", "GET /v1/services/{service_id}/skus", ""),
@@ -183,7 +188,7 @@ LIVE_API_SURFACES: dict[str, tuple[str, str, str]] = {
     "azure/azure-resource-graph-virtual-machines": (
         "azure-sim",
         "POST /providers/Microsoft.ResourceGraph/resources",
-        "",
+        "api-version 2022-10-01; a continuacao vai no corpo (options.$skipToken)",
     ),
     "azure/deployment-stacks-what-if": ("azure-sim", "Microsoft.Resources/deploymentStacks whatIf", ""),
     "azure/security-assessments-list": ("azure-sim", "GET /providers/Microsoft.Security/assessments", ""),
