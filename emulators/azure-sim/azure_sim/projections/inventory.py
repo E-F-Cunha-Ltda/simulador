@@ -30,6 +30,22 @@ from tools.synthetic_clouds.model.resource import Resource
 from azure_sim.projections import arm, scope
 
 
+#: The tag key that marks a resource as managed by IaC.
+#:
+#: Azure has NO native "provisioned by Terraform" marker -- unlike GCP, whose Terraform
+#: provider stamps the ``goog-terraform-provisioned`` label on the resources it creates
+#: (https://cloud.google.com/blog/products/management-tools/announcing-terraform-google-provider-6-0-0).
+#: The consumer therefore reads a CONFIGURED list of tag keys (``ManagedBy`` among them)
+#: and the simulator serves the tag the marker expects, on the resources the estate says
+#: are IaC-managed. The ``tags`` FIELD is the official Resource Graph column
+#: (https://learn.microsoft.com/en-us/azure/governance/resource-graph/concepts/explore-resources);
+#: the key/value PAIR is the simulator's declared marker, not an Azure convention.
+MANAGED_BY_TAG = "ManagedBy"
+
+#: The value of :data:`MANAGED_BY_TAG` that means "managed by Terraform".
+MANAGED_BY_TAG_VALUE = "terraform"
+
+
 def _asset_id(estate: CanonicalEstate, asset: InventoryAsset, resource: Resource | None) -> str:
     """The id an asset row is addressed by: its resource's ARM id, or the estate's uuid."""
     if resource is None:
@@ -60,8 +76,21 @@ def _asset_row(estate: CanonicalEstate, asset: InventoryAsset, resource: Resourc
         row["location"] = resource.region_id
         row["resourceGroup"] = resource.parent_scope_id
         row["subscriptionId"] = resource.parent_scope_id
-        row["tags"] = dict(resource.tags)
+        row["tags"] = _tags(asset, resource)
     return row
+
+
+def _tags(asset: InventoryAsset, resource: Resource) -> dict[str, str]:
+    """The resource's tags, plus the IaC marker on a resource the estate says is managed.
+
+    The marker lives INSIDE ``tags`` and nowhere else: the consumer reads the TAG, which
+    is a field Azure really publishes, and the simulator's own join flag never reaches the
+    wire as a field of its own.
+    """
+    tags = dict(resource.tags)
+    if asset.managed_by_iac:
+        tags[MANAGED_BY_TAG] = MANAGED_BY_TAG_VALUE
+    return tags
 
 
 def project_resources(estate: CanonicalEstate) -> list[dict[str, object]]:
