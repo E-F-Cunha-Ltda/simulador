@@ -8,7 +8,11 @@ umask 077
 BASE="$HOME/.config/cloudpilot-hml"
 ENV="$BASE/env"
 mkdir -p "$ENV" "$BASE/tls" "$BASE/ca" "$BASE/bin" "$BASE/nginx" "$BASE/postgres-init"
-chmod 700 "$BASE" "$ENV" "$BASE/tls" "$BASE/ca"
+chmod 700 "$BASE" "$ENV" "$BASE/tls"
+# /certs is a bind mount of $BASE/ca and hml-worker/hml-beat read ca-bundle.pem as uid 100
+# (setpriv). The CA bundle is public, so keep the directory traversable; with 0700 requests
+# fails "Could not find a suitable TLS CA certificate bundle" (measured on vps-02, 2026-12-23).
+chmod 755 "$BASE/ca"
 
 rand_alnum() { openssl rand -base64 36 | tr -d '/+=\n' | cut -c1-32; }
 rand_hex() { openssl rand -hex "$1"; }
