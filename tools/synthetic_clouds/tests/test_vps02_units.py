@@ -235,6 +235,22 @@ def test_hml_env_selects_valid_environment_and_loopback_origin() -> None:
     assert "ADMIN_BOOTSTRAP_SECRET=" in init_env
 
 
+def test_init_env_keeps_the_ca_directory_traversable_for_the_uid_100_workers() -> None:
+    """The CA bind is public and read by hml-worker/hml-beat as uid 100 (setpriv).
+
+    -Action Env runs init-env.sh after a publish and used to chmod 700 the CA bind, so
+    the workers lost /certs/ca-bundle.pem and GCP/Azure returned zero resources without
+    a visible error (measured on vps-02, 2026-12-23). Only the env, tls and base dirs
+    stay private; the CA directory must remain 0755.
+    """
+    init_env = (VPS02 / "bin" / "init-env.sh").read_text(encoding="utf-8")
+    chmod_lines = [ln for ln in _lines(VPS02 / "bin" / "init-env.sh") if ln.startswith("chmod ")]
+    ca_lines = [ln for ln in chmod_lines if '"$BASE/ca"' in ln]
+    assert 'chmod 755 "$BASE/ca"' in ca_lines
+    assert all("$BASE/ca" not in ln for ln in chmod_lines if ln.startswith("chmod 700 "))
+    assert '"$BASE/tls"' in init_env  # the private TLS key material stays 0700
+
+
 def _git_index_mode(path: Path) -> str | None:
     repo = VPS02.parents[1]
     proc = subprocess.run(
